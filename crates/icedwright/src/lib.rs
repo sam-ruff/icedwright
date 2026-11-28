@@ -21,6 +21,7 @@ mod harness;
 mod headed;
 mod macros;
 mod messages;
+mod notes;
 mod observer;
 pub mod prelude;
 mod render;

@@ -171,8 +171,15 @@ impl<P: TestProgram> Harness<P> {
         self.observers.each(call);
     }
 
-    /// Tells the observers about task changes since they were last told.
+    /// Tells the observers about task changes since they were last told, and notes them for
+    /// the next trace record when a trace or a headed studio is listening.
     pub(crate) fn observe_tasks(&mut self) {
+        if self.trace.is_some() || self.headed.is_some() {
+            let infos = self.task_infos();
+            let at = self.now().since_boot();
+            let notes = crate::notes::task_notes(&mut self.traced_tasks, &infos, at);
+            self.step_notes.tasks.extend(notes);
+        }
         if self.observers.is_empty() {
             return;
         }

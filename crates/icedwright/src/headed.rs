@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use icedwright_protocol::{FrameKind, HEADER_LEN, WireFrame};
-use icedwright_trace::Step;
+use icedwright_trace::{Step, StepKind};
 use serde::{Deserialize, Serialize};
 
 /// Whether a test shows itself in studio as it runs.
@@ -70,13 +70,17 @@ enum Outgoing<'a> {
         slow_mo_ms: Option<u64>,
         scale: f32,
         frame: bool,
+        tree: Option<&'a str>,
     },
     Paused {
         next: Option<&'a str>,
+        kind: Option<&'a StepKind>,
+        depth: u32,
     },
     Step {
         step: &'a Step,
         frame: bool,
+        tree: Option<&'a str>,
     },
     Finished {
         failure: Option<&'a str>,
@@ -87,9 +91,16 @@ enum Outgoing<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Reply {
+    /// Runs the next outermost step, then pauses: step over.
     Continue,
+    /// Pauses before the next step at any depth, nested steps included: step into.
+    StepInto,
+    /// Runs on without pausing.
     Run,
+    /// Acknowledges a step.
     Ack,
+    /// Acknowledges a step and pauses before the next one.
+    Pause,
 }
 
 fn encode(message: &Outgoing<'_>, png: Option<&[u8]>) -> std::io::Result<Vec<u8>> {
@@ -111,6 +122,7 @@ fn encode(message: &Outgoing<'_>, png: Option<&[u8]>) -> std::io::Result<Vec<u8>
 pub(crate) struct HeadedSession {
     link: Option<Box<dyn HeadedLink>>,
     step_mode: bool,
+    into: bool,
     answer_within: Option<Duration>,
 }
 
@@ -119,6 +131,7 @@ impl fmt::Debug for HeadedSession {
         f.debug_struct("HeadedSession")
             .field("connected", &self.link.is_some())
             .field("step_mode", &self.step_mode)
+            .field("into", &self.into)
             .field("answer_within", &self.answer_within)
             .finish()
     }
@@ -135,6 +148,8 @@ pub(crate) struct Hello<'a> {
     pub(crate) answer_within: Option<Duration>,
     /// The frame at boot, as PNG, which is the first step's frame before.
     pub(crate) boot_frame: Option<&'a [u8]>,
+    /// The tree at boot, as trace YAML.
+    pub(crate) boot_tree: Option<&'a str>,
 }
 
 /// How long studio may take to answer: the hang window, plus the slow-motion time studio
@@ -155,6 +170,7 @@ impl HeadedSession {
         let mut session = Self {
             link: Some(link),
             step_mode: hello.mode == Headed::Step,
+            into: false,
             answer_within: hello.answer_within,
         };
         let slow_mo_ms = hello
@@ -167,6 +183,7 @@ impl HeadedSession {
                 slow_mo_ms,
                 scale: hello.scale,
                 frame: hello.boot_frame.is_some(),
+                tree: hello.boot_tree,
             },
             hello.boot_frame,
         );
@@ -212,34 +229,63 @@ impl HeadedSession {
         }
     }
 
-    /// In step mode, tells studio the test is paused and waits for Continue or Run. Returns
-    /// whether it waited, since a person may have held the test for any length of time.
-    pub(crate) fn pause(&mut self, next: Option<&str>) -> bool {
-        if !self.step_mode || self.link.is_none() {
+    /// Whether the next nested step pauses too, because studio asked to step into it.
+    pub(crate) fn steps_into(&self) -> bool {
+        self.link.is_some() && self.step_mode && self.into
+    }
+
+    /// In step mode, tells studio the test is paused before the step `kind` at `depth` (0 for
+    /// a step the test called itself) and waits for Continue, Step into or Run. A nested step
+    /// pauses only after Step into. Returns whether it waited, since a person may have held
+    /// the test for any length of time.
+    pub(crate) fn pause(
+        &mut self,
+        next: Option<&str>,
+        kind: Option<&StepKind>,
+        depth: u32,
+    ) -> bool {
+        if !self.step_mode || self.link.is_none() || (depth > 0 && !self.into) {
             return false;
         }
-        self.send(&Outgoing::Paused { next }, None);
-        match self.wait_for(&[Reply::Continue, Reply::Run], None) {
-            Ok(Some(Reply::Run)) => self.step_mode = false,
-            Ok(_) => {}
+        self.send(&Outgoing::Paused { next, kind, depth }, None);
+        let wanted = [Reply::Continue, Reply::StepInto, Reply::Run];
+        match self.wait_for(&wanted, None) {
+            Ok(Some(Reply::Run)) => {
+                self.step_mode = false;
+                self.into = false;
+            }
+            Ok(Some(Reply::StepInto)) => self.into = true,
+            Ok(_) => self.into = false,
             Err(error) => self.close(&error),
         }
         true
     }
 
-    /// Sends a step and its frame, then waits for studio to acknowledge it. Studio that
+    /// Sends a step, its tree when it changed and its frame, then waits for studio to
+    /// acknowledge it; `pause` acknowledges and pauses before the next step. Studio that
     /// stays connected without taking the step or answering within the bound has stalled,
     /// which closes the link and fails the step; studio going away only closes the link.
-    pub(crate) fn step(&mut self, step: &Step, png: Option<&[u8]>) -> Result<(), Stalled> {
+    pub(crate) fn step(
+        &mut self,
+        step: &Step,
+        tree: Option<&str>,
+        png: Option<&[u8]>,
+    ) -> Result<(), Stalled> {
         let Some(link) = self.link.as_mut() else {
             return Ok(());
         };
         let message = Outgoing::Step {
             step,
             frame: png.is_some(),
+            tree,
         };
         let sent = encode(&message, png).and_then(|bytes| link.send(&bytes));
-        let answered = sent.and_then(|()| self.wait_for(&[Reply::Ack], self.answer_within));
+        let answered =
+            sent.and_then(|()| self.wait_for(&[Reply::Ack, Reply::Pause], self.answer_within));
+        if let Ok(Some(Reply::Pause)) = answered {
+            self.step_mode = true;
+            self.into = false;
+        }
         let Err(error) = answered else {
             return Ok(());
         };
@@ -391,6 +437,7 @@ mod tests {
             scale: 1.0,
             answer_within: Some(BOUND),
             boot_frame: None,
+            boot_tree: None,
         }
     }
 
@@ -494,11 +541,123 @@ mod tests {
             .returning(|_| json("run"));
         let mut session = HeadedSession::start(Box::new(link), hello(Headed::Step)).unwrap();
         assert!(
-            session.pause(Some("tests/ui.rs:3")),
+            session.pause(Some("tests/ui.rs:3"), None, 0),
             "the first pause waits"
         );
-        assert!(session.pause(None), "the second pause waits for run");
-        assert!(!session.pause(None), "after run nothing pauses");
+        assert!(!session.pause(None, None, 1), "a nested step runs on");
+        assert!(
+            session.pause(None, None, 0),
+            "the second pause waits for run"
+        );
+        assert!(!session.pause(None, None, 0), "after run nothing pauses");
+    }
+
+    #[test]
+    fn paused_names_the_next_step_and_step_into_pauses_inside_it() {
+        let mut link = MockHeadedLink::new();
+        let mut order = Sequence::new();
+        link.expect_send()
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| Ok(()));
+        link.expect_send()
+            .withf(|bytes| {
+                let sent = messages(bytes);
+                sent[0]["type"] == "paused"
+                    && sent[0]["depth"] == 0
+                    && sent[0]["kind"]["advance"].is_object()
+            })
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| Ok(()));
+        link.expect_receive()
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| json("step_into"));
+        link.expect_send()
+            .withf(|bytes| messages(bytes)[0]["depth"] == 1)
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| Ok(()));
+        link.expect_receive()
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| json("continue"));
+        let mut session = HeadedSession::start(Box::new(link), hello(Headed::Step)).unwrap();
+        let kind = StepKind::Advance {
+            by: icedwright_types::VirtualDuration::from_millis(5),
+        };
+        assert!(session.pause(Some("tests/ui.rs:3"), Some(&kind), 0));
+        assert!(session.steps_into());
+        assert!(
+            session.pause(None, Some(&kind), 1),
+            "step into pauses nested steps"
+        );
+        assert!(
+            !session.steps_into(),
+            "step over goes back to outermost steps"
+        );
+        assert!(!session.pause(None, None, 1));
+    }
+
+    #[test]
+    fn pause_in_place_of_an_acknowledgement_pauses_before_the_next_step() {
+        let step = step();
+        let mut link = MockHeadedLink::new();
+        let mut order = Sequence::new();
+        link.expect_send()
+            .times(2)
+            .in_sequence(&mut order)
+            .returning(|_| Ok(()));
+        link.expect_receive()
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| json("pause"));
+        link.expect_send()
+            .withf(|bytes| messages(bytes)[0]["type"] == "paused")
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| Ok(()));
+        link.expect_receive()
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| json("run"));
+        let mut session = HeadedSession::start(Box::new(link), hello(Headed::Watch)).unwrap();
+        assert_eq!(session.step(&step, None, None), Ok(()));
+        assert!(session.pause(None, None, 0), "watch mode paused on request");
+        assert!(!session.pause(None, None, 0));
+    }
+
+    #[test]
+    fn a_step_sends_its_tree_only_when_given_one() {
+        let step = step();
+        let mut link = MockHeadedLink::new();
+        let mut order = Sequence::new();
+        link.expect_send()
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| Ok(()));
+        link.expect_send()
+            .withf(|bytes| messages(bytes)[0]["tree"] == "- role: window\n")
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| Ok(()));
+        link.expect_receive()
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| json("ack"));
+        link.expect_send()
+            .withf(|bytes| messages(bytes)[0]["tree"].is_null())
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| Ok(()));
+        link.expect_receive()
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| json("ack"));
+        let mut session = HeadedSession::start(Box::new(link), hello(Headed::Watch)).unwrap();
+        assert_eq!(session.step(&step, Some("- role: window\n"), None), Ok(()));
+        assert_eq!(session.step(&step, None, None), Ok(()));
     }
 
     #[test]
@@ -506,7 +665,7 @@ mod tests {
         let mut link = MockHeadedLink::new();
         link.expect_send().times(1).returning(|_| Ok(()));
         let mut session = HeadedSession::start(Box::new(link), hello(Headed::Watch)).unwrap();
-        assert!(!session.pause(None));
+        assert!(!session.pause(None, None, 0));
     }
 
     #[test]
@@ -541,7 +700,7 @@ mod tests {
             .in_sequence(&mut order)
             .returning(|_| json("ack"));
         let mut session = HeadedSession::start(Box::new(link), hello(Headed::Watch)).unwrap();
-        assert_eq!(session.step(&step, Some(b"png")), Ok(()));
+        assert_eq!(session.step(&step, None, Some(b"png")), Ok(()));
         assert!(session.connected());
     }
 
@@ -556,12 +715,12 @@ mod tests {
             .returning(|_| Err(std::io::Error::from(ErrorKind::TimedOut)));
         let mut session = HeadedSession::start(Box::new(link), hello(Headed::Watch)).unwrap();
         assert_eq!(
-            session.step(&step, None),
+            session.step(&step, None, None),
             Err(Stalled { after: BOUND }),
             "a stalled studio fails the step"
         );
         assert!(!session.connected(), "and nothing waits on it again");
-        assert_eq!(session.step(&step, None), Ok(()));
+        assert_eq!(session.step(&step, None, None), Ok(()));
     }
 
     #[test]
@@ -578,7 +737,10 @@ mod tests {
             .in_sequence(&mut order)
             .returning(|_| Err(std::io::Error::from(ErrorKind::TimedOut)));
         let mut session = HeadedSession::start(Box::new(link), hello(Headed::Watch)).unwrap();
-        assert_eq!(session.step(&step, None), Err(Stalled { after: BOUND }));
+        assert_eq!(
+            session.step(&step, None, None),
+            Err(Stalled { after: BOUND })
+        );
         assert!(!session.connected());
     }
 
@@ -603,13 +765,13 @@ mod tests {
             .returning(|_| Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe)));
         let mut session = HeadedSession::start(Box::new(link), hello(Headed::Step)).unwrap();
         assert_eq!(
-            session.step(&step, None),
+            session.step(&step, None, None),
             Ok(()),
             "studio going away is not a failure"
         );
         assert!(!session.connected());
-        assert!(!session.pause(None), "a closed link never pauses");
-        assert_eq!(session.step(&step, None), Ok(()));
+        assert!(!session.pause(None, None, 0), "a closed link never pauses");
+        assert_eq!(session.step(&step, None, None), Ok(()));
         session.finish(None);
     }
 
@@ -629,7 +791,7 @@ mod tests {
             .times(1)
             .returning(|_| Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof)));
         let mut session = HeadedSession::start(Box::new(link), hello(Headed::Step)).unwrap();
-        assert!(session.pause(None));
+        assert!(session.pause(None, None, 0));
         assert!(!session.connected());
     }
 

@@ -15,7 +15,7 @@ use icedwright_semantics::yaml::{self, YamlOptions};
 use icedwright_trace::{
     BootInstant, FramePolicy, Png, RawSubscriptionId, RawTaskId, RawWindowId, RealSpan,
     SourceLocation, StepKind, StepOutcome, TraceConfig, TraceMessage, TraceMeta, TraceMode,
-    TraceOrigin, TraceStart, TraceWriter, WindowMeta,
+    TraceOrigin, TraceStart, TraceTask, TraceWriter, WindowMeta,
 };
 use icedwright_types::units::Logical;
 use icedwright_types::{Frame, VirtualDuration};
@@ -24,6 +24,7 @@ use crate::error::{HarnessError, Result};
 use crate::harness::{Harness, TestProgram};
 use crate::headed::{Headed, HeadedLink, HeadedSession, Hello};
 use crate::messages::MessageOrigin;
+use crate::notes::StepNotes;
 
 /// A message as the trace keeps it.
 #[derive(Debug)]
@@ -41,10 +42,20 @@ struct Pending {
     start: VirtualDuration,
     end: VirtualDuration,
     messages: Vec<Message>,
+    notes: StepNotes,
     tree: Option<String>,
     frame: Option<FrameKey>,
     outcome: StepOutcome,
     real: RealSpan,
+}
+
+/// Where and when an outermost step began, for its trace record.
+#[derive(Debug, Clone, Copy)]
+struct Begun {
+    location: &'static Location<'static>,
+    started: icedwright_types::VirtualInstant,
+    real_started: Instant,
+    first_message: usize,
 }
 
 /// A frame in a [`FrameStore`].
@@ -139,6 +150,7 @@ pub(crate) struct TraceRecorder {
     steps: Vec<Pending>,
     frames: FrameStore,
     last_frame: Option<FrameKey>,
+    attachments: BTreeMap<String, Vec<u8>>,
     last_failure: Option<String>,
     widget_ids: BTreeMap<usize, usize>,
     /// Output directories whose paths failure messages may name.
@@ -271,6 +283,7 @@ impl TraceRecorder {
             last_frame: boot_frame,
             boot_frame,
             frames,
+            attachments: BTreeMap::new(),
             windows: harness
                 .set
                 .windows
@@ -345,8 +358,39 @@ impl TraceRecorder {
         for pending in self.steps {
             let _ = write_pending(&mut writer, pending, &self.frames, &mut previous);
         }
+        for (name, bytes) in self.attachments {
+            let _ = writer.attach(&name, bytes);
+        }
+        let files: Vec<String> = writer
+            .referenced_sources()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let roots: Vec<PathBuf> = std::env::var_os("CARGO_MANIFEST_DIR")
+            .map(PathBuf::from)
+            .into_iter()
+            .chain(std::env::current_dir().ok())
+            .collect();
+        for file in files {
+            if let Some(text) = read_source(&file, &roots) {
+                let _ = writer.add_source(&file, text);
+            }
+        }
         Some(writer)
     }
+}
+
+/// The text of a test source file as `file!()` names it: relative to the workspace for a
+/// workspace member, so it is looked for under each root and every directory above it.
+pub(crate) fn read_source(file: &str, roots: &[PathBuf]) -> Option<String> {
+    let relative = Path::new(file);
+    if relative.is_absolute() {
+        return None;
+    }
+    roots
+        .iter()
+        .flat_map(|root| root.ancestors())
+        .find_map(|dir| std::fs::read_to_string(dir.join(relative)).ok())
 }
 
 /// Writes one recorded step. A frame is encoded only when it differs from `previous`, the
@@ -376,6 +420,25 @@ fn write_pending(
             origin,
         });
     }
+    for note in pending.notes.tasks {
+        let id = step.ordinal(RawTaskId(note.task.get()));
+        step.task(TraceTask {
+            id,
+            name: note.name.map(str::to_owned),
+            at: note.at,
+            change: note.change,
+        });
+    }
+    pending
+        .notes
+        .log
+        .into_iter()
+        .for_each(|line| step.log(line));
+    pending
+        .notes
+        .attempts
+        .into_iter()
+        .for_each(|attempt| step.attempt(attempt));
     if let Some(tree) = pending.tree {
         step.tree(tree);
     }
@@ -403,13 +466,60 @@ pub(crate) struct HeadedStream {
     widget_ids: BTreeMap<usize, usize>,
     frames: FrameStore,
     previous: Option<FrameKey>,
+    /// The tree studio holds, so a step sends its tree only when it changed.
+    sent_tree: String,
     last_failure: Option<String>,
     real_start: Instant,
 }
 
 impl HeadedStream {
-    pub(crate) fn pause(&mut self, next: Option<&str>) -> bool {
-        self.session.pause(next)
+    /// Whether studio asked to pause before nested steps as well.
+    pub(crate) fn steps_into(&self) -> bool {
+        self.session.steps_into()
+    }
+}
+
+impl<P: TestProgram> Harness<P> {
+    /// Notes what an action did for the current step's trace record. Only the outermost
+    /// action's point is kept, as the step's point.
+    pub(crate) fn note_action(
+        &mut self,
+        action: &str,
+        report: &icedwright_check::report::ActionReport,
+    ) {
+        if self.trace.is_none() && self.headed.is_none() {
+            return;
+        }
+        let at = self.now().since_boot();
+        if self.step_depth <= 1 {
+            self.step_notes.point = report.point.map(|point| point.0);
+        }
+        let lines = crate::notes::action_log(action, report, at);
+        self.step_notes.log.extend(lines);
+    }
+
+    /// Notes the attempts of an `expect` for the current step's trace record.
+    pub(crate) fn note_attempts(
+        &mut self,
+        attempts: impl IntoIterator<Item = icedwright_trace::Attempt>,
+    ) {
+        if self.trace.is_none() && self.headed.is_none() {
+            return;
+        }
+        self.step_notes.attempts.extend(attempts);
+    }
+
+    /// In headed step mode, waits for studio before the step at `location`. A wait that ends
+    /// counts as progress, so the hang detector never measures a person's pause.
+    fn pause_headed(&mut self, location: &'static Location<'static>, kind: &StepKind) {
+        let depth = self.step_depth;
+        let Some(headed) = &mut self.headed else {
+            return;
+        };
+        let next = format!("{}:{}", location.file(), location.line());
+        if headed.session.pause(Some(&next), Some(kind), depth) {
+            self.hang.progress();
+        }
     }
 }
 
@@ -453,6 +563,11 @@ impl<P: TestProgram> Harness<P> {
             .trace_frame(FramePolicy::EveryStep, true)
             .map(|frame| frames.push(frame));
         let boot_png = boot_key.and_then(|key| frames.png(key));
+        let mut widget_ids = BTreeMap::new();
+        let tree = self
+            .tree()
+            .map(|tree| tree_yaml(&tree, &mut widget_ids))
+            .unwrap_or_default();
         let hello = Hello {
             test,
             mode,
@@ -460,15 +575,11 @@ impl<P: TestProgram> Harness<P> {
             scale,
             answer_within,
             boot_frame: boot_png.as_ref().map(Png::as_bytes),
+            boot_tree: Some(tree.as_str()),
         };
         let Some(session) = HeadedSession::start(link, hello) else {
             return;
         };
-        let mut widget_ids = BTreeMap::new();
-        let tree = self
-            .tree()
-            .map(|tree| tree_yaml(&tree, &mut widget_ids))
-            .unwrap_or_default();
         let meta = TraceMeta {
             test: test.to_owned(),
             crate_name: std::env::var("CARGO_PKG_NAME").unwrap_or_default(),
@@ -480,7 +591,7 @@ impl<P: TestProgram> Harness<P> {
         };
         let start = TraceStart {
             boot: BootInstant::from_std(&self.clock.epoch().into_std()),
-            tree,
+            tree: tree.clone(),
             frame: boot_png,
         };
         let config = TraceConfig::new().frames(FramePolicy::EveryStep);
@@ -490,6 +601,7 @@ impl<P: TestProgram> Harness<P> {
             widget_ids,
             frames,
             previous: boot_key,
+            sent_tree: tree,
             last_failure: None,
             real_start: self.hang.now(),
         });
@@ -501,12 +613,17 @@ impl<P: TestProgram> Harness<P> {
     fn stream_step<T>(
         &mut self,
         kind: &StepKind,
-        location: &'static Location<'static>,
-        started: icedwright_types::VirtualInstant,
-        first_message: usize,
+        begun: &Begun,
+        notes: &StepNotes,
         result: &Result<T>,
     ) -> Option<HarnessError> {
         self.headed.as_ref()?;
+        let Begun {
+            location,
+            started,
+            first_message,
+            ..
+        } = *begun;
         let ended = self.now();
         let tree = self.tree().ok();
         let frame = self.trace_frame(FramePolicy::EveryStep, true);
@@ -538,13 +655,22 @@ impl<P: TestProgram> Harness<P> {
             start: std::time::Duration::ZERO,
             end: real_ended.saturating_duration_since(headed.real_start),
         };
+        let tree = tree.map(|tree| tree_yaml(&tree, &mut headed.widget_ids));
+        let changed_tree = tree
+            .as_ref()
+            .filter(|tree| **tree != headed.sent_tree)
+            .cloned();
+        if let Some(tree) = &changed_tree {
+            headed.sent_tree.clone_from(tree);
+        }
         let pending = Pending {
             kind: kind.clone(),
             location: SourceLocation::from(location),
             start: started.since_boot(),
             end: ended.since_boot(),
             messages,
-            tree: tree.map(|tree| tree_yaml(&tree, &mut headed.widget_ids)),
+            notes: notes.clone(),
+            tree,
             frame: frame.map(|frame| headed.frames.push(frame)),
             outcome,
             real,
@@ -558,7 +684,11 @@ impl<P: TestProgram> Harness<P> {
         let stalled = headed.writer.last_step().cloned().and_then(|step| {
             headed
                 .session
-                .step(&step, png.as_ref().map(Png::as_bytes))
+                .step(
+                    &step,
+                    changed_tree.as_deref(),
+                    png.as_ref().map(Png::as_bytes),
+                )
                 .err()
         });
         if headed.session.connected() {
@@ -588,6 +718,17 @@ impl<P: TestProgram> Harness<P> {
 }
 
 impl<P: TestProgram> Harness<P> {
+    /// Attaches a file to this test's trace, such as a log or an export the test made, which
+    /// studio lists under Attachments. `name` is a plain file name; attaching the same name
+    /// again replaces it. Without a trace it does nothing, so tests attach freely.
+    pub fn attach(&mut self, name: &str, bytes: impl Into<Vec<u8>>) -> Result {
+        icedwright_trace::check_attachment_name(name)?;
+        if let Some(trace) = &mut self.trace {
+            trace.attachments.insert(name.to_owned(), bytes.into());
+        }
+        Ok(())
+    }
+
     /// Stops recording this harness's trace, so nothing is written for it whatever the mode.
     /// Tracing never changes what the app does, so the rest of the test runs the same.
     pub fn stop_tracing(&mut self) {
@@ -640,17 +781,19 @@ impl<P: TestProgram> Harness<P> {
         }
         let recorded = self.trace.is_some() || self.headed.is_some() || !self.observers.is_empty();
         if self.step_depth > 0 || !recorded {
+            if self.step_depth > 0 && self.headed.as_ref().is_some_and(HeadedStream::steps_into) {
+                self.pause_headed(location, &kind());
+            }
             self.step_depth += 1;
             let result = run(self);
             self.step_depth -= 1;
             return result;
         }
-        if let Some(headed) = &mut self.headed {
-            let next = format!("{}:{}", location.file(), location.line());
-            if headed.pause(Some(&next)) {
-                self.hang.progress();
-            }
-        }
+        let kind = kind();
+        self.pause_headed(location, &kind);
+        self.step_notes.point = None;
+        self.step_notes.log.clear();
+        self.step_notes.attempts.clear();
         let started = self.now();
         self.observe(|observer| observer.step_started(location, started));
         let real_started = self.hang.now();
@@ -658,16 +801,17 @@ impl<P: TestProgram> Harness<P> {
         self.step_depth += 1;
         let result = run(self);
         self.step_depth -= 1;
-        let kind = kind();
-        self.record_step(
-            kind.clone(),
+        self.observe_tasks();
+        let notes = std::mem::take(&mut self.step_notes);
+        let kind = notes.complete(kind);
+        let begun = Begun {
             location,
             started,
             real_started,
             first_message,
-            &result,
-        );
-        let stalled = self.stream_step(&kind, location, started, first_message, &result);
+        };
+        self.record_step(kind.clone(), &begun, &notes, &result);
+        let stalled = self.stream_step(&kind, &begun, &notes, &result);
         let result = match (result, stalled) {
             (Ok(_), Some(hung)) => Err(hung.into()),
             (result, _) => result,
@@ -689,15 +833,19 @@ impl<P: TestProgram> Harness<P> {
     fn record_step<T>(
         &mut self,
         kind: StepKind,
-        location: &'static Location<'static>,
-        started: icedwright_types::VirtualInstant,
-        real_started: Instant,
-        first_message: usize,
+        begun: &Begun,
+        notes: &StepNotes,
         result: &Result<T>,
     ) {
         if self.trace.is_none() {
             return;
         }
+        let Begun {
+            location,
+            started,
+            real_started,
+            first_message,
+        } = *begun;
         let ended = self.now();
         let real_ended = self.hang.now();
         let tree = self.tree().ok();
@@ -744,6 +892,7 @@ impl<P: TestProgram> Harness<P> {
             start: started.since_boot(),
             end: ended.since_boot(),
             messages,
+            notes: notes.clone(),
             tree,
             frame,
             outcome,
@@ -801,6 +950,20 @@ mod tests {
             assert_eq!(store.png(key), Some(expected), "frame {shade}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn a_source_is_found_above_the_crate_it_was_compiled_in() {
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let roots = [manifest.join("src")];
+        let text = read_source(file!(), &roots).unwrap_or_default();
+        assert!(text.contains("fn a_source_is_found_above_the_crate_it_was_compiled_in"));
+        assert_eq!(read_source("no/such/file.rs", &roots), None);
+        assert_eq!(
+            read_source("/etc/hostname", &roots),
+            None,
+            "absolute paths are refused"
+        );
     }
 
     #[test]

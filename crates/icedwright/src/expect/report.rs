@@ -218,6 +218,8 @@ fn screenshot<P: TestProgram>(
     let png = icedwright_trace::Png::encode(&frame).ok()?;
     std::fs::create_dir_all(path.parent()?).ok()?;
     std::fs::write(&path, png.as_bytes()).ok()?;
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    let _ = h.attach(&name, png.as_bytes().to_vec());
     Some(path)
 }
 

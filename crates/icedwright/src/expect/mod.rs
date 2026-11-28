@@ -60,6 +60,43 @@ impl Settings {
 /// A locator's canonical text, for the trace.
 struct Canonical(String);
 
+/// The attempts an `expect` that began at `began` leaves for its trace record: the readings
+/// of a failure's call log, or one line saying on which attempt a pass held.
+pub(crate) fn attempts_of(
+    began: icedwright_types::VirtualInstant,
+    result: &std::result::Result<
+        icedwright_check::Passed<icedwright_types::VirtualInstant>,
+        crate::Error,
+    >,
+    last: Option<&Evaluation>,
+) -> Vec<icedwright_trace::Attempt> {
+    let matched = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
+    match result {
+        Ok(passed) => {
+            let received = last.map_or_else(String::new, |e| e.outcome.received.clone());
+            let plural = if passed.attempts == 1 { "" } else { "s" };
+            vec![icedwright_trace::Attempt {
+                at: passed.at.since_boot(),
+                matched: last.map_or(0, |e| matched(e.matches)),
+                detail: format!("held after {} attempt{plural}: {received}", passed.attempts),
+            }]
+        }
+        Err(crate::Error::Check(CheckError::Failed { failure, .. })) => failure
+            .log
+            .iter()
+            .map(|attempt| icedwright_trace::Attempt {
+                at: began.since_boot()
+                    + VirtualDuration::from_nanos(
+                        u64::try_from(attempt.at.as_nanos()).unwrap_or(u64::MAX),
+                    ),
+                matched: matched(attempt.matches),
+                detail: attempt.received.clone(),
+            })
+            .collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
 impl CanonicalSelector for Canonical {
     fn canonical(&self) -> String {
         self.0.clone()
@@ -193,6 +230,7 @@ impl<'h, P: TestProgram, R: RoleKind> Expect<'h, P, R> {
             || kind,
             |h| {
                 let policy = settings.policy(h.default_timeout());
+                let began = h.now();
                 let mut driver = Scoped::new(h, window);
                 let passed = retry(
                     &mut driver,
@@ -201,6 +239,10 @@ impl<'h, P: TestProgram, R: RoleKind> Expect<'h, P, R> {
                     &policy,
                 );
                 let tree = driver.last_tree();
+                let last = tree
+                    .as_deref()
+                    .and_then(|tree| evaluate(tree, &locator).ok());
+                h.note_attempts(attempts_of(began, &passed, last.as_ref()));
                 let Err(error) = passed else {
                     return Ok(());
                 };

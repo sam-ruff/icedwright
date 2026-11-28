@@ -61,7 +61,14 @@ impl<'h, P: TestProgram, R: RoleKind> Handle<'h, P, R> {
         let subject = self.subject();
         let kind = kind_of(action, &subject);
         self.harness
-            .step(|| kind, |h| run(h, &subject))
+            .step(
+                || kind,
+                |h| {
+                    let report = run(h, &subject)?;
+                    h.note_action(action, &report);
+                    Ok(report)
+                },
+            )
             .map(|report| Done { report })
     }
 

@@ -107,6 +107,11 @@ fn a_failing_trace_keeps_every_steps_own_frame() -> icedwright::Result {
     let reader = count_then_fail(TraceMode::OnFailure, &out("every-frame"))?;
     let steps = reader.steps();
     assert_eq!(steps.len(), 4);
+    let source = reader.source(&steps[0].location.file)?.unwrap_or_default();
+    assert!(
+        source.contains("fn count_then_fail"),
+        "the trace carries the test's source"
+    );
     let mut previous = None;
     let mut seen = Vec::new();
     for step in steps {
