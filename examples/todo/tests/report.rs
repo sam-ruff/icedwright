@@ -13,15 +13,18 @@ const FIXTURE: &str = "the_failing_fixture";
 const RUN_FIXTURE: &str = "TODO_RUN_FAILING_FIXTURE";
 
 // milestone: Core
-/// Fails on purpose when `a_failing_test_prints_a_full_report` runs it, and passes otherwise.
+/// Looks for a misspelt item, and so fails, when `a_failing_test_prints_a_full_report` runs it;
+/// otherwise it looks for the right one and passes.
 #[test]
 fn the_failing_fixture() -> icedwright::Result {
-    if std::env::var_os(RUN_FIXTURE).is_none() {
-        return Ok(());
-    }
+    let wanted = if std::env::var_os(RUN_FIXTURE).is_some() {
+        "Buy milks"
+    } else {
+        "Buy milk"
+    };
     let mut h = common::harness(Annotations::On)?;
     common::add(&mut h, "Buy milk")?;
-    expect(h.get_by_role(role::ListItem).name("Buy milks")).to_be_visible()?;
+    expect(h.get_by_role(role::ListItem).name(wanted)).to_be_visible()?;
     Ok(())
 }
 

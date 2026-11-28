@@ -221,7 +221,7 @@ The runners have no display server installed, so the job installs one. It is a m
           persist-credentials: false
       - name: Display server
         run: |
-          if ! { sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends weston xvfb xauth libxkbcommon0 libwayland-client0; }; then
+          if ! { sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends weston xvfb xauth libxkbcommon0 libxkbcommon-x11-0 libwayland-client0; }; then
             echo "::error::display tests need weston and Xvfb; apt-get install failed on this runner, see ci-release.md"
             exit 1
           fi
