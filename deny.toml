@@ -7,6 +7,11 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+  # ttf-parser is unmaintained, with no fixed release; it comes in through iced's text stack
+  # (cosmic-text, fontdb) and goes when iced moves off it.
+  { id = "RUSTSEC-2026-0192", reason = "transitive through iced 0.14's text stack, no upgrade" },
+]
 
 [licenses]
 version = 2
@@ -19,6 +24,8 @@ allow = [
   "BSD-3-Clause",
   "BSL-1.0",
   "CC0-1.0",
+  # The root certificate data in webpki-root-certs, used by the notes example's HTTP client.
+  "CDLA-Permissive-2.0",
   "ISC",
   "Unicode-3.0",
   "Unlicense",
