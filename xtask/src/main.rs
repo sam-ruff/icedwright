@@ -13,6 +13,7 @@ mod markers;
 mod milestones;
 mod probe;
 mod rust;
+mod studio_review;
 mod tree;
 mod upstream;
 
@@ -36,7 +37,9 @@ const USAGE: &str = "usage: cargo xtask <task>
   burn                keep every core busy until stdin closes
   probe-deps          the probe's dependency rules
   probe-line-check    probe-line commits match the change
-  probe-symbols       no remote endpoint symbols in a release build";
+  probe-symbols       no remote endpoint symbols in a release build
+  studio-review [--out DIR]
+                      render every studio view and state as PNGs for design review";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -100,6 +103,7 @@ fn run(task: &str, args: &[String]) -> Result<bool> {
             Ok(report(task, &problems))
         }
         "probe-symbols" => Ok(report(task, &probe::run_symbols(&root)?)),
+        "studio-review" => studio_review::run(&root, args),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             Ok(true)
