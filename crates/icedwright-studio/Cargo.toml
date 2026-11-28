@@ -39,7 +39,10 @@ tokio = { version = "1.54.1", features = ["rt", "net", "io-util", "sync", "macro
 workspace = true
 
 [dev-dependencies]
+examples-motion = { path = "../../examples/motion" }
 examples-todo = { path = "../../examples/todo" }
+examples-widget-zoo = { path = "../../examples/widget-zoo" }
+examples-windows = { path = "../../examples/windows" }
 icedwright-probe = { workspace = true, features = ["semantics"] }
 insta = "1.49.0"
 mockall = "0.15.0"

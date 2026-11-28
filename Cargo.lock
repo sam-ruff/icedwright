@@ -963,6 +963,7 @@ dependencies = [
  "icedwright-locator",
  "icedwright-probe",
  "icedwright-semantics",
+ "icedwright-trace",
  "insta",
  "mockall",
  "proptest",
@@ -1924,7 +1925,10 @@ dependencies = [
 name = "icedwright-studio"
 version = "0.0.1"
 dependencies = [
+ "examples-motion",
  "examples-todo",
+ "examples-widget-zoo",
+ "examples-windows",
  "futures",
  "iced",
  "iced-cube",
