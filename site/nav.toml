@@ -232,6 +232,12 @@ milestone = "Core"
 
 [[page]]
 group = "Reference"
+title = "Studio"
+file = "reference/studio.md"
+milestone = "Traces and studio"
+
+[[page]]
+group = "Reference"
 title = "Remote protocol"
 file = "reference/remote-protocol.md"
 milestone = "Remote and MCP"

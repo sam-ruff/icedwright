@@ -235,31 +235,59 @@ page = "guides/exploring-and-coverage.md"
 
 [[module]]
 path = "icedwright_studio"
-page = "guides/debugging-a-failure.md"
+page = "reference/studio.md"
 
 [[module]]
 path = "icedwright_studio::args"
-page = "guides/debugging-a-failure.md"
+page = "reference/studio.md"
 
 [[module]]
 path = "icedwright_studio::coverage"
-page = "guides/debugging-a-failure.md"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_studio::export"
+page = "reference/studio.md"
 
 [[module]]
 path = "icedwright_studio::headed"
-page = "guides/debugging-a-failure.md"
+page = "reference/studio.md"
 
 [[module]]
 path = "icedwright_studio::inspect"
-page = "guides/debugging-a-failure.md"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_studio::keys"
+page = "reference/studio.md"
 
 [[module]]
 path = "icedwright_studio::model"
-page = "guides/debugging-a-failure.md"
+page = "reference/studio.md"
 
 [[module]]
 path = "icedwright_studio::review"
-page = "guides/debugging-a-failure.md"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_studio::style"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_studio::style::space"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_studio::style::size"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_studio::style::metric"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_studio::viewer"
+page = "reference/studio.md"
 
 [[module]]
 path = "icedwright_studio::recorder"

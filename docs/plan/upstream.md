@@ -184,7 +184,7 @@ This is the content `upstream.toml` starts with. The `before` and `after` senten
 | `role-reports` | iced | Plain buttons, checkboxes, togglers, radios and sliders need annotations for their role and state. | Their role and state are inferred. |
 | `window-simulate` | iced | Remote sessions cannot send keys that only a subscription handles, except in iced-cube apps or through the OS keyboard. | Remote sessions send any key. |
 | `cube-keys` | iced-cube | Remote sessions refuse iced-cube shortcuts. | iced-cube shortcuts work in remote sessions. |
-| `cube-timeline` | iced-cube | The studio uses simple stand-ins for its timeline and image compare. | The studio uses iced-cube's components. |
+| `cube-timeline` | iced-cube | The studio draws its own filmstrip and image compare with iced-cube's tokens. | The studio uses iced-cube's components. |
 | `button-focus` | iced | Plain iced buttons, checkboxes and togglers cannot be reached with Tab. | They take keyboard focus. |
 | `accesskit` | iced | The tree comes from annotations and inference. | AccessKit nodes are a further source. |
 

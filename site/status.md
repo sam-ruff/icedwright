@@ -36,7 +36,7 @@ icedwright works on unmodified iced 0.14 from crates.io. Where it needs somethin
 | Role, state and value reports in built-in operate (`role-reports`) | iced | proposed | Plain buttons, checkboxes, togglers, radios and sliders need annotations for their role and state. | Their role and state are inferred. |
 | window::simulate (`window-simulate`) | iced | proposed | Remote sessions cannot send keys that only a subscription handles, except in iced-cube apps or through the OS keyboard. | Remote sessions send any key. |
 | Keys bridge for remote sessions (`cube-keys`) | iced-cube | proposed | Remote sessions refuse iced-cube shortcuts. | iced-cube shortcuts work in remote sessions. |
-| timeline and image_compare components (`cube-timeline`) | iced-cube | proposed | The studio uses simple stand-ins for its timeline and image compare. | The studio uses iced-cube's components. |
+| timeline and image_compare components (`cube-timeline`) | iced-cube | proposed | The studio draws its own filmstrip and image compare with iced-cube's tokens. | The studio uses iced-cube's components. |
 | Keyboard focus for buttons, checkboxes and togglers (`button-focus`) | iced | proposed | Plain iced buttons, checkboxes and togglers cannot be reached with Tab. | They take keyboard focus. |
 | AccessKit (`accesskit`) | iced | proposed | The tree comes from annotations and inference. | AccessKit nodes are a further source. |
 <!-- generated:status:end -->

@@ -98,7 +98,7 @@ title = "timeline and image_compare components"
 repository = "iced-cube"
 upstream = ""
 state = "proposed"
-before = "The studio uses simple stand-ins for its timeline and image compare."
+before = "The studio draws its own filmstrip and image compare with iced-cube's tokens."
 after = "The studio uses iced-cube's components."
 
 [[change]]

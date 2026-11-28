@@ -24,10 +24,11 @@ steps.jsonl        one Step per line
 blobs/<hash>.yaml  semantic trees, each stored once
 blobs/<hash>.png   frames, each stored once
 source/<file>      the test source files that steps point at
+attachments/<name> files the test attached, such as a failed expect's screenshot
 real.json          real-clock timings, which comparisons skip
 ```
 
-Members are written in that order, the blobs sorted by name and the sources by path, each with the zip epoch timestamp (1980-01-01) and mode 0644. Text members are deflated at level 6 and PNGs are stored as they are. `TraceMeta` is `meta.json`, with a `WindowMeta` per window. A source path must be relative with no `.` or `..` parts, so a trace sent from CI shows the test's lines without a checkout.
+Members are written in that order, the blobs sorted by name, the sources by path and the attachments by name, each with the zip epoch timestamp (1980-01-01) and mode 0644. Text members are deflated at level 6 and PNGs are stored as they are. `TraceMeta` is `meta.json`, with a `WindowMeta` per window. A source path must be relative with no `.` or `..` parts, so a trace sent from CI shows the test's lines without a checkout.
 
 Blobs are named by their blake3 `BlobHash`. A `BlobRef` is a reference to one, typed by its `Media`: `Yaml` for trees and `Png` for frames, so a tree reference cannot be read as a frame. A hash that is not valid hex of the right length is `BadBlobHash`. Trees are stored as the YAML text `yaml::write` produces, and readers that want a `SemanticTree` parse it with `yaml::read`.
 
@@ -45,6 +46,7 @@ A `Step` is one call the test made on the harness: an action, an `expect`, a clo
 | `messages` | each `TraceMessage`, its `Debug` text cut to 4 KiB, its variant name when the type derives `Messages`, and its `TraceOrigin` (a widget event, a task or a subscription) |
 | `tasks` | each `TraceTask` change: a `TraceTaskChange` of spawned, held, released, resolved, replaced, finished, failed or aborted |
 | `attempts` | for an `expect`, the time, match count and detail of each attempt |
+| `log` | the call log, each `LogLine` a time and a sentence: frames waited for actionability, scrolls, where an action pressed. Left out of the file when empty |
 | `tree_before`, `tree_after` | blob references to the trees |
 | `frame_before`, `frame_after` | blob references to the frames, or none when dropped |
 | `outcome` | a `StepOutcome`: passed, failed with the error, or panicked |
@@ -67,11 +69,11 @@ When the encoded archive would pass its cap, frames are dropped in a fixed order
 
 ## Reading and writing
 
-`TraceReader::open` or `from_bytes` reads a file; `meta`, `written_by`, `frames_dropped`, `steps`, `step`, `tree`, `frame`, `real_timings`, `source`, `members` and `member` read its parts. A damaged file is reported precisely as a `TraceError`: bytes that are not a zip, a missing member, a bad line with its member and line number, or a blob that does not hash to its name.
+`TraceReader::open` or `from_bytes` reads a file; `meta`, `written_by`, `frames_dropped`, `steps`, `step`, `tree`, `frame`, `real_timings`, `source`, `attachments`, `attachment`, `members` and `member` read its parts. A damaged file is reported precisely as a `TraceError`: bytes that are not a zip, a missing member, a bad line with its member and line number, or a blob that does not hash to its name.
 
 `compare(a, b)` returns where two traces first differ, ignoring `real.json`: a `Difference` that is a `StepDifference` (the index and a `StepChange` of changed, only in the first or only in the second), the meta, or another member by name.
 
-`TraceWriter` takes plain values. `TraceWriter::new` takes the meta, the config and a `TraceStart` (the boot tree, frame and instant); `begin_step` opens a `StepBuilder`, which records events, messages, tasks, attempts, trees and frames until `end`, which takes the outcome and a `RealSpan`. `write` returns a `WriteSummary` of bytes, steps, trees, frames and frames dropped. The type system keeps the writer honest, and these cases are checked with trybuild:
+`TraceWriter` takes plain values. `TraceWriter::new` takes the meta, the config and a `TraceStart` (the boot tree, frame and instant); `begin_step` opens a `StepBuilder`, which records events, messages, tasks, attempts, `log` lines, trees and frames until `end`, which takes the outcome and a `RealSpan`. `attach` stores a file under `attachments/`, refusing a name that is not a plain file name as `check_attachment_name` does, and attachments are never dropped to fit the cap; tests attach through `Harness::attach`. `write` returns a `WriteSummary` of bytes, steps, trees, frames and frames dropped. The type system keeps the writer honest, and these cases are checked with trybuild:
 
 ```text
 --8<-- "icedwright-trace/tests/compile_fail/tree_ref_read_as_frame.stderr"

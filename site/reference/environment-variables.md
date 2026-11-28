@@ -20,7 +20,7 @@ An `ICEDWRIGHT_` variable the harness does not know is ignored and recorded as a
 <!-- generated:env:start -->
 | Variable | Values | Default | Read by | What it does |
 |---|---|---|---|---|
-| `ICEDWRIGHT_OUT_DIR` | a directory path | `target/icedwright` | `icedwright`, `icedwright-cli`, `icedwright-trace` | Everything icedwright writes goes under it, in `traces/`, `snapshots-failed/` and `coverage/`. A relative path under `target/` follows `CARGO_TARGET_DIR`. |
+| `ICEDWRIGHT_OUT_DIR` | a directory path | `target/icedwright` | `icedwright`, `icedwright-cli`, `icedwright-studio`, `icedwright-trace` | Everything icedwright writes goes under it, in `traces/`, `snapshots-failed/` and `coverage/`. A relative path under `target/` follows `CARGO_TARGET_DIR`. |
 | `ICEDWRIGHT_TRACE` | `off`, `on-failure`, `always` | `on-failure` | `icedwright`, `icedwright-trace` | When a test writes its `.iwtrace` file. |
 | `ICEDWRIGHT_TRACE_DIR` | a directory path | `<out>/traces` | `icedwright` | Where trace files go instead, one directory per module path. |
 | `ICEDWRIGHT_TRACE_MAX_MB` | a whole number of MiB above zero | `64` | `icedwright`, `icedwright-trace` | The largest a trace may be; frames are dropped to fit. |
@@ -31,6 +31,7 @@ An `ICEDWRIGHT_` variable the harness does not know is ignored and recorded as a
 | `ICEDWRIGHT_COVERAGE` | `1`, `true` or `on`; `0`, `false`, `off` or empty | off | `icedwright` | Makes `#[icedwright::test]` with an `app` write the test's coverage file. |
 | `ICEDWRIGHT_HEADED` | `1`, `on` or `true` to watch; `step` to pause before every step; `0`, `off` or `false` | off | `icedwright` | Streams every step and its frame to `icedwright-studio headed`. With `CI` set, or nothing listening, the test runs headless and says so. |
 | `ICEDWRIGHT_SLOW_MO` | a duration such as `250ms` | unset | `icedwright` | How long studio holds each headed frame before it acknowledges it. Virtual time is unaffected. |
+| `ICEDWRIGHT_STUDIO_THEME` | `light` or `dark` | light | `icedwright-studio` | The theme `icedwright-studio` opens in. Ctrl+Shift+D switches it while studio runs. |
 | `ICEDWRIGHT_REMOTE` | `1`, or a socket path | unset, so no endpoint | `icedwright`, `icedwright-probe`, `icedwright-remote` | Read by the probe's `remote` feature in the app: `1` opens a socket at `$XDG_RUNTIME_DIR/icedwright/<app>-<pid>.sock`, and a path opens one there. The probe never falls back to `/tmp`, and a release build refuses unless the app enabled `remote-in-release`. |
 | `ICEDWRIGHT_REMOTE_EXIT_ON_BYE` | `1` | unset | `icedwright-probe`, `icedwright-remote` | The app exits once its last client says `bye`. `RemoteApp::launch` sets it. |
 | `ICEDWRIGHT_REMOTE_TIMEOUT` | milliseconds | `30000` | `icedwright-remote` | How long each remote action and `expect` waits for its condition. |

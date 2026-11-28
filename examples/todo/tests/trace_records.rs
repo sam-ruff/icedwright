@@ -52,7 +52,9 @@ fn a_trace_keeps_points_call_logs_tasks_attempts_and_attachments() -> icedwright
     h.get_by_role(role::Button).name("Add").click()?;
     h.tasks().resolve::<SaveTodos>(Ok(()))?;
     expect(h.get_by_text("Buy milk")).to_be_visible()?;
+    // --8<-- [start:attach]
     h.attach("notes.txt", "the list had one item")?;
+    // --8<-- [end:attach]
     assert!(h.attach("../escape.txt", "no").is_err());
     drop(h);
 
