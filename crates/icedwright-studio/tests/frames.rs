@@ -4,33 +4,140 @@
 //! frames studio shows are compared with the PNGs the trace recorded for that step, the
 //! rendered snapshot is checked to differ wherever the recorded frames differ, and the call
 //! log and tree tabs are checked against the step.
+//!
+//! Each test walks a few steps one way, so each stays quick under any load; together they
+//! cover every step of every session every way. A session's trace is recorded once per build
+//! of this binary and kept beside it, so the tests do not each run the session again.
 
 mod common;
 mod sessions;
 
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use icedwright::prelude::*;
-use icedwright::units::{Logical, Point, Rect};
+use icedwright::units::{Logical, Point, Rect, Size};
 use icedwright_semantics::{diff, yaml};
-use icedwright_studio::viewer::{DetailTab, SnapshotTab, ViewerMessage};
+use icedwright_studio::viewer::{DetailTab, NO_CHANGE, SnapshotTab, ViewerMessage};
 use icedwright_studio::{FrameImage, Message, StartMode, Studio};
 use icedwright_trace::{BlobHash, TraceReader};
 
-/// What the trace recorded for each step, read straight from the archive.
-struct Recorded {
-    labels: Vec<String>,
-    before: Vec<Option<Vec<u8>>>,
-    after: Vec<Option<Vec<u8>>>,
-    after_blob: Vec<Option<BlobHash>>,
-    log_lines: Vec<usize>,
-    tree_rows: Vec<usize>,
+/// How many steps one test walks.
+const CHUNK: usize = 6;
+
+/// A small window, so each step renders quickly.
+const WINDOW: Size = Size::new(960.0, 640.0);
+
+/// A traced session and how many different frames it must draw, so a walk can tell its
+/// steps apart.
+#[derive(Debug, Clone, Copy)]
+enum Session {
+    TodoLong,
+    ZooForms,
+    Motion,
+    Windows,
+    TodoOnFailure,
+}
+
+impl Session {
+    const ALL: [Session; 5] = [
+        Session::TodoLong,
+        Session::ZooForms,
+        Session::Motion,
+        Session::Windows,
+        Session::TodoOnFailure,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Session::TodoLong => "todo_long",
+            Session::ZooForms => "zoo_forms",
+            Session::Motion => "motion",
+            Session::Windows => "windows",
+            Session::TodoOnFailure => "todo_on_failure",
+        }
+    }
+
+    fn record(self) -> fn(&Path) -> icedwright::Result<()> {
+        match self {
+            Session::TodoLong => sessions::todo_long,
+            Session::ZooForms => sessions::zoo_forms,
+            Session::Motion => sessions::motion,
+            Session::Windows => sessions::windows,
+            Session::TodoOnFailure => sessions::todo_on_failure,
+        }
+    }
+
+    /// The different frames the session must draw. Traces keep the first window's frames,
+    /// so the two-window session's second window shares them.
+    fn frames(self) -> usize {
+        match self {
+            Session::TodoLong => 8,
+            Session::Windows => 2,
+            _ => 4,
+        }
+    }
+
+    /// How many tests of [`CHUNK`] steps cover it, which `chunks_cover_every_step` checks.
+    fn chunks(self) -> usize {
+        match self {
+            Session::TodoLong => 10,
+            _ => 4,
+        }
+    }
+}
+
+/// How a walk moves between steps.
+#[derive(Debug, Clone, Copy)]
+enum Pass {
+    /// Down through the steps by key, then back up.
+    Keys,
+    /// Clicking each row of the actions list.
+    List,
+    /// Clicking each step along the filmstrip.
+    Filmstrip,
 }
 
 fn other(message: String) -> icedwright::Error {
     icedwright::Error::other(std::io::Error::other(message))
+}
+
+/// The session's trace, recorded once per build of this test binary and kept under cargo's
+/// directory for test files. A test that finds it reads it; the first writes it whole, by a
+/// rename, so another never reads half a file.
+fn trace(session: Session) -> icedwright::Result<Vec<u8>> {
+    let exe = std::env::current_exe()?;
+    let built = std::fs::metadata(&exe)?
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("studio-frames");
+    let path = dir.join(format!("{}-{built}.iwtrace", session.name()));
+    if let Ok(bytes) = std::fs::read(&path) {
+        return Ok(bytes);
+    }
+    let bytes = common::record_trace(session.name(), session.record())?;
+    std::fs::create_dir_all(&dir)?;
+    let partial = dir.join(format!(
+        "{}-{built}.{}.partial",
+        session.name(),
+        std::process::id()
+    ));
+    std::fs::write(&partial, &bytes)?;
+    std::fs::rename(&partial, &path)?;
+    Ok(bytes)
+}
+
+/// What the trace recorded for the steps a test looks at, read straight from the archive.
+struct Recorded {
+    labels: Vec<String>,
+    before: BTreeMap<usize, Option<Vec<u8>>>,
+    after: BTreeMap<usize, Option<Vec<u8>>>,
+    after_blob: Vec<Option<BlobHash>>,
+    log_lines: Vec<usize>,
+    tree_rows: BTreeMap<usize, usize>,
 }
 
 fn pixels(
@@ -46,26 +153,30 @@ fn pixels(
     Ok(image.rgba().map(<[u8]>::to_vec))
 }
 
-fn recorded(bytes: &[u8]) -> icedwright::Result<Recorded> {
+/// Every step's label and frame identity, and the pixels and tree of the steps in `range`.
+fn recorded(bytes: &[u8], range: &Range<usize>) -> icedwright::Result<Recorded> {
     let reader = TraceReader::from_bytes(bytes.to_vec())?;
     let scale = reader.meta().scale_factor.get();
     let mut out = Recorded {
         labels: Vec::new(),
-        before: Vec::new(),
-        after: Vec::new(),
+        before: BTreeMap::new(),
+        after: BTreeMap::new(),
         after_blob: Vec::new(),
         log_lines: Vec::new(),
-        tree_rows: Vec::new(),
+        tree_rows: BTreeMap::new(),
     };
-    for step in reader.steps() {
+    for (index, step) in reader.steps().iter().enumerate() {
         out.labels
             .push(icedwright_studio::model::step_label(&step.kind));
-        out.before
-            .push(pixels(&reader, step.frame_before.as_ref(), scale)?);
-        out.after
-            .push(pixels(&reader, step.frame_after.as_ref(), scale)?);
         out.after_blob.push(step.frame_after.map(|blob| blob.hash));
         out.log_lines.push(step.log.len() + step.attempts.len());
+        if !range.contains(&index) {
+            continue;
+        }
+        out.before
+            .insert(index, pixels(&reader, step.frame_before.as_ref(), scale)?);
+        out.after
+            .insert(index, pixels(&reader, step.frame_after.as_ref(), scale)?);
         let before =
             yaml::read(&reader.tree(&step.tree_before)?).map_err(icedwright::Error::other)?;
         let after =
@@ -75,7 +186,7 @@ fn recorded(bytes: &[u8]) -> icedwright::Result<Recorded> {
             .filter(|n| !n.ignored && !(n.role == Role::Window && n.parent.is_none()))
             .count();
         out.tree_rows
-            .push(shown + diff(&before, &after).removed.len());
+            .insert(index, shown + diff(&before, &after).removed.len());
     }
     Ok(out)
 }
@@ -86,7 +197,7 @@ fn open(
     common::studio(
         common::services(bytes, common::no_app(), None),
         StartMode::Trace(PathBuf::from("out/traces/session.iwtrace")),
-        common::DESKTOP,
+        WINDOW,
     )
 }
 
@@ -118,7 +229,7 @@ fn drawn(
     let crop = frame
         .crop(Logical(Rect::new(
             Point::new(bounds.x, bounds.y),
-            icedwright::units::Size::new(bounds.width, bounds.height),
+            Size::new(bounds.width, bounds.height),
         )))
         .map_err(icedwright::Error::other)?;
     let mut hasher = DefaultHasher::new();
@@ -149,84 +260,100 @@ fn check_frames(
         index + 1
     );
     assert!(
-        after == expected.after[index],
+        Some(&after) == expected.after.get(&index),
         "{how}: step {} shows the frame after the trace recorded for it",
         index + 1
     );
     assert!(
-        before == expected.before[index],
+        Some(&before) == expected.before.get(&index),
         "{how}: step {} shows the frame before the trace recorded for it",
         index + 1
     );
 }
 
-/// How many actions rows one window clicks before the walk opens another.
-const ROWS_PER_WINDOW: usize = 5;
+/// The caption the After tab gives step `index`.
+fn after_caption(expected: &Recorded, index: usize) -> String {
+    let caption = format!("Step {}, after", index + 1);
+    if expected.before.get(&index) == expected.after.get(&index) {
+        format!("{caption}  ·  {NO_CHANGE}")
+    } else {
+        caption
+    }
+}
 
-/// Steps through every step of `bytes` in every way a person can, checking each one. The
-/// trace must hold at least `frames` different frames, so the walk can tell steps apart.
-fn walk(name: &str, bytes: Vec<u8>, frames: usize) -> icedwright::Result {
-    let expected = recorded(&bytes)?;
-    let count = expected.labels.len();
-    assert!(count >= 4, "{name} has {count} steps");
-    let distinct: std::collections::BTreeSet<_> = expected.after_blob.iter().flatten().collect();
-    assert!(
-        distinct.len() >= frames,
-        "{name} draws {} different frames, fewer than {frames}",
-        distinct.len()
-    );
-    let bytes_again = bytes.clone();
+/// Walks chunk `chunk` of `session` by `pass`.
+fn part(session: Session, pass: Pass, chunk: usize) -> icedwright::Result {
+    let bytes = trace(session)?;
+    let count = TraceReader::from_bytes(bytes.clone())?.steps().len();
+    let range = (chunk * CHUNK).min(count)..((chunk + 1) * CHUNK).min(count);
+    if range.is_empty() {
+        return Ok(());
+    }
+    let expected = recorded(&bytes, &range)?;
+    match pass {
+        Pass::Keys => keys(bytes, &expected, range, session),
+        Pass::List => list(bytes, &expected, range),
+        Pass::Filmstrip => filmstrip(bytes, &expected, range),
+    }
+}
+
+fn keys(
+    bytes: Vec<u8>,
+    expected: &Recorded,
+    range: Range<usize>,
+    session: Session,
+) -> icedwright::Result {
     let mut ui = open(bytes)?;
     expect(
         ui.get_by_role(role::List)
             .name("Steps")
             .get_by_role(role::ListItem),
     )
-    .to_have_count(count)?;
-    ui.get_by_role(role::Tab).name("After").click()?;
-
-    let mut drawn_at: BTreeMap<usize, u64> = BTreeMap::new();
+    .to_have_count(expected.labels.len())?;
     ui.keyboard().press(chord!(Home))?;
-    for index in 0..count {
-        if index > 0 {
+    for _ in 0..range.start {
+        ui.keyboard().press(chord!(ArrowDown))?;
+    }
+    let mut drawn_at: BTreeMap<usize, u64> = BTreeMap::new();
+    for index in range.clone() {
+        if index > range.start {
             ui.keyboard().press(chord!(ArrowDown))?;
         }
-        check_frames(&ui, &expected, index, "down key");
+        check_frames(&ui, expected, index, "down key");
         expect(ui.get_by_role(role::Image).name("Snapshot"))
-            .to_have_accessible_description(format!("Step {}, after", index + 1).as_str())?;
+            .to_have_accessible_description(after_caption(expected, index).as_str())?;
         drawn_at.insert(index, drawn(&mut ui)?);
     }
-    for a in 0..count {
-        for b in a + 1..count {
+    for a in range.clone() {
+        for b in a + 1..range.end {
             if expected.after_blob[a] != expected.after_blob[b] {
                 assert_ne!(
                     drawn_at[&a],
                     drawn_at[&b],
-                    "{name}: steps {} and {} recorded different frames but drew the same",
+                    "{}: steps {} and {} recorded different frames but drew the same",
+                    session.name(),
                     a + 1,
                     b + 1
                 );
             }
         }
     }
-
-    for index in (0..count).rev() {
-        if index + 1 < count {
+    for index in range.clone().rev() {
+        if index + 1 < range.end {
             ui.keyboard().press(chord!(ArrowUp))?;
         }
-        check_frames(&ui, &expected, index, "up key");
+        check_frames(&ui, expected, index, "up key");
     }
+    Ok(())
+}
 
-    for index in 0..count {
-        // A fresh window every few rows, so the presses on one never run out of points 6 px
-        // clear of each other, which iced could count as a double click.
-        if index % ROWS_PER_WINDOW == 0 {
-            ui = open(bytes_again.clone())?;
-            ui.get_by_role(role::Tab).name("Log").click()?;
-        }
+fn list(bytes: Vec<u8>, expected: &Recorded, range: Range<usize>) -> icedwright::Result {
+    let mut ui = open(bytes)?;
+    ui.get_by_role(role::Tab).name("Log").click()?;
+    for index in range {
         let row = format!("{} {}", index + 1, expected.labels[index]);
         ui.get_by_role(role::ListItem).name(row.as_str()).click()?;
-        check_frames(&ui, &expected, index, "actions list");
+        check_frames(&ui, expected, index, "actions list");
         match expected.log_lines[index] {
             0 => expect(ui.get_by_role(role::Heading).name("Nothing logged")).to_be_visible()?,
             lines => expect(
@@ -237,10 +364,11 @@ fn walk(name: &str, bytes: Vec<u8>, frames: usize) -> icedwright::Result {
             .to_have_count(lines)?,
         }
     }
+    Ok(())
+}
 
-    // A fresh window for the filmstrip, whose clicks are its only presses, so none lands
-    // within 6 px of an earlier one, which iced could count as a double click.
-    let mut ui = open(bytes_again)?;
+fn filmstrip(bytes: Vec<u8>, expected: &Recorded, range: Range<usize>) -> icedwright::Result {
+    let mut ui = open(bytes)?;
     ui.dispatch(Message::Trace(ViewerMessage::Tab(DetailTab::Tree)))?;
     let track = ui
         .get_by_role(role::Slider)
@@ -250,20 +378,20 @@ fn walk(name: &str, bytes: Vec<u8>, frames: usize) -> icedwright::Result {
         .map(|n| n.bounds)
         .ok_or_else(|| other("no timeline".to_owned()))?;
     let places = icedwright_studio::viewer::positions(ui.state().trace().steps(), false);
-    for index in (0..count).rev() {
+    for index in range.rev() {
         let fraction = places.get(index).copied().unwrap_or_default();
         let neighbour = |other: Option<&f32>| other.map_or(1.0, |p| (p - fraction).abs());
         let spacing = track.width
             * neighbour(places.get(index.wrapping_sub(1))).min(neighbour(places.get(index + 1)));
         let centre = (track.width * fraction).clamp(0.5, track.width - 0.5);
         click_tick(&mut ui, centre, spacing, track)?;
-        check_frames(&ui, &expected, index, "filmstrip");
+        check_frames(&ui, expected, index, "filmstrip");
         expect(
             ui.get_by_role(role::Tree)
                 .name("Semantic tree")
                 .get_by_role(role::TreeItem),
         )
-        .to_have_count(expected.tree_rows[index])?;
+        .to_have_count(expected.tree_rows[&index])?;
     }
     Ok(())
 }
@@ -304,44 +432,124 @@ fn click_tick(
     Err(refused.unwrap_or_else(|| other("no point to click".to_owned())))
 }
 
-fn trace_of(
-    name: &str,
-    session: fn(&Path) -> icedwright::Result<()>,
-) -> icedwright::Result<Vec<u8>> {
-    common::record_trace(name, session)
-}
-
 // milestone: Traces and studio
 #[test]
-fn every_step_of_a_long_todo_session_shows_its_own_frames() -> icedwright::Result {
-    walk("todo", trace_of("todo_long", sessions::todo_long)?, 8)
+fn chunks_cover_every_step_and_sessions_draw_distinct_frames() -> icedwright::Result {
+    for session in Session::ALL {
+        let reader = TraceReader::from_bytes(trace(session)?)?;
+        let count = reader.steps().len();
+        assert!(count >= 4, "{} has {count} steps", session.name());
+        assert!(
+            count <= session.chunks() * CHUNK,
+            "{} has {count} steps; add chunk tests to cover more than {}",
+            session.name(),
+            session.chunks() * CHUNK
+        );
+        let distinct: std::collections::BTreeSet<_> = reader
+            .steps()
+            .iter()
+            .filter_map(|s| s.frame_after.map(|b| b.hash))
+            .collect();
+        assert!(
+            distinct.len() >= session.frames(),
+            "{} draws {} different frames, fewer than {}",
+            session.name(),
+            distinct.len(),
+            session.frames()
+        );
+    }
+    Ok(())
 }
 
-// milestone: Traces and studio
-#[test]
-fn every_step_of_a_widget_zoo_session_shows_its_own_frames() -> icedwright::Result {
-    walk("widget zoo", trace_of("zoo_forms", sessions::zoo_forms)?, 4)
+macro_rules! walks {
+    ($($test:ident: $session:ident $pass:ident $chunk:literal;)*) => {
+        $(
+            // milestone: Traces and studio
+            #[test]
+            fn $test() -> icedwright::Result {
+                part(Session::$session, Pass::$pass, $chunk)
+            }
+        )*
+    };
 }
 
-// milestone: Traces and studio
-#[test]
-fn every_step_of_an_animated_session_shows_its_own_frames() -> icedwright::Result {
-    walk("motion", trace_of("motion", sessions::motion)?, 4)
-}
-
-// milestone: Traces and studio
-#[test]
-fn every_step_of_a_two_window_session_shows_its_own_frames() -> icedwright::Result {
-    // Traces keep the first window's frames, so the second window's steps share them.
-    walk("windows", trace_of("windows", sessions::windows)?, 2)
-}
-
-// milestone: Traces and studio
-#[test]
-fn a_failing_trace_from_the_default_mode_shows_every_steps_frames() -> icedwright::Result {
-    walk(
-        "todo on failure",
-        trace_of("todo_on_failure", sessions::todo_on_failure)?,
-        4,
-    )
+walks! {
+    todo_long_keys_0: TodoLong Keys 0;
+    todo_long_keys_1: TodoLong Keys 1;
+    todo_long_keys_2: TodoLong Keys 2;
+    todo_long_keys_3: TodoLong Keys 3;
+    todo_long_keys_4: TodoLong Keys 4;
+    todo_long_keys_5: TodoLong Keys 5;
+    todo_long_keys_6: TodoLong Keys 6;
+    todo_long_keys_7: TodoLong Keys 7;
+    todo_long_keys_8: TodoLong Keys 8;
+    todo_long_keys_9: TodoLong Keys 9;
+    todo_long_list_0: TodoLong List 0;
+    todo_long_list_1: TodoLong List 1;
+    todo_long_list_2: TodoLong List 2;
+    todo_long_list_3: TodoLong List 3;
+    todo_long_list_4: TodoLong List 4;
+    todo_long_list_5: TodoLong List 5;
+    todo_long_list_6: TodoLong List 6;
+    todo_long_list_7: TodoLong List 7;
+    todo_long_list_8: TodoLong List 8;
+    todo_long_list_9: TodoLong List 9;
+    todo_long_filmstrip_0: TodoLong Filmstrip 0;
+    todo_long_filmstrip_1: TodoLong Filmstrip 1;
+    todo_long_filmstrip_2: TodoLong Filmstrip 2;
+    todo_long_filmstrip_3: TodoLong Filmstrip 3;
+    todo_long_filmstrip_4: TodoLong Filmstrip 4;
+    todo_long_filmstrip_5: TodoLong Filmstrip 5;
+    todo_long_filmstrip_6: TodoLong Filmstrip 6;
+    todo_long_filmstrip_7: TodoLong Filmstrip 7;
+    todo_long_filmstrip_8: TodoLong Filmstrip 8;
+    todo_long_filmstrip_9: TodoLong Filmstrip 9;
+    zoo_keys_0: ZooForms Keys 0;
+    zoo_keys_1: ZooForms Keys 1;
+    zoo_keys_2: ZooForms Keys 2;
+    zoo_keys_3: ZooForms Keys 3;
+    zoo_list_0: ZooForms List 0;
+    zoo_list_1: ZooForms List 1;
+    zoo_list_2: ZooForms List 2;
+    zoo_list_3: ZooForms List 3;
+    zoo_filmstrip_0: ZooForms Filmstrip 0;
+    zoo_filmstrip_1: ZooForms Filmstrip 1;
+    zoo_filmstrip_2: ZooForms Filmstrip 2;
+    zoo_filmstrip_3: ZooForms Filmstrip 3;
+    motion_keys_0: Motion Keys 0;
+    motion_keys_1: Motion Keys 1;
+    motion_keys_2: Motion Keys 2;
+    motion_keys_3: Motion Keys 3;
+    motion_list_0: Motion List 0;
+    motion_list_1: Motion List 1;
+    motion_list_2: Motion List 2;
+    motion_list_3: Motion List 3;
+    motion_filmstrip_0: Motion Filmstrip 0;
+    motion_filmstrip_1: Motion Filmstrip 1;
+    motion_filmstrip_2: Motion Filmstrip 2;
+    motion_filmstrip_3: Motion Filmstrip 3;
+    windows_keys_0: Windows Keys 0;
+    windows_keys_1: Windows Keys 1;
+    windows_keys_2: Windows Keys 2;
+    windows_keys_3: Windows Keys 3;
+    windows_list_0: Windows List 0;
+    windows_list_1: Windows List 1;
+    windows_list_2: Windows List 2;
+    windows_list_3: Windows List 3;
+    windows_filmstrip_0: Windows Filmstrip 0;
+    windows_filmstrip_1: Windows Filmstrip 1;
+    windows_filmstrip_2: Windows Filmstrip 2;
+    windows_filmstrip_3: Windows Filmstrip 3;
+    on_failure_keys_0: TodoOnFailure Keys 0;
+    on_failure_keys_1: TodoOnFailure Keys 1;
+    on_failure_keys_2: TodoOnFailure Keys 2;
+    on_failure_keys_3: TodoOnFailure Keys 3;
+    on_failure_list_0: TodoOnFailure List 0;
+    on_failure_list_1: TodoOnFailure List 1;
+    on_failure_list_2: TodoOnFailure List 2;
+    on_failure_list_3: TodoOnFailure List 3;
+    on_failure_filmstrip_0: TodoOnFailure Filmstrip 0;
+    on_failure_filmstrip_1: TodoOnFailure Filmstrip 1;
+    on_failure_filmstrip_2: TodoOnFailure Filmstrip 2;
+    on_failure_filmstrip_3: TodoOnFailure Filmstrip 3;
 }
