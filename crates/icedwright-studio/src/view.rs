@@ -661,7 +661,7 @@ impl Studio {
                 .collect(),
             "No steps yet.",
         );
-        let frame = semantic(frame_view(test.frame.as_ref()))
+        let frame = semantic(frame_view(test.live_frame()))
             .role(role::Image)
             .name("Live frame");
         page.push(controls)

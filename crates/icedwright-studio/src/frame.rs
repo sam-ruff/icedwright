@@ -85,6 +85,15 @@ impl FrameImage {
         Ok(Self::from_rgba(info.width, info.height, rgba, scale))
     }
 
+    /// The RGBA pixels, row by row.
+    #[must_use]
+    pub fn rgba(&self) -> Option<&[u8]> {
+        match &self.handle {
+            image::Handle::Rgba { pixels, .. } => Some(pixels),
+            _ => None,
+        }
+    }
+
     /// The size in logical pixels.
     #[must_use]
     pub fn logical_size(&self) -> Size {

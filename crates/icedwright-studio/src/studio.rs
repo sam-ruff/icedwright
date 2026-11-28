@@ -298,8 +298,11 @@ pub struct HeadedTest {
     pub test: String,
     /// The steps so far.
     pub steps: Vec<Step>,
-    /// The latest frame.
-    pub frame: Option<FrameImage>,
+    /// What the app showed at boot, the first step's frame before.
+    pub boot_frame: Option<FrameImage>,
+    /// Each step's frame after, beside `steps`. A step that drew nothing new keeps the frame
+    /// before it, so every step can be looked at again once it has passed.
+    pub frames: Vec<Option<FrameImage>>,
     /// Whether it waits before every step.
     pub step_mode: bool,
     /// Set while it waits, with its next step when known.
@@ -310,6 +313,60 @@ pub struct HeadedTest {
     pub unacked: bool,
     /// Set when it ended: `None` for a pass, the failure otherwise.
     pub finished: Option<Option<String>>,
+}
+
+impl HeadedTest {
+    /// A test that has just connected.
+    #[must_use]
+    pub fn new(
+        test: String,
+        step_mode: bool,
+        slow_mo: Option<Duration>,
+        boot_frame: Option<FrameImage>,
+    ) -> Self {
+        Self {
+            test,
+            steps: Vec::new(),
+            boot_frame,
+            frames: Vec::new(),
+            step_mode,
+            paused: None,
+            slow_mo,
+            unacked: false,
+            finished: None,
+        }
+    }
+
+    /// The latest frame: the last step's, or the boot frame before any step.
+    #[must_use]
+    pub fn live_frame(&self) -> Option<&FrameImage> {
+        match self.frames.last() {
+            Some(frame) => frame.as_ref(),
+            None => self.boot_frame.as_ref(),
+        }
+    }
+
+    /// The frame before step `index`.
+    #[must_use]
+    pub fn frame_before(&self, index: usize) -> Option<&FrameImage> {
+        match index.checked_sub(1) {
+            Some(previous) => self.frames.get(previous)?.as_ref(),
+            None => self.boot_frame.as_ref(),
+        }
+    }
+
+    /// The frame after step `index`.
+    #[must_use]
+    pub fn frame_after(&self, index: usize) -> Option<&FrameImage> {
+        self.frames.get(index)?.as_ref()
+    }
+
+    /// Adds a finished step; without a frame of its own it keeps the latest one.
+    pub fn push_step(&mut self, step: Step, frame: Option<FrameImage>) {
+        let frame = frame.or_else(|| self.live_frame().cloned());
+        self.steps.push(step);
+        self.frames.push(frame);
+    }
 }
 
 /// The headed view.
@@ -907,20 +964,11 @@ impl Studio {
                 test,
                 step_mode,
                 slow_mo,
+                frame,
             } => {
-                self.headed.tests.insert(
-                    connection,
-                    HeadedTest {
-                        test,
-                        steps: Vec::new(),
-                        frame: None,
-                        step_mode,
-                        paused: None,
-                        slow_mo,
-                        unacked: false,
-                        finished: None,
-                    },
-                );
+                self.headed
+                    .tests
+                    .insert(connection, HeadedTest::new(test, step_mode, slow_mo, frame));
                 self.headed.active.get_or_insert(connection);
                 Task::none()
             }
@@ -938,10 +986,7 @@ impl Studio {
                 let Some(test) = self.headed.tests.get_mut(&connection) else {
                     return Task::none();
                 };
-                test.steps.push(*step);
-                if frame.is_some() {
-                    test.frame = frame;
-                }
+                test.push_step(*step, frame);
                 if test.slow_mo.is_some() {
                     test.unacked = true;
                     return Task::none();

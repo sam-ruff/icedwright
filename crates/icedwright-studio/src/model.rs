@@ -181,6 +181,23 @@ impl Blobs {
     }
 }
 
+/// Traces written before every step kept a frame after left it out when nothing was redrawn.
+/// With no frame dropped, a missing frame is the one before it, so it is carried forward.
+fn carry_unchanged_frames(steps: &mut [StepModel]) {
+    let mut latest: Option<FrameImage> = None;
+    for step in steps {
+        if step.frame_before.is_none() {
+            step.frame_before.clone_from(&latest);
+        }
+        if step.frame_after.is_none() {
+            step.frame_after.clone_from(&step.frame_before);
+        }
+        if step.frame_after.is_some() {
+            latest.clone_from(&step.frame_after);
+        }
+    }
+}
+
 impl TraceModel {
     /// Reads a trace from its bytes. A trace from a newer icedwright is refused with a
     /// message naming the version that wrote it.
@@ -223,6 +240,9 @@ impl TraceModel {
                 source_line,
                 step: step.clone(),
             });
+        }
+        if reader.frames_dropped() == 0 {
+            carry_unchanged_frames(&mut steps);
         }
         Ok(Self {
             meta: reader.meta().clone(),
@@ -267,6 +287,21 @@ mod tests {
                 icedwright_types::Size::new(60.0, 24.0)
             ))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn an_older_trace_shows_the_unchanged_frame_for_steps_that_drew_nothing()
+    -> Result<(), StudioError> {
+        let model = TraceModel::load(fixture::trace_bytes()?)?;
+        let mut steps = model.steps.clone();
+        let expected: Vec<_> = steps.iter().map(|s| s.frame_after.clone()).collect();
+        assert!(expected.iter().all(Option::is_some));
+        steps[2].frame_after = None;
+        steps[1].frame_before = None;
+        carry_unchanged_frames(&mut steps);
+        assert_eq!(steps[1].frame_before, steps[0].frame_after);
+        assert_eq!(steps[2].frame_after, steps[2].frame_before);
         Ok(())
     }
 

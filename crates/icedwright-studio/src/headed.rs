@@ -40,6 +40,9 @@ pub enum HeadedMessage {
         /// Physical pixels per logical pixel in the frames.
         #[serde(default = "one")]
         scale: f32,
+        /// Whether a binary frame holding the PNG at boot follows.
+        #[serde(default)]
+        frame: bool,
     },
     /// The test is waiting for `continue` or `run` before its next step.
     Paused {
@@ -64,6 +67,17 @@ pub enum HeadedMessage {
 
 const fn one() -> f32 {
     1.0
+}
+
+impl HeadedMessage {
+    /// Whether a binary frame holding a PNG follows this message.
+    #[must_use]
+    pub fn carries_frame(&self) -> bool {
+        match self {
+            HeadedMessage::Hello { frame, .. } | HeadedMessage::Step { frame, .. } => *frame,
+            HeadedMessage::Paused { .. } | HeadedMessage::Finished { .. } => false,
+        }
+    }
 }
 
 /// What studio answers.
@@ -95,6 +109,8 @@ pub enum HeadedEvent {
         step_mode: bool,
         /// How long to show each frame.
         slow_mo: Option<Duration>,
+        /// What the app showed at boot, the first step's frame before.
+        frame: Option<FrameImage>,
     },
     /// The test waits for `continue`.
     Paused {
@@ -141,25 +157,28 @@ pub trait HeadedListener: Send + Sync {
     ) -> BoxFuture<'static, Result<(), StudioError>>;
 }
 
-/// One message as it arrived, with its PNG when it carried one.
+/// One message as it arrived, with the PNG that followed it when it carried one.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Incoming {
+pub struct Incoming {
+    /// The message.
+    pub message: HeadedMessage,
+    /// The PNG.
+    pub png: Option<Vec<u8>>,
+}
+
+impl Incoming {
     /// A message without a frame.
-    Message(HeadedMessage),
-    /// A step and the PNG that followed it.
-    Step {
-        /// The step.
-        step: Box<Step>,
-        /// The PNG.
-        png: Option<Vec<u8>>,
-    },
+    #[must_use]
+    pub fn bare(message: HeadedMessage) -> Self {
+        Self { message, png: None }
+    }
 }
 
 /// The frames of one connection, as bytes arrive in any chunks.
 #[derive(Debug, Default)]
 pub struct HeadedDecoder {
     buffer: Vec<u8>,
-    awaiting_png: Option<Box<Step>>,
+    awaiting_png: Option<HeadedMessage>,
 }
 
 fn bad(reason: impl std::fmt::Display) -> StudioError {
@@ -177,21 +196,21 @@ impl HeadedDecoder {
             };
             self.buffer.drain(..used);
             match (frame.kind, self.awaiting_png.take()) {
-                (FrameKind::Binary, Some(step)) => out.push(Incoming::Step {
-                    step,
+                (FrameKind::Binary, Some(message)) => out.push(Incoming {
+                    message,
                     png: Some(frame.payload),
                 }),
-                (FrameKind::Binary, None) => return Err(bad("a frame with no step before it")),
-                (FrameKind::Json, Some(_)) => return Err(bad("a step's frame is missing")),
+                (FrameKind::Binary, None) => {
+                    return Err(bad("a frame with no message before it"));
+                }
+                (FrameKind::Json, Some(_)) => return Err(bad("a message's frame is missing")),
                 (FrameKind::Json, None) => {
                     let message: HeadedMessage =
                         serde_json::from_slice(&frame.payload).map_err(bad)?;
-                    match message {
-                        HeadedMessage::Step { step, frame: true } => self.awaiting_png = Some(step),
-                        HeadedMessage::Step { step, frame: false } => {
-                            out.push(Incoming::Step { step, png: None });
-                        }
-                        other => out.push(Incoming::Message(other)),
+                    if message.carries_frame() {
+                        self.awaiting_png = Some(message);
+                    } else {
+                        out.push(Incoming::bare(message));
                     }
                 }
             }
@@ -218,41 +237,32 @@ pub fn events(
 ) -> Vec<HeadedEvent> {
     incoming
         .into_iter()
-        .map(|incoming| match incoming {
-            Incoming::Message(HeadedMessage::Hello {
+        .map(|Incoming { message, png }| match message {
+            HeadedMessage::Hello {
                 test,
                 step_mode,
                 slow_mo_ms,
                 scale: frames_at,
-            }) => {
+                ..
+            } => {
                 *scale = frames_at;
                 HeadedEvent::Connected {
                     connection,
                     test,
                     step_mode,
                     slow_mo: slow_mo_ms.map(Duration::from_millis),
+                    frame: png.and_then(|png| FrameImage::decode_png(&png, frames_at).ok()),
                 }
             }
-            Incoming::Message(HeadedMessage::Paused { next }) => {
-                HeadedEvent::Paused { connection, next }
-            }
-            Incoming::Message(HeadedMessage::Finished { failure }) => HeadedEvent::Finished {
+            HeadedMessage::Paused { next } => HeadedEvent::Paused { connection, next },
+            HeadedMessage::Finished { failure } => HeadedEvent::Finished {
                 connection,
                 failure,
             },
-            Incoming::Message(HeadedMessage::Step { step, .. })
-            | Incoming::Step { step, png: None } => HeadedEvent::Step {
+            HeadedMessage::Step { step, .. } => HeadedEvent::Step {
                 connection,
                 step,
-                frame: None,
-            },
-            Incoming::Step {
-                step,
-                png: Some(png),
-            } => HeadedEvent::Step {
-                connection,
-                step,
-                frame: FrameImage::decode_png(&png, *scale).ok(),
+                frame: png.and_then(|png| FrameImage::decode_png(&png, *scale).ok()),
             },
         })
         .collect()
@@ -399,16 +409,19 @@ mod tests {
             step_mode: true,
             slow_mo_ms: Some(250),
             scale: 2.0,
+            frame: true,
         };
-        let step = step()?;
-        let mut bytes = encode(&hello, None)?;
-        bytes.extend(encode(
-            &HeadedMessage::Step {
-                step: step.clone(),
-                frame: true,
-            },
-            Some(b"png"),
-        )?);
+        let drawn = HeadedMessage::Step {
+            step: step()?,
+            frame: true,
+        };
+        let unchanged = HeadedMessage::Step {
+            step: step()?,
+            frame: false,
+        };
+        let mut bytes = encode(&hello, Some(b"boot"))?;
+        bytes.extend(encode(&drawn, Some(b"png"))?);
+        bytes.extend(encode(&unchanged, None)?);
         bytes.extend(encode(&HeadedMessage::Finished { failure: None }, None)?);
         for size in [1, 7, bytes.len()] {
             let mut decoder = HeadedDecoder::default();
@@ -419,16 +432,37 @@ mod tests {
             assert_eq!(
                 out,
                 vec![
-                    Incoming::Message(hello.clone()),
-                    Incoming::Step {
-                        step: step.clone(),
+                    Incoming {
+                        message: hello.clone(),
+                        png: Some(b"boot".to_vec())
+                    },
+                    Incoming {
+                        message: drawn.clone(),
                         png: Some(b"png".to_vec())
                     },
-                    Incoming::Message(HeadedMessage::Finished { failure: None }),
+                    Incoming::bare(unchanged.clone()),
+                    Incoming::bare(HeadedMessage::Finished { failure: None }),
                 ],
                 "chunks of {size}"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_hello_from_before_boot_frames_needs_no_frame() -> Result<(), StudioError> {
+        let json = br#"{"type":"hello","test":"t","step_mode":false}"#.to_vec();
+        let bytes = WireFrame::json(json)
+            .encode()
+            .map_err(|e| StudioError::Headed(e.to_string()))?;
+        let out = HeadedDecoder::default().push(&bytes)?;
+        assert!(matches!(
+            out.as_slice(),
+            [Incoming {
+                message: HeadedMessage::Hello { frame: false, .. },
+                png: None
+            }]
+        ));
         Ok(())
     }
 
@@ -446,11 +480,12 @@ mod tests {
         let mut scale = 1.0;
         let events = events(
             ConnectionId(3),
-            vec![Incoming::Message(HeadedMessage::Hello {
+            vec![Incoming::bare(HeadedMessage::Hello {
                 test: "t".to_owned(),
                 step_mode: false,
                 slow_mo_ms: Some(250),
                 scale: 2.0,
+                frame: false,
             })],
             &mut scale,
         );

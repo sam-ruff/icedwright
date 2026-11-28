@@ -254,6 +254,7 @@ fn a_headed_test_streams_its_frame_and_waits_for_continue() -> icedwright::Resul
                 test: "todo::adds".to_owned(),
                 step_mode: true,
                 slow_mo: None,
+                frame: None,
             },
             HeadedEvent::Step {
                 connection,

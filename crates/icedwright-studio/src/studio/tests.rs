@@ -311,7 +311,56 @@ fn connected(connection: ConnectionId, step_mode: bool, slow_mo: Option<Duration
         test: "ui::adds".to_owned(),
         step_mode,
         slow_mo,
+        frame: None,
     }
+}
+
+/// The first pixel's red value of each frame, which tells the shades below apart.
+fn shades<'a>(frames: impl Iterator<Item = Option<&'a FrameImage>>) -> Vec<Option<u8>> {
+    frames
+        .map(|frame| {
+            frame
+                .and_then(FrameImage::rgba)
+                .and_then(|p| p.first().copied())
+        })
+        .collect()
+}
+
+fn shade(value: u8) -> FrameImage {
+    FrameImage::from_rgba(2, 2, vec![value; 16], 1.0)
+}
+
+#[test]
+fn headed_steps_keep_their_own_frames_after_the_test_moves_on() -> Result<(), StudioError> {
+    let mut studio = Mocks::new().studio(StartMode::Empty);
+    let connection = ConnectionId(0);
+    let mut hello = connected(connection, false, Some(Duration::from_millis(1)));
+    if let HeadedEvent::Connected { frame, .. } = &mut hello {
+        *frame = Some(shade(10));
+    }
+    let _ = studio.update(Message::Headed(hello));
+    for frame in [Some(shade(1)), None, Some(shade(2))] {
+        let Ok(HeadedEvent::Step { step, .. }) = step_event(connection) else {
+            return Err(StudioError::Trace("no step".to_owned()));
+        };
+        let _ = studio.update(Message::Headed(HeadedEvent::Step {
+            connection,
+            step,
+            frame,
+        }));
+    }
+    let test = studio
+        .headed()
+        .tests
+        .get(&connection)
+        .ok_or_else(|| StudioError::Trace("no test".to_owned()))?;
+    assert_eq!(test.steps.len(), 3);
+    let after = shades((0..3).map(|i| test.frame_after(i)));
+    assert_eq!(after, [Some(1), Some(1), Some(2)]);
+    let before = shades((0..3).map(|i| test.frame_before(i)));
+    assert_eq!(before, [Some(10), Some(1), Some(1)]);
+    assert_eq!(shades([test.live_frame()].into_iter()), [Some(2)]);
+    Ok(())
 }
 
 fn step_event(connection: ConnectionId) -> Result<HeadedEvent, StudioError> {
