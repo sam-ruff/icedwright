@@ -26,6 +26,44 @@ fn adds_an_item() -> icedwright::Result {
 
 Tests are plain `#[test]` functions. A widget's role decides at compile time what a test can do with it, so filling a button or checking a text box does not build. iced reports little about its own widgets, so a plain button needs a one-line annotation from `icedwright-probe` before a test can find it as a button.
 
+## Using it in your app
+
+Move the app into a library function that builds the iced application without running it, so `main` and the tests share it:
+
+```rust
+pub fn program() -> iced::Application<impl iced::Program<State = App, Message = Message, Theme = iced::Theme>> {
+    iced::application(App::default, App::update, App::view).title("My app")
+}
+```
+
+`main.rs` becomes `my_app::program().run()`. Then add the crates. The probe is a normal dependency so its annotations compile in, but it does nothing without the `semantics` feature, which only tests turn on:
+
+```toml
+[dependencies]
+icedwright-probe = "0.1"
+
+[dev-dependencies]
+icedwright = "0.0"
+icedwright-probe = { version = "0.1", features = ["semantics"] }
+```
+
+Text inputs are found as they are. Wrap buttons, checkboxes and anything else you want to find by role:
+
+```rust
+use icedwright_probe::{role, semantic};
+
+semantic(button("Save").on_press(Message::Save)).role(role::Button).name("Save")
+```
+
+Write tests in `tests/`, run them with `cargo test` (or `cargo nextest run`), and open a failure's trace in studio:
+
+```sh
+cargo install icedwright-cli icedwright-studio
+cargo icedwright trace open target/icedwright/traces/<crate>/<test>.iwtrace
+```
+
+[Adopting icedwright in an existing app](https://sam-ruff.github.io/icedwright/guides/adopting-icedwright-in-an-existing-app/) lists every change a real app needs, and [Your first test](https://sam-ruff.github.io/icedwright/first-test/) walks through one from start to finish.
+
 ## Status
 
 Early days. It runs on iced 0.14 only, it is tested on Linux first, and the API will change before 1.0.
