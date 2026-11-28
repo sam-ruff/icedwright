@@ -153,6 +153,7 @@ fn review_lists_visual_and_semantic_snapshots_with_their_images() -> icedwright:
             .name("1 semantic snapshot waits for cargo insta review"),
     )
     .to_be_visible()?;
+    expect(ui.get_by_role(role::Status).name("2 pending")).to_be_visible()?;
     expect(
         ui.get_by_role(role::Status)
             .name("changed, score 0.031 > 0.010"),
@@ -164,7 +165,7 @@ fn review_lists_visual_and_semantic_snapshots_with_their_images() -> icedwright:
     ui.get_by_role(role::ListItem).name(NEW).click()?;
     expect(ui.get_by_role(role::ListItem).name(NEW)).to_be_selected()?;
     expect(ui.get_by_role(role::Image).name("Baseline"))
-        .to_have_accessible_description("no baseline")?;
+        .to_have_accessible_description("No baseline yet")?;
     expect(ui.get_by_role(role::Status).name("new, no baseline")).to_be_visible()?;
     Ok(())
 }
@@ -190,7 +191,8 @@ fn accepting_one_and_rejecting_the_other_writes_only_the_first_baseline() -> ice
             .name(format!("Rejected {CHANGED}").as_str()),
     )
     .to_be_visible()?;
-    expect(ui.get_by_text("No visual snapshots are pending.")).to_be_visible()?;
+    expect(ui.get_by_role(role::Heading).name("All snapshots match")).to_be_visible()?;
+    expect(ui.get_by_role(role::Status).name("0 pending")).to_be_visible()?;
 
     assert_eq!(
         std::fs::read(seeded.baseline("toast@desktop-light"))?,

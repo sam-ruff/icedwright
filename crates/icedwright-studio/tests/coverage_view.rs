@@ -36,7 +36,13 @@ fn a_merged_report_shows_what_was_exercised_and_what_was_missed() -> icedwright:
     expect(ui.locate(unproduced.nth(1))).to_have_text("Delete")?;
     expect(
         ui.get_by_role(role::Status)
-            .name("3 of 5 interactive nodes acted on, 6 nodes seen"),
+            .name("3 of 5 interactive nodes acted on"),
+    )
+    .to_be_visible()?;
+    expect(ui.get_by_text("6 nodes seen in all")).to_be_visible()?;
+    expect(
+        ui.get_by_role(role::ProgressIndicator)
+            .name("3 of 5 message variants produced"),
     )
     .to_be_visible()?;
     let acted = get_by_role(role::List)

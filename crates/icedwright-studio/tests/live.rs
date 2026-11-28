@@ -13,8 +13,9 @@ use icedwright_protocol::{
     WireButton, WireEvent, WireKey, WireLocation, WireModifiers, WirePhysicalKey,
 };
 use icedwright_semantics::SemanticTree;
-use icedwright_studio::headed::{ConnectionId, HeadedEvent, HeadedReply};
-use icedwright_studio::{FrameImage, Observed, StartMode};
+use icedwright_studio::headed::{ConnectionId, HeadedEvent, HeadedReply, PausedAt};
+use icedwright_studio::model::TraceModel;
+use icedwright_studio::{Observed, StartMode};
 use icedwright_types::input::NamedKey;
 use todo::Ids;
 
@@ -48,7 +49,7 @@ fn attached(
 }
 
 /// Where a point of the app's frame is drawn inside studio's "Live frame" image, relative
-/// to the image's corner: the frame is fitted from the top-left, keeping its shape.
+/// to the image's corner.
 fn on_frame(
     studio: &SemanticTree,
     frame: icedwright::units::Size,
@@ -57,8 +58,7 @@ fn on_frame(
     let image = get_by_role(role::Image).name("Live frame");
     let id = resolve(studio, &image).map_err(icedwright::Error::other)?;
     let bounds = studio.get(id).map(|n| n.bounds).unwrap_or_default();
-    let scale = (bounds.width / frame.width).min(bounds.height / frame.height);
-    Ok(Logical(Point::new(point.x * scale, point.y * scale)))
+    Ok(common::on_image(bounds, frame, point))
 }
 
 // milestone: Traces and studio
@@ -203,7 +203,7 @@ fn recording_a_todo_session_writes_a_test() -> icedwright::Result {
         .to_contain_text(TextMatch::contains("check()"))?;
     insta::assert_snapshot!(ui.state().recorder().code.clone());
 
-    ui.get_by_role(role::Button).name("Copy").click()?;
+    ui.get_by_role(role::Button).name("Copy test").click()?;
     let code = ui.state().recorder().code.clone();
     ui.expect_clipboard().to_have_text(code.as_str())?;
     Ok(())
@@ -223,9 +223,7 @@ fn selector_style_is_a_toggle_away() -> icedwright::Result {
     ui.get_by_role(role::Button)
         .name("Start recording")
         .click()?;
-    ui.get_by_role(role::Button)
-        .name("Use sel! literals")
-        .click()?;
+    ui.get_by_role(role::Tab).name("sel! literals").click()?;
     expect(ui.get_by_role(role::Region).name("Emitted test")).to_contain_text(
         TextMatch::contains("ui.locate(&sel!(\"role=checkbox[name=\\\"Buy milk\\\"]\")).check()?;"),
     )?;
@@ -234,18 +232,14 @@ fn selector_style_is_a_toggle_away() -> icedwright::Result {
 
 // milestone: Traces and studio
 #[test]
-fn a_headed_test_streams_its_frame_and_waits_for_continue() -> icedwright::Result {
+fn a_headed_test_streams_its_frame_and_waits_for_step_over() -> icedwright::Result {
     let bytes = common::todo_trace("headed")?;
-    let reader =
-        icedwright_trace::TraceReader::from_bytes(bytes).map_err(icedwright::Error::other)?;
-    let step = reader
-        .steps()
+    let model = TraceModel::load(bytes).map_err(icedwright::Error::other)?;
+    let first = model
+        .steps
         .first()
         .cloned()
         .ok_or_else(|| icedwright::Error::other(std::io::Error::other("no steps")))?;
-    let mut todo = common::todo()?;
-    let window = todo.main_window()?.id();
-    let frame = todo.render(window)?;
     let connection = ConnectionId(0);
     let headed = common::FakeHeaded {
         events: vec![
@@ -254,16 +248,22 @@ fn a_headed_test_streams_its_frame_and_waits_for_continue() -> icedwright::Resul
                 test: "todo::adds".to_owned(),
                 step_mode: true,
                 slow_mo: None,
-                frame: None,
+                frame: first.frame_before.clone(),
+                tree: Arc::clone(&first.tree_before),
             },
             HeadedEvent::Step {
                 connection,
-                step: Box::new(step),
-                frame: Some(FrameImage::from_frame(&frame)),
+                step: Box::new(first),
             },
             HeadedEvent::Paused {
                 connection,
-                next: Some("click Add".to_owned()),
+                at: PausedAt {
+                    next: Some("tests/ui.rs:9".to_owned()),
+                    label: Some("click Add".to_owned()),
+                    locator: None,
+                    target: None,
+                    depth: 0,
+                },
             },
         ],
         ..common::FakeHeaded::default()
@@ -273,19 +273,24 @@ fn a_headed_test_streams_its_frame_and_waits_for_continue() -> icedwright::Resul
         StartMode::Headed,
         common::DESKTOP,
     )?;
-    expect(ui.get_by_role(role::Tab).name("todo::adds")).to_be_selected()?;
-    expect(ui.get_by_role(role::Image).name("Live frame")).to_be_visible()?;
+    expect(ui.get_by_role(role::Heading).name("adds")).to_be_visible()?;
+    expect(ui.get_by_role(role::Status).name("Paused").nth(0)).to_be_visible()?;
+    expect(ui.get_by_role(role::Image).name("Snapshot")).to_be_visible()?;
     expect(
         ui.get_by_role(role::List)
             .name("Steps")
             .get_by_role(role::ListItem),
     )
     .to_have_count(1)?;
-    expect(ui.get_by_role(role::Status).name("Paused before click Add")).to_be_visible()?;
+    expect(
+        ui.get_by_role(role::Status)
+            .name("Paused before click Add at tests/ui.rs:9"),
+    )
+    .to_be_visible()?;
     assert_eq!(headed.replies(), [(connection, HeadedReply::Ack)]);
 
-    ui.get_by_role(role::Button).name("Continue").click()?;
-    expect(ui.get_by_role(role::Status).name("Running")).to_be_visible()?;
+    ui.get_by_role(role::Button).name("Step over").click()?;
+    expect(ui.get_by_role(role::Status).name("Running").nth(0)).to_be_visible()?;
     assert_eq!(
         headed.replies(),
         [
@@ -293,6 +298,6 @@ fn a_headed_test_streams_its_frame_and_waits_for_continue() -> icedwright::Resul
             (connection, HeadedReply::Continue)
         ]
     );
-    expect(ui.get_by_role(role::Button).name("Continue")).to_be_disabled()?;
+    expect(ui.get_by_role(role::Button).name("Pause")).to_be_enabled()?;
     Ok(())
 }

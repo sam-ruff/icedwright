@@ -16,6 +16,7 @@ use tokio::sync::Mutex;
 
 use crate::coverage::{CoverageSource, FsCoverage};
 use crate::error::StudioError;
+use crate::frame::FrameImage;
 use crate::headed::{ConnectionId, HeadedListener};
 use crate::headed::{HeadedEvent, HeadedReply, SocketHeadedListener};
 use crate::review::{FsSnapshots, PendingSnapshots};
@@ -25,6 +26,78 @@ use crate::review::{FsSnapshots, PendingSnapshots};
 pub trait TraceSource: Send + Sync {
     /// The bytes of the trace at `path`.
     fn read(&self, path: &Path) -> BoxFuture<'static, Result<Vec<u8>, StudioError>>;
+}
+
+/// What an export holds.
+#[derive(Debug, Clone)]
+pub enum Contents {
+    /// Bytes written as they are.
+    Bytes(Vec<u8>),
+    /// A frame, encoded as PNG when it is written.
+    Frame(FrameImage),
+}
+
+impl Contents {
+    /// The bytes to write, encoding a frame.
+    pub fn into_bytes(self) -> Result<Vec<u8>, StudioError> {
+        match self {
+            Contents::Bytes(bytes) => Ok(bytes),
+            Contents::Frame(frame) => crate::export::png(&frame),
+        }
+    }
+}
+
+/// Writes what studio exports: snapshots, step lists and attachments.
+#[cfg_attr(test, mockall::automock)]
+pub trait Exports: Send + Sync {
+    /// Where exports of things that have no file of their own go, such as a headed test's.
+    fn root(&self) -> PathBuf;
+    /// Writes `contents` to `path`, making its directory, and returns the path written.
+    fn write(
+        &self,
+        path: PathBuf,
+        contents: Contents,
+    ) -> BoxFuture<'static, Result<PathBuf, StudioError>>;
+}
+
+/// Writes exports to disk.
+#[derive(Debug, Clone)]
+pub struct FsExports {
+    root: PathBuf,
+}
+
+impl FsExports {
+    /// Exports with no file of their own go under `root`.
+    #[must_use]
+    pub fn new(root: PathBuf) -> Self {
+        Self { root }
+    }
+}
+
+impl Exports for FsExports {
+    fn root(&self) -> PathBuf {
+        self.root.clone()
+    }
+
+    fn write(
+        &self,
+        path: PathBuf,
+        contents: Contents,
+    ) -> BoxFuture<'static, Result<PathBuf, StudioError>> {
+        async move {
+            let bytes = contents.into_bytes()?;
+            let io = |e: std::io::Error| StudioError::Io {
+                path: path.display().to_string(),
+                reason: e.to_string(),
+            };
+            if let Some(parent) = path.parent() {
+                tokio::fs::create_dir_all(parent).await.map_err(io)?;
+            }
+            tokio::fs::write(&path, bytes).await.map_err(io)?;
+            Ok(path)
+        }
+        .boxed()
+    }
 }
 
 /// Reaches a running app for the inspector and the recorder.
@@ -91,6 +164,8 @@ pub struct Services {
     pub snapshots: Arc<dyn PendingSnapshots>,
     /// Coverage files.
     pub coverage: Arc<dyn CoverageSource>,
+    /// Where exports are written.
+    pub exports: Arc<dyn Exports>,
 }
 
 impl fmt::Debug for Services {
@@ -117,6 +192,10 @@ impl Services {
             )),
             snapshots: Arc::new(FsSnapshots::from_env()),
             coverage: Arc::new(FsCoverage),
+            exports: Arc::new(FsExports::new(
+                std::env::var_os("ICEDWRIGHT_OUT_DIR")
+                    .map_or_else(|| PathBuf::from("target/icedwright"), PathBuf::from),
+            )),
         }
     }
 }

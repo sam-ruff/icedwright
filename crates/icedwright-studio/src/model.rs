@@ -1,18 +1,83 @@
-//! A trace as studio shows it: every tree parsed and every frame decoded once, when the file
-//! is opened, so scrubbing only picks what to draw.
+//! A trace as studio shows it: every tree parsed, every frame decoded and every step's target
+//! resolved once, when the file is opened or a headed step arrives, so scrubbing only picks
+//! what to draw.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use icedwright_semantics::{SemanticTree, TreeDiff, diff, yaml};
 use icedwright_trace::{
-    BlobHash, BlobRef, Png, Step, StepKind, TraceMeta, TraceOrigin, TraceReader, TraceTaskChange,
-    Yaml,
+    BlobHash, BlobRef, Png, SourceLocation, Step, StepKind, TraceMeta, TraceOrigin, TraceReader,
+    TraceTaskChange, Yaml,
 };
-use icedwright_types::{Point, Rect};
+use icedwright_types::{Point, Rect, VirtualDuration};
 
 use crate::error::StudioError;
 use crate::frame::FrameImage;
+
+/// What kind of call a step was, for its icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    /// An action on a widget or a point.
+    Action,
+    /// An `expect`.
+    Expect,
+    /// A clock advance.
+    Advance,
+    /// Control of a named task.
+    Task,
+    /// A window change.
+    Window,
+    /// Anything newer than this studio.
+    Other,
+}
+
+impl Category {
+    /// The category of `kind`.
+    #[must_use]
+    pub fn of(kind: &StepKind) -> Self {
+        match kind {
+            StepKind::Action { .. } => Category::Action,
+            StepKind::Expect { .. } => Category::Expect,
+            StepKind::Advance { .. } => Category::Advance,
+            StepKind::Task { .. } => Category::Task,
+            StepKind::Window { .. } => Category::Window,
+            _ => Category::Other,
+        }
+    }
+}
+
+/// The source around a step's line, when the trace or the disk has the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    /// Every line of the file.
+    pub lines: Arc<[String]>,
+    /// The step's line, one-based.
+    pub line: u32,
+}
+
+impl Source {
+    /// The step's line, trimmed.
+    #[must_use]
+    pub fn current(&self) -> Option<&str> {
+        let index = usize::try_from(self.line).ok()?.checked_sub(1)?;
+        self.lines.get(index).map(|line| line.trim())
+    }
+
+    /// The lines from `before` above the step's line to `after` below it, each with its
+    /// one-based number.
+    #[must_use]
+    pub fn around(&self, before: u32, after: u32) -> Vec<(u32, &str)> {
+        let first = self.line.saturating_sub(before).max(1);
+        let last = self.line.saturating_add(after);
+        (first..=last)
+            .filter_map(|number| {
+                let index = usize::try_from(number).ok()?.checked_sub(1)?;
+                self.lines.get(index).map(|line| (number, line.as_str()))
+            })
+            .collect()
+    }
+}
 
 /// One step, ready to show.
 #[derive(Debug, Clone)]
@@ -21,6 +86,8 @@ pub struct StepModel {
     pub step: Step,
     /// What the step did, in one line.
     pub label: String,
+    /// What kind of call it was.
+    pub category: Category,
     /// The tree before the step.
     pub tree_before: Arc<SemanticTree>,
     /// The tree once the step settled.
@@ -31,38 +98,203 @@ pub struct StepModel {
     pub frame_before: Option<FrameImage>,
     /// The frame after the step, unless it was not kept.
     pub frame_after: Option<FrameImage>,
-    /// The test line that made the call, when the trace carries the source.
-    pub source_line: Option<String>,
+    /// The node the step acted on or tested, in frame coordinates.
+    pub target: Option<Rect>,
+    /// The test's source around the call, when known.
+    pub source: Option<Source>,
 }
 
 impl StepModel {
+    /// A step with its trees and frames, resolving its target once.
+    #[must_use]
+    pub fn new(
+        step: Step,
+        trees: (Arc<SemanticTree>, Arc<SemanticTree>),
+        frames: (Option<FrameImage>, Option<FrameImage>),
+        source: Option<Source>,
+    ) -> Self {
+        let (tree_before, tree_after) = trees;
+        let target = target(&step.kind, &tree_before, &tree_after);
+        Self {
+            label: step_label(&step.kind),
+            category: Category::of(&step.kind),
+            diff: diff(&tree_before, &tree_after),
+            tree_before,
+            tree_after,
+            frame_before: frames.0,
+            frame_after: frames.1,
+            target,
+            source,
+            step,
+        }
+    }
+
     /// Whether the step failed or panicked.
     #[must_use]
     pub fn failed(&self) -> bool {
         self.step.outcome.is_failure()
     }
 
-    /// The area to outline on the frame: the acted-on node's bounds before the step when the
-    /// tree has them, or a small square around the point acted on.
+    /// What the step did, as a short verb, and what it did it to, for a list row.
     #[must_use]
-    pub fn acted_on(&self) -> Option<Rect> {
-        let StepKind::Action { locator, point, .. } = &self.step.kind else {
+    pub fn title(&self) -> (String, String) {
+        match &self.step.kind {
+            StepKind::Action {
+                action,
+                locator,
+                point,
+                ..
+            } => {
+                let detail = match (locator, point) {
+                    (Some(locator), _) => locator.as_str().to_owned(),
+                    (None, Some(point)) => format!("at {}, {}", point.x, point.y),
+                    (None, None) => String::new(),
+                };
+                (action.clone(), detail)
+            }
+            StepKind::Expect {
+                subject,
+                assertion,
+                negated,
+            } => {
+                let not = if *negated { "not " } else { "" };
+                (
+                    format!("expect {not}{assertion}"),
+                    subject.as_str().to_owned(),
+                )
+            }
+            StepKind::Advance { by } => ("advance".to_owned(), crate::export::duration(*by)),
+            StepKind::Task { name, control } => (control.clone(), name.clone()),
+            StepKind::Window { window, change } => (change.clone(), format!("window {window}")),
+            _ => (self.label.clone(), String::new()),
+        }
+    }
+
+    /// The failure message, if it failed.
+    #[must_use]
+    pub fn failure(&self) -> Option<&str> {
+        match &self.step.outcome {
+            icedwright_trace::StepOutcome::Failed { message }
+            | icedwright_trace::StepOutcome::Panicked { message } => Some(message),
+            _ => None,
+        }
+    }
+
+    /// How long the step took in virtual time.
+    #[must_use]
+    pub fn duration(&self) -> VirtualDuration {
+        self.step
+            .virtual_end
+            .saturating_sub(self.step.virtual_start)
+    }
+
+    /// The locator the step used, as canonical text.
+    #[must_use]
+    pub fn locator(&self) -> Option<&str> {
+        match &self.step.kind {
+            StepKind::Action {
+                locator: Some(locator),
+                ..
+            } => Some(locator.as_str()),
+            StepKind::Expect { subject, .. } => Some(subject.as_str()),
+            _ => None,
+        }
+    }
+
+    /// The point an action used: the recorded one, or the centre of its target.
+    #[must_use]
+    pub fn action_point(&self) -> Option<Point> {
+        let StepKind::Action { point, .. } = &self.step.kind else {
             return None;
         };
-        let from_locator = locator.as_ref().and_then(|selector| {
-            let parsed: icedwright_locator::Locator = selector.as_str().parse().ok()?;
-            let id = icedwright_locator::resolve(&self.tree_before, &parsed).ok()?;
-            let bounds = self.tree_before.get(id)?.bounds;
-            (bounds.width > 0.0 && bounds.height > 0.0).then_some(bounds)
-        });
-        from_locator.or_else(|| {
-            point.map(|p| {
+        point.or_else(|| {
+            self.target
+                .map(|t| Point::new(t.x + t.width / 2.0, t.y + t.height / 2.0))
+        })
+    }
+
+    /// The area to outline on the frame: the target, or a small square around the point an
+    /// action used.
+    #[must_use]
+    pub fn acted_on(&self) -> Option<Rect> {
+        self.target.or_else(|| {
+            self.action_point().map(|p| {
                 Rect::new(
                     Point::new(p.x - 4.0, p.y - 4.0),
                     icedwright_types::Size::new(8.0, 8.0),
                 )
             })
         })
+    }
+
+    /// Where the test made the call.
+    #[must_use]
+    pub fn location(&self) -> &SourceLocation {
+        &self.step.location
+    }
+}
+
+/// The bounds of the node a step's locator names: in the tree before an action, or after an
+/// `expect`, where what it found is what counts.
+fn target(kind: &StepKind, before: &SemanticTree, after: &SemanticTree) -> Option<Rect> {
+    let (selector, tree) = match kind {
+        StepKind::Action {
+            locator: Some(locator),
+            ..
+        } => (locator.as_str(), before),
+        StepKind::Expect { subject, .. } => (subject.as_str(), after),
+        _ => return None,
+    };
+    let parsed: icedwright_locator::Locator = selector.parse().ok()?;
+    let id = icedwright_locator::resolve(tree, &parsed).ok()?;
+    let bounds = tree.get(id)?.bounds;
+    (bounds.width > 0.0 && bounds.height > 0.0).then_some(bounds)
+}
+
+/// A file the test attached to its trace.
+#[derive(Debug, Clone)]
+pub struct Attachment {
+    /// Its file name.
+    pub name: String,
+    /// Its bytes, for saving.
+    pub bytes: Arc<[u8]>,
+    /// The image, when it is a PNG.
+    pub image: Option<FrameImage>,
+    /// The text, when it is short UTF-8.
+    pub text: Option<String>,
+}
+
+impl Attachment {
+    /// The longest text shown in place.
+    pub const TEXT_LIMIT: usize = 64 * 1024;
+
+    /// An attachment from its bytes, decoded once.
+    #[must_use]
+    pub fn new(name: String, bytes: Vec<u8>, scale: f32) -> Self {
+        let image = name
+            .ends_with(".png")
+            .then(|| FrameImage::decode_png(&bytes, scale).ok())
+            .flatten();
+        let text = (image.is_none() && bytes.len() <= Self::TEXT_LIMIT)
+            .then(|| String::from_utf8(bytes.clone()).ok())
+            .flatten();
+        Self {
+            name,
+            bytes: bytes.into(),
+            image,
+            text,
+        }
+    }
+
+    /// Its size, for people.
+    #[must_use]
+    pub fn size_label(&self) -> String {
+        let bytes = self.bytes.len();
+        match bytes {
+            0..1024 => format!("{bytes} B"),
+            1024..1_048_576 => format!("{:.1} KiB", bytes as f64 / 1024.0),
+            _ => format!("{:.1} MiB", bytes as f64 / 1_048_576.0),
+        }
     }
 }
 
@@ -77,6 +309,8 @@ pub struct TraceModel {
     pub frames_dropped: u32,
     /// Every step, in order.
     pub steps: Vec<StepModel>,
+    /// Files the test attached.
+    pub attachments: Vec<Attachment>,
 }
 
 /// A one-line description of a step.
@@ -210,7 +444,7 @@ impl TraceModel {
     pub fn from_reader(reader: &TraceReader) -> Result<Self, StudioError> {
         let scale = reader.meta().scale_factor.get();
         let mut blobs = Blobs::default();
-        let mut sources: BTreeMap<String, Option<Vec<String>>> = BTreeMap::new();
+        let mut sources: BTreeMap<String, Option<Arc<[String]>>> = BTreeMap::new();
         let mut steps = Vec::with_capacity(reader.steps().len());
         for step in reader.steps() {
             let tree_before = blobs.tree(reader, &step.tree_before)?;
@@ -218,37 +452,40 @@ impl TraceModel {
             let file = step.location.file.clone();
             if !sources.contains_key(&file) {
                 let text = reader.source(&file)?;
-                sources.insert(
-                    file.clone(),
-                    text.map(|t| t.lines().map(str::to_owned).collect()),
-                );
+                sources.insert(file.clone(), text.map(|t| lines_of(&t)));
             }
-            let source_line = sources
-                .get(&file)
-                .and_then(Option::as_ref)
-                .and_then(|lines| {
-                    let index = usize::try_from(step.location.line).ok()?.checked_sub(1)?;
-                    lines.get(index).map(|line| line.trim().to_owned())
-                });
-            steps.push(StepModel {
-                label: step_label(&step.kind),
-                diff: diff(&tree_before, &tree_after),
-                frame_before: blobs.frame(reader, step.frame_before.as_ref(), scale)?,
-                frame_after: blobs.frame(reader, step.frame_after.as_ref(), scale)?,
-                tree_before,
-                tree_after,
-                source_line,
-                step: step.clone(),
+            let source = sources.get(&file).cloned().flatten().map(|lines| Source {
+                lines,
+                line: step.location.line,
             });
+            let frames = (
+                blobs.frame(reader, step.frame_before.as_ref(), scale)?,
+                blobs.frame(reader, step.frame_after.as_ref(), scale)?,
+            );
+            steps.push(StepModel::new(
+                step.clone(),
+                (tree_before, tree_after),
+                frames,
+                source,
+            ));
         }
         if reader.frames_dropped() == 0 {
             carry_unchanged_frames(&mut steps);
         }
+        let attachments = reader
+            .attachments()
+            .into_iter()
+            .map(|name| {
+                let bytes = reader.attachment(&name)?.unwrap_or_default();
+                Ok(Attachment::new(name, bytes, scale))
+            })
+            .collect::<Result<_, StudioError>>()?;
         Ok(Self {
             meta: reader.meta().clone(),
             written_by: reader.written_by().to_owned(),
             frames_dropped: reader.frames_dropped(),
             steps,
+            attachments,
         })
     }
 
@@ -257,6 +494,26 @@ impl TraceModel {
     pub fn first_failure(&self) -> Option<usize> {
         self.steps.iter().position(StepModel::failed)
     }
+
+    /// Whether any step failed.
+    #[must_use]
+    pub fn failed(&self) -> bool {
+        self.steps.iter().any(StepModel::failed)
+    }
+
+    /// When the last step ended, from boot.
+    #[must_use]
+    pub fn duration(&self) -> VirtualDuration {
+        self.steps
+            .last()
+            .map_or(VirtualDuration::ZERO, |step| step.step.virtual_end)
+    }
+}
+
+/// A file's lines, shared by every step that points into it.
+#[must_use]
+pub fn lines_of(text: &str) -> Arc<[String]> {
+    text.lines().map(str::to_owned).collect()
 }
 
 #[cfg(test)]
@@ -276,7 +533,7 @@ mod tests {
         assert_eq!(add.diff.added.len(), 1, "{:?}", add.diff);
         assert!(add.frame_before.is_some() && add.frame_after.is_some());
         assert_eq!(
-            add.source_line.as_deref(),
+            add.source.as_ref().and_then(Source::current),
             Some("ui.get_by_role(role::Button).name(\"Add\").click()?;")
         );
         assert_eq!(model.first_failure(), Some(2));

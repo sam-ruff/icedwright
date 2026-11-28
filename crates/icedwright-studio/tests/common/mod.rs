@@ -17,8 +17,8 @@ use icedwright_studio::coverage::FsCoverage;
 use icedwright_studio::headed::{ConnectionId, HeadedEvent, HeadedListener, HeadedReply};
 use icedwright_studio::review::FsSnapshots;
 use icedwright_studio::{
-    LiveApp, LiveHandle, LiveSnapshot, Message, NoHeaded, Observed, RemoteConnector, Services,
-    StartMode, Studio, StudioError, TraceSource,
+    Appearance, Contents, Exports, LiveApp, LiveHandle, LiveSnapshot, Message, NoHeaded, Observed,
+    RemoteConnector, Services, StartMode, Studio, StudioError, TraceSource,
 };
 use icedwright_trace::{TraceConfig, TraceMode};
 use todo::store::MemoryStore;
@@ -104,6 +104,16 @@ fn trace_roots(dir: &Path) -> Vec<PathBuf> {
 /// trace is found wherever the environment sends it and removed once read, so it never
 /// counts as one of the run's own traces.
 pub fn todo_trace(name: &str) -> icedwright::Result<Vec<u8>> {
+    record_trace(name, record_todo_session)
+}
+
+/// The trace `session` writes when it runs a harness traced into the directory it is given,
+/// in a thread named so the trace's file name is fixed. The trace is found wherever the
+/// environment sends it and removed once read.
+pub fn record_trace(
+    name: &str,
+    session: fn(&Path) -> icedwright::Result<()>,
+) -> icedwright::Result<Vec<u8>> {
     let dir = std::env::temp_dir().join(format!("icedwright-studio-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let file = format!("fixture_{name}.iwtrace");
@@ -111,7 +121,7 @@ pub fn todo_trace(name: &str) -> icedwright::Result<Vec<u8>> {
         .name(format!("studio_fixture::fixture_{name}"))
         .spawn({
             let dir = dir.clone();
-            move || record_todo_session(&dir).map_err(|e| e.to_string())
+            move || session(&dir).map_err(|e| e.to_string())
         })?
         .join()
         .map_err(|_| other("the fixture session panicked".to_owned()))?;
@@ -153,6 +163,16 @@ impl TraceSource for FakeTraces {
     fn read(&self, _: &Path) -> BoxFuture<'static, Result<Vec<u8>, StudioError>> {
         let bytes = self.0.clone();
         async move { Ok(bytes) }.boxed()
+    }
+}
+
+/// A trace source whose read never finishes, so studio stays on its loading state.
+#[derive(Debug, Clone, Copy)]
+pub struct Forever;
+
+impl TraceSource for Forever {
+    fn read(&self, _: &Path) -> BoxFuture<'static, Result<Vec<u8>, StudioError>> {
+        futures::future::pending().boxed()
     }
 }
 
@@ -217,6 +237,46 @@ impl HeadedListener for FakeHeaded {
     }
 }
 
+/// The todo app with two items, one ticked, as the inspector sees it.
+pub fn todo_app() -> icedwright::Result<FakeApp> {
+    let mut todo = todo()?;
+    for title in ["Buy milk", "Water the beans"] {
+        todo.get_by_test_id(Ids::NewItem)
+            .into_role::<role::TextBox>()
+            .fill(title)?;
+        todo.get_by_role(role::Button).name("Add").click()?;
+    }
+    todo.get_by_role(role::CheckBox).name("Buy milk").check()?;
+    let tree = todo.tree()?;
+    let window = todo.main_window()?.id();
+    let frame = todo.render(window)?;
+    Ok(FakeApp {
+        tree: (*tree).clone(),
+        frame: Some(frame),
+        session: Vec::new(),
+    })
+}
+
+/// Where a point of a frame `frame` logical pixels big is drawn on screen inside the studio
+/// image `image`: inset by the stage's gap, scaled to fit and centred, as studio's compare
+/// view draws it.
+pub fn on_image(
+    image: icedwright::units::Rect,
+    frame: Size,
+    point: icedwright::units::Point,
+) -> Logical<icedwright::units::Point> {
+    const INSET: f32 = 12.0;
+    let width = (image.width - 2.0 * INSET).max(0.0);
+    let height = (image.height - 2.0 * INSET).max(0.0);
+    let scale = (width / frame.width).min(height / frame.height);
+    let left = INSET + (width - frame.width * scale) / 2.0;
+    let top = INSET + (height - frame.height * scale) / 2.0;
+    Logical(icedwright::units::Point::new(
+        left + point.x * scale,
+        top + point.y * scale,
+    ))
+}
+
 /// An app with nothing to say, for suites that do not attach.
 pub fn no_app() -> FakeApp {
     FakeApp {
@@ -226,9 +286,56 @@ pub fn no_app() -> FakeApp {
     }
 }
 
+/// One file studio exported: where it went and its bytes.
+pub type Written = (PathBuf, Vec<u8>);
+
+/// Keeps every file studio exports in memory instead of writing it.
+#[derive(Debug, Clone, Default)]
+pub struct FakeExports {
+    pub written: Arc<Mutex<Vec<Written>>>,
+}
+
+impl FakeExports {
+    pub fn written(&self) -> Vec<(PathBuf, Vec<u8>)> {
+        self.written.lock().map(|w| w.clone()).unwrap_or_default()
+    }
+}
+
+impl Exports for FakeExports {
+    fn root(&self) -> PathBuf {
+        PathBuf::from("out")
+    }
+
+    fn write(
+        &self,
+        path: PathBuf,
+        contents: Contents,
+    ) -> BoxFuture<'static, Result<PathBuf, StudioError>> {
+        let written = Arc::clone(&self.written);
+        async move {
+            let bytes = contents.into_bytes()?;
+            if let Ok(mut written) = written.lock() {
+                written.push((path.clone(), bytes));
+            }
+            Ok(path)
+        }
+        .boxed()
+    }
+}
+
 /// Services from these parts. Review mode reads an output directory that does not exist,
-/// and coverage files come from disk.
+/// coverage files come from disk, and exports are kept in memory.
 pub fn services(traces: Vec<u8>, app: FakeApp, headed: Option<FakeHeaded>) -> Services {
+    services_with(traces, app, headed, FakeExports::default())
+}
+
+/// [`services`] with the exports kept where the test can read them.
+pub fn services_with(
+    traces: Vec<u8>,
+    app: FakeApp,
+    headed: Option<FakeHeaded>,
+    exports: FakeExports,
+) -> Services {
     let nowhere = std::env::temp_dir().join("icedwright-studio-no-output");
     Services {
         traces: Arc::new(FakeTraces(traces)),
@@ -239,22 +346,36 @@ pub fn services(traces: Vec<u8>, app: FakeApp, headed: Option<FakeHeaded>) -> Se
         },
         snapshots: Arc::new(FsSnapshots::new(nowhere.clone(), nowhere, false)),
         coverage: Arc::new(FsCoverage),
+        exports: Arc::new(exports),
     }
 }
 
-/// Studio in a harness at `size`.
+/// Studio in a harness at `size`, in the light theme.
 pub fn studio(
     services: Services,
     start: StartMode,
     size: Size,
 ) -> icedwright::Result<Harness<impl TestProgram<State = Studio, Message = Message>>> {
-    Harness::builder(icedwright_studio::program(services, start))
+    studio_in(services, start, size, Appearance::Light)
+}
+
+/// Studio in a harness at `size`, in `appearance`.
+pub fn studio_in(
+    services: Services,
+    start: StartMode,
+    size: Size,
+    appearance: Appearance,
+) -> icedwright::Result<Harness<impl TestProgram<State = Studio, Message = Message>>> {
+    Harness::builder(icedwright_studio::program(services, start, appearance))
         .size(Logical(size))
         .build()
 }
 
 /// The desktop size studio's tests use unless they check another.
 pub const DESKTOP: Size = Size::new(1280.0, 800.0);
+
+/// A narrow window, where the sidebar is a drawer and step pages show one pane at a time.
+pub const NARROW: Size = Size::new(420.0, 860.0);
 
 /// A section of studio's sidebar. iced-cube's sidebar draws its items inside one widget, so
 /// they are found by their text.

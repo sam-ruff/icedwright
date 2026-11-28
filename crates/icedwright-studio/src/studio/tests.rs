@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt as _;
+use iced::keyboard::key::Named;
 use mockall::predicate::eq;
 
 use super::*;
@@ -11,7 +12,8 @@ use crate::coverage::MockCoverageSource;
 use crate::fixture;
 use crate::headed::MockHeadedListener;
 use crate::review::MockPendingSnapshots;
-use crate::services::{MockLiveApp, MockRemoteConnector, MockTraceSource};
+use crate::services::{MockExports, MockLiveApp, MockRemoteConnector, MockTraceSource};
+use crate::viewer::{DetailTab, SnapshotTab};
 
 struct Mocks {
     traces: MockTraceSource,
@@ -19,6 +21,7 @@ struct Mocks {
     headed: MockHeadedListener,
     snapshots: MockPendingSnapshots,
     coverage: MockCoverageSource,
+    exports: MockExports,
 }
 
 impl Mocks {
@@ -27,12 +30,15 @@ impl Mocks {
         snapshots
             .expect_default_out_dir()
             .returning(|| PathBuf::from("target/icedwright"));
+        let mut exports = MockExports::new();
+        exports.expect_root().returning(|| PathBuf::from("out"));
         Self {
             traces: MockTraceSource::new(),
             remote: MockRemoteConnector::new(),
             headed: MockHeadedListener::new(),
             snapshots,
             coverage: MockCoverageSource::new(),
+            exports,
         }
     }
 
@@ -43,8 +49,9 @@ impl Mocks {
             headed: Arc::new(self.headed),
             snapshots: Arc::new(self.snapshots),
             coverage: Arc::new(self.coverage),
+            exports: Arc::new(self.exports),
         };
-        Studio::new(services, start).0
+        Studio::new(services, start, Appearance::Light).0
     }
 }
 
@@ -196,6 +203,14 @@ fn loaded() -> Result<Arc<TraceModel>, StudioError> {
     Ok(Arc::new(TraceModel::load(fixture::trace_bytes()?)?))
 }
 
+/// Studio with the fixture trace open, as if read from `t.iwtrace`.
+fn with_trace(mocks: Mocks) -> Result<Studio, StudioError> {
+    let mut studio = mocks.studio(StartMode::Empty);
+    studio.trace.path = Some(PathBuf::from("traces/t.iwtrace"));
+    let _ = studio.update(Message::TraceLoaded(loaded()));
+    Ok(studio)
+}
+
 #[test]
 fn starting_on_a_trace_reads_it_and_opens_at_the_first_failure() -> Result<(), StudioError> {
     let mut mocks = Mocks::new();
@@ -209,9 +224,30 @@ fn starting_on_a_trace_reads_it_and_opens_at_the_first_failure() -> Result<(), S
     assert!(studio.trace().loading);
     let _ = studio.update(Message::TraceLoaded(loaded()));
     assert!(!studio.trace().loading);
-    assert_eq!(studio.trace().selected, 2);
+    assert_eq!(studio.trace().viewer.selected, 2);
     assert_eq!(studio.title(), "fixture::adds_an_item - icedwright studio");
     Ok(())
+}
+
+#[test]
+fn the_open_field_reads_the_trace_it_names_and_needs_a_path() {
+    let mut mocks = Mocks::new();
+    mocks
+        .traces
+        .expect_read()
+        .with(eq(std::path::Path::new("a.iwtrace")))
+        .times(1)
+        .returning(|_| async { Ok(Vec::new()) }.boxed());
+    let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::OpenTrace);
+    assert!(
+        studio.trace().error.is_some(),
+        "an empty field is explained"
+    );
+    let _ = studio.update(Message::TracePathChanged(" a.iwtrace ".to_owned()));
+    let _ = studio.update(Message::OpenTrace);
+    assert!(studio.trace().loading);
+    assert_eq!(studio.trace().error, None);
 }
 
 #[test]
@@ -232,16 +268,121 @@ fn a_trace_that_does_not_load_shows_why() {
 
 #[test]
 fn selecting_a_step_clamps_and_clears_the_pick() -> Result<(), StudioError> {
-    let mut studio = Mocks::new().studio(StartMode::Empty);
-    let _ = studio.update(Message::TraceLoaded(loaded()));
-    let _ = studio.update(Message::FramePressed(icedwright_types::Point::new(
-        20.0, 50.0,
+    let mut studio = with_trace(Mocks::new())?;
+    let _ = studio.update(Message::Trace(ViewerMessage::Snapshot(SnapshotTab::After)));
+    let _ = studio.update(Message::Trace(ViewerMessage::FramePressed(
+        icedwright_types::Point::new(20.0, 50.0),
     )));
-    assert!(studio.trace().picked.is_some());
-    assert_eq!(studio.trace().tab, DetailTab::Locators);
-    let _ = studio.update(Message::SelectStep(99));
-    assert_eq!(studio.trace().selected, 2);
-    assert!(studio.trace().picked.is_none());
+    assert!(studio.trace().viewer.picked.is_some());
+    assert_eq!(studio.trace().viewer.tab, DetailTab::Locator);
+    let _ = studio.update(Message::Trace(ViewerMessage::Select(99)));
+    assert_eq!(studio.trace().viewer.selected, 2);
+    assert!(studio.trace().viewer.picked.is_none());
+    Ok(())
+}
+
+fn key(named: Named) -> Message {
+    Message::Key(Key::Named(named), Modifiers::empty())
+}
+
+#[test]
+fn keys_move_between_steps_and_snapshots_on_the_trace_viewer() -> Result<(), StudioError> {
+    let mut studio = with_trace(Mocks::new())?;
+    let _ = studio.update(key(Named::Home));
+    assert_eq!(studio.trace().viewer.selected, 0);
+    let _ = studio.update(key(Named::ArrowDown));
+    assert_eq!(studio.trace().viewer.selected, 1);
+    let _ = studio.update(key(Named::End));
+    assert_eq!(studio.trace().viewer.selected, 2);
+    let _ = studio.update(key(Named::ArrowUp));
+    assert_eq!(studio.trace().viewer.selected, 1);
+    let _ = studio.update(Message::Key(Key::Character("f".into()), Modifiers::empty()));
+    assert_eq!(studio.trace().viewer.selected, 2, "the failing step");
+    let _ = studio.update(Message::Key(Key::Character("3".into()), Modifiers::empty()));
+    assert_eq!(studio.trace().viewer.snapshot, SnapshotTab::After);
+    let _ = studio.update(Message::Key(Key::Character("p".into()), Modifiers::empty()));
+    assert!(studio.trace().viewer.picking);
+    let _ = studio.update(key(Named::Escape));
+    assert!(!studio.trace().viewer.picking);
+    Ok(())
+}
+
+#[test]
+fn the_shortcuts_panel_and_theme_follow_their_keys() {
+    let mut studio = Mocks::new().studio(StartMode::Empty);
+    let _ = studio.update(Message::Key(Key::Character("?".into()), Modifiers::SHIFT));
+    assert!(studio.shows_shortcuts());
+    let _ = studio.update(key(Named::Escape));
+    assert!(!studio.shows_shortcuts(), "Escape closes the panel");
+    let _ = studio.update(Message::Key(
+        Key::Character("d".into()),
+        Modifiers::CTRL | Modifiers::SHIFT,
+    ));
+    assert_eq!(studio.appearance(), Appearance::Dark);
+    let _ = studio.update(Message::ToggleTheme);
+    assert_eq!(studio.appearance(), Appearance::Light);
+    let _ = studio.update(Message::Key(Key::Character("6".into()), Modifiers::CTRL));
+    assert_eq!(studio.mode(), Mode::Coverage);
+}
+
+#[test]
+fn copy_names_what_it_copied_and_explains_when_there_is_nothing() -> Result<(), StudioError> {
+    let mut empty = Mocks::new().studio(StartMode::Empty);
+    let _ = empty.update(Message::Copy);
+    assert_eq!(empty.notice().map(|n| n.tone), Some(Tone::Warning));
+
+    let mut studio = with_trace(Mocks::new())?;
+    let _ = studio.update(Message::Trace(ViewerMessage::Select(1)));
+    let _ = studio.update(Message::Copy);
+    let notice = studio.notice().map(|n| n.text.clone()).unwrap_or_default();
+    assert_eq!(
+        notice,
+        "Copied ui.locate(&sel!(\"role=button[name=\\\"Add\\\"]\"))"
+    );
+    let _ = studio.update(Message::Dismiss);
+    assert_eq!(studio.notice(), None);
+    Ok(())
+}
+
+#[test]
+fn saving_writes_the_shown_snapshot_beside_the_trace() -> Result<(), StudioError> {
+    let mut mocks = Mocks::new();
+    mocks
+        .exports
+        .expect_write()
+        .withf(|path, contents| {
+            path == std::path::Path::new("traces/t.exports/step-002-after.png")
+                && matches!(contents, Contents::Frame(_))
+        })
+        .times(1)
+        .returning(|path, _| async move { Ok(path) }.boxed());
+    mocks
+        .exports
+        .expect_write()
+        .withf(|path, contents| {
+            path == std::path::Path::new("traces/t.exports/steps.md")
+                && matches!(contents, Contents::Bytes(bytes) if bytes.starts_with(b"# "))
+        })
+        .times(1)
+        .returning(|path, _| async move { Ok(path) }.boxed());
+    let mut studio = with_trace(mocks)?;
+    let _ = studio.update(Message::Trace(ViewerMessage::Select(1)));
+    let _ = studio.update(Message::Trace(ViewerMessage::Snapshot(SnapshotTab::After)));
+    let save = studio.update(Message::SaveFrame);
+    let export = studio.update(Message::ExportSteps);
+    let _ = (save, export);
+    let _ = studio.update(Message::Saved(Ok(PathBuf::from(
+        "traces/t.exports/steps.md",
+    ))));
+    assert_eq!(
+        studio.notice().map(|n| n.text.as_str()),
+        Some("Saved traces/t.exports/steps.md")
+    );
+    let _ = studio.update(Message::Saved(Err(StudioError::Io {
+        path: "x".to_owned(),
+        reason: "read-only".to_owned(),
+    })));
+    assert_eq!(studio.notice().map(|n| n.tone), Some(Tone::Danger));
     Ok(())
 }
 
@@ -312,55 +453,8 @@ fn connected(connection: ConnectionId, step_mode: bool, slow_mo: Option<Duration
         step_mode,
         slow_mo,
         frame: None,
+        tree: Arc::new(SemanticTree::default()),
     }
-}
-
-/// The first pixel's red value of each frame, which tells the shades below apart.
-fn shades<'a>(frames: impl Iterator<Item = Option<&'a FrameImage>>) -> Vec<Option<u8>> {
-    frames
-        .map(|frame| {
-            frame
-                .and_then(FrameImage::rgba)
-                .and_then(|p| p.first().copied())
-        })
-        .collect()
-}
-
-fn shade(value: u8) -> FrameImage {
-    FrameImage::from_rgba(2, 2, vec![value; 16], 1.0)
-}
-
-#[test]
-fn headed_steps_keep_their_own_frames_after_the_test_moves_on() -> Result<(), StudioError> {
-    let mut studio = Mocks::new().studio(StartMode::Empty);
-    let connection = ConnectionId(0);
-    let mut hello = connected(connection, false, Some(Duration::from_millis(1)));
-    if let HeadedEvent::Connected { frame, .. } = &mut hello {
-        *frame = Some(shade(10));
-    }
-    let _ = studio.update(Message::Headed(hello));
-    for frame in [Some(shade(1)), None, Some(shade(2))] {
-        let Ok(HeadedEvent::Step { step, .. }) = step_event(connection) else {
-            return Err(StudioError::Trace("no step".to_owned()));
-        };
-        let _ = studio.update(Message::Headed(HeadedEvent::Step {
-            connection,
-            step,
-            frame,
-        }));
-    }
-    let test = studio
-        .headed()
-        .tests
-        .get(&connection)
-        .ok_or_else(|| StudioError::Trace("no test".to_owned()))?;
-    assert_eq!(test.steps.len(), 3);
-    let after = shades((0..3).map(|i| test.frame_after(i)));
-    assert_eq!(after, [Some(1), Some(1), Some(2)]);
-    let before = shades((0..3).map(|i| test.frame_before(i)));
-    assert_eq!(before, [Some(10), Some(1), Some(1)]);
-    assert_eq!(shades([test.live_frame()].into_iter()), [Some(2)]);
-    Ok(())
 }
 
 fn step_event(connection: ConnectionId) -> Result<HeadedEvent, StudioError> {
@@ -368,13 +462,34 @@ fn step_event(connection: ConnectionId) -> Result<HeadedEvent, StudioError> {
     let step = model
         .steps
         .first()
-        .map(|s| Box::new(s.step.clone()))
+        .cloned()
         .ok_or_else(|| StudioError::Trace("no step".to_owned()))?;
     Ok(HeadedEvent::Step {
         connection,
-        step,
-        frame: None,
+        step: Box::new(step),
     })
+}
+
+fn paused(connection: ConnectionId) -> HeadedEvent {
+    HeadedEvent::Paused {
+        connection,
+        at: PausedAt {
+            next: Some("tests/ui.rs:9".to_owned()),
+            label: Some("click role=button[name=\"Add\"]".to_owned()),
+            locator: Some("role=button[name=\"Add\"]".to_owned()),
+            target: None,
+            depth: 0,
+        },
+    }
+}
+
+fn expect_reply(mocks: &mut Mocks, connection: ConnectionId, reply: HeadedReply, times: usize) {
+    mocks
+        .headed
+        .expect_reply()
+        .with(eq(connection), eq(reply))
+        .times(times)
+        .returning(|_, _| async { Ok(()) }.boxed());
 }
 
 #[test]
@@ -385,36 +500,45 @@ fn headed_mode_listens_and_acknowledges_each_frame() -> Result<(), StudioError> 
         .expect_listen()
         .times(1)
         .returning(|| futures::stream::empty().boxed());
-    mocks
-        .headed
-        .expect_reply()
-        .with(eq(ConnectionId(0)), eq(HeadedReply::Ack))
-        .times(1)
-        .returning(|_, _| async { Ok(()) }.boxed());
+    expect_reply(&mut mocks, ConnectionId(0), HeadedReply::Ack, 1);
     let mut studio = mocks.studio(StartMode::Headed);
     assert_eq!(studio.mode(), Mode::Headed);
     let _ = studio.update(Message::Headed(connected(ConnectionId(0), false, None)));
     let _ = studio.update(Message::Headed(step_event(ConnectionId(0))?));
+    assert_eq!(studio.headed().steps().len(), 1);
+    assert_eq!(studio.headed().viewer.selected, 0, "following the new step");
+    Ok(())
+}
+
+#[test]
+fn every_headed_step_stays_reviewable_and_reviewing_stops_following() -> Result<(), StudioError> {
+    let mut mocks = Mocks::new();
+    expect_reply(&mut mocks, ConnectionId(0), HeadedReply::Ack, 3);
+    let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::Headed(connected(ConnectionId(0), false, None)));
+    for _ in 0..2 {
+        let _ = studio.update(Message::Headed(step_event(ConnectionId(0))?));
+    }
+    assert_eq!(studio.headed().viewer.selected, 1);
+    let _ = studio.update(Message::HeadedViewer(ViewerMessage::Select(0)));
+    assert!(!studio.headed().follow);
+    let _ = studio.update(Message::Headed(step_event(ConnectionId(0))?));
     assert_eq!(
-        studio
-            .headed()
-            .tests
-            .get(&ConnectionId(0))
-            .map(|t| t.steps.len()),
-        Some(1)
+        studio.headed().viewer.selected,
+        0,
+        "a new step does not move a person's review"
     );
+    assert_eq!(studio.headed().steps().len(), 3);
+    let _ = studio.update(Message::Follow);
+    assert!(studio.headed().follow);
+    assert_eq!(studio.headed().viewer.selected, 2);
     Ok(())
 }
 
 #[test]
 fn slow_motion_waits_for_the_tick_before_acknowledging() -> Result<(), StudioError> {
     let mut mocks = Mocks::new();
-    mocks
-        .headed
-        .expect_reply()
-        .with(eq(ConnectionId(1)), eq(HeadedReply::Ack))
-        .times(1)
-        .returning(|_, _| async { Ok(()) }.boxed());
+    expect_reply(&mut mocks, ConnectionId(1), HeadedReply::Ack, 1);
     let mut studio = mocks.studio(StartMode::Empty);
     let _ = studio.update(Message::Headed(connected(
         ConnectionId(1),
@@ -422,60 +546,100 @@ fn slow_motion_waits_for_the_tick_before_acknowledging() -> Result<(), StudioErr
         Some(Duration::from_millis(250)),
     )));
     let _ = studio.update(Message::Headed(step_event(ConnectionId(1))?));
-    assert!(
-        studio
-            .headed()
-            .tests
-            .get(&ConnectionId(1))
-            .is_some_and(|t| t.unacked)
-    );
+    assert!(studio.headed().shown().is_some_and(|t| t.unacked));
     let _ = studio.update(Message::SlowMoTick);
-    assert!(
-        studio
-            .headed()
-            .tests
-            .get(&ConnectionId(1))
-            .is_some_and(|t| !t.unacked)
-    );
+    assert!(studio.headed().shown().is_some_and(|t| !t.unacked));
     let _ = studio.update(Message::SlowMoTick);
     Ok(())
 }
 
 #[test]
-fn step_mode_continues_only_while_paused() {
+fn step_over_and_step_into_answer_only_a_paused_test() {
     let mut mocks = Mocks::new();
-    mocks
-        .headed
-        .expect_reply()
-        .with(eq(ConnectionId(0)), eq(HeadedReply::Continue))
-        .times(1)
-        .returning(|_, _| async { Ok(()) }.boxed());
-    mocks
-        .headed
-        .expect_reply()
-        .with(eq(ConnectionId(0)), eq(HeadedReply::Run))
-        .times(1)
-        .returning(|_, _| async { Ok(()) }.boxed());
+    expect_reply(&mut mocks, ConnectionId(0), HeadedReply::Continue, 1);
+    expect_reply(&mut mocks, ConnectionId(0), HeadedReply::StepInto, 1);
+    expect_reply(&mut mocks, ConnectionId(0), HeadedReply::Run, 1);
     let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::Key(Key::Character("2".into()), Modifiers::CTRL));
+    assert_eq!(studio.mode(), Mode::Headed);
     let _ = studio.update(Message::Headed(connected(ConnectionId(0), true, None)));
-    let _ = studio.update(Message::Continue);
-    let _ = studio.update(Message::Headed(HeadedEvent::Paused {
-        connection: ConnectionId(0),
-        next: Some("click Add".to_owned()),
-    }));
-    let _ = studio.update(Message::Continue);
-    let _ = studio.update(Message::Continue);
-    let _ = studio.update(Message::Headed(HeadedEvent::Paused {
-        connection: ConnectionId(0),
-        next: None,
-    }));
-    let _ = studio.update(Message::Run);
+    let _ = studio.update(Message::Headed(paused(ConnectionId(0))));
+    assert_eq!(
+        studio.headed().shown().map(HeadedTest::status),
+        Some(HeadedStatus::Paused)
+    );
+    let _ = studio.update(Message::Control(Control::StepOver));
+    assert_eq!(
+        studio.headed().shown().map(HeadedTest::status),
+        Some(HeadedStatus::Running)
+    );
+    let _ = studio.update(Message::Headed(paused(ConnectionId(0))));
+    let _ = studio.update(Message::Key(Key::Named(Named::F11), Modifiers::empty()));
+    let _ = studio.update(Message::Headed(paused(ConnectionId(0))));
+    let _ = studio.update(Message::Control(Control::ResumeOrPause));
+    assert!(studio.headed().shown().is_some_and(|t| !t.step_mode));
+}
+
+#[test]
+fn pause_asks_a_running_test_to_stop_at_its_next_acknowledgement() -> Result<(), StudioError> {
+    let mut mocks = Mocks::new();
+    expect_reply(&mut mocks, ConnectionId(0), HeadedReply::Pause, 1);
+    expect_reply(&mut mocks, ConnectionId(0), HeadedReply::Ack, 1);
+    let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::Headed(connected(ConnectionId(0), false, None)));
+    let _ = studio.update(Message::Control(Control::ResumeOrPause));
+    assert!(studio.headed().shown().is_some_and(|t| t.pause_requested));
+    let _ = studio.update(Message::Headed(step_event(ConnectionId(0))?));
     assert!(
         studio
             .headed()
-            .tests
-            .get(&ConnectionId(0))
-            .is_some_and(|t| !t.step_mode)
+            .shown()
+            .is_some_and(|t| t.step_mode && !t.pause_requested)
+    );
+    let _ = studio.update(Message::Headed(step_event(ConnectionId(0))?));
+    Ok(())
+}
+
+#[test]
+fn run_to_end_turns_slow_motion_off_and_acknowledges_a_held_frame() -> Result<(), StudioError> {
+    let mut mocks = Mocks::new();
+    expect_reply(&mut mocks, ConnectionId(2), HeadedReply::Ack, 2);
+    let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::Headed(connected(
+        ConnectionId(2),
+        false,
+        Some(Duration::from_millis(400)),
+    )));
+    let _ = studio.update(Message::Headed(step_event(ConnectionId(2))?));
+    assert!(studio.headed().shown().is_some_and(|t| t.unacked));
+    let _ = studio.update(Message::Control(Control::RunToEnd));
+    let test = studio.headed().shown();
+    assert!(test.is_some_and(|t| t.fast && !t.unacked && t.hold().is_none()));
+    let _ = studio.update(Message::Headed(step_event(ConnectionId(2))?));
+    Ok(())
+}
+
+#[test]
+fn controls_do_nothing_once_a_test_has_ended() {
+    let mut mocks = Mocks::new();
+    mocks.headed.expect_reply().never();
+    let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::Headed(connected(ConnectionId(0), true, None)));
+    let _ = studio.update(Message::Headed(HeadedEvent::Finished {
+        connection: ConnectionId(0),
+        failure: None,
+    }));
+    for control in [
+        Control::ResumeOrPause,
+        Control::StepOver,
+        Control::StepInto,
+        Control::RunToEnd,
+    ] {
+        let _ = studio.update(Message::Control(control));
+    }
+    assert_eq!(
+        studio.headed().shown().map(HeadedTest::status),
+        Some(HeadedStatus::Passed)
     );
 }
 
@@ -487,7 +651,7 @@ fn a_closed_connection_ends_its_test() {
         connection: ConnectionId(4),
     }));
     let test = studio.headed().tests.get(&ConnectionId(4));
-    assert!(test.is_some_and(|t| t.finished.as_ref().is_some_and(Option::is_some)));
+    assert!(test.is_some_and(|t| t.status() == HeadedStatus::Failed));
 }
 
 #[test]

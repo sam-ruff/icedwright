@@ -1,50 +1,89 @@
-//! The trace viewer, driven through icedwright on a trace the harness wrote for `todo`.
+//! The trace viewer, driven through icedwright on a trace the harness wrote for `todo`: the
+//! actions list, the filmstrip, the snapshot tabs, the detail tabs, the locator picker, the
+//! keyboard, exports, and the empty, loading and error states.
 
 mod common;
 
-use icedwright::prelude::*;
-use icedwright::units::Size;
-use icedwright_studio::StartMode;
 use std::path::PathBuf;
 
-fn open(
+use icedwright::prelude::*;
+use icedwright::units::{Logical, Point, Size};
+use icedwright_studio::viewer::{DetailTab, Mark, SnapshotTab, ViewerMessage};
+use icedwright_studio::{Appearance, Message, StartMode, Studio};
+
+fn open_at(
     name: &str,
     size: Size,
-) -> icedwright::Result<
-    Harness<
-        impl TestProgram<State = icedwright_studio::Studio, Message = icedwright_studio::Message>,
-    >,
-> {
+    exports: common::FakeExports,
+) -> icedwright::Result<Harness<impl TestProgram<State = Studio, Message = Message>>> {
     let trace = common::todo_trace(name)?;
     common::studio(
-        common::services(trace, common::no_app(), None),
-        StartMode::Trace(PathBuf::from("todo.iwtrace")),
+        common::services_with(trace, common::no_app(), None, exports),
+        StartMode::Trace(PathBuf::from("out/traces/todo.iwtrace")),
         size,
     )
 }
 
-fn step_label(
-    h: &Harness<impl TestProgram<State = icedwright_studio::Studio>>,
-    index: usize,
-) -> String {
-    let model = h.state().trace().model.clone();
-    let label = model
-        .and_then(|m| m.steps.get(index).map(|s| s.label.clone()))
+fn open(
+    name: &str,
+) -> icedwright::Result<Harness<impl TestProgram<State = Studio, Message = Message>>> {
+    open_at(name, common::DESKTOP, common::FakeExports::default())
+}
+
+fn step_label(h: &Harness<impl TestProgram<State = Studio>>, index: usize) -> String {
+    let label = h
+        .state()
+        .trace()
+        .steps()
+        .get(index)
+        .map(|s| s.label.clone())
         .unwrap_or_default();
     format!("{} {label}", index + 1)
+}
+
+fn selected(h: &Harness<impl TestProgram<State = Studio>>) -> usize {
+    h.state().trace().viewer.selected
+}
+
+fn missing(what: &str) -> icedwright::Error {
+    icedwright::Error::other(std::io::Error::other(format!("{what} is missing")))
+}
+
+/// Where the middle of the todo app's Add button is drawn inside the Snapshot image, for the
+/// step shown, relative to the image's corner.
+fn add_on_snapshot(
+    ui: &mut Harness<impl TestProgram<State = Studio, Message = Message>>,
+) -> icedwright::Result<Logical<Point>> {
+    let viewer = ui.state().trace().viewer.clone();
+    let steps = ui.state().trace().steps().to_vec();
+    let shown = viewer.shown(&steps);
+    let frame = shown.after.ok_or_else(|| missing("the shown frame"))?;
+    let tree = shown.tree.ok_or_else(|| missing("the shown tree"))?;
+    let add = get_by_role(role::Button).name("Add");
+    let id = icedwright_locator::resolve(tree, &add).map_err(icedwright::Error::other)?;
+    let bounds = tree
+        .get(id)
+        .map(|n| n.bounds)
+        .ok_or_else(|| missing("Add"))?;
+    let centre = Point::new(
+        bounds.x + bounds.width / 2.0,
+        bounds.y + bounds.height / 2.0,
+    );
+    let image = ui
+        .get_by_role(role::Image)
+        .name("Snapshot")
+        .resolve()?
+        .node()
+        .map(|n| n.bounds)
+        .ok_or_else(|| missing("the snapshot"))?;
+    Ok(common::on_image(image, frame.logical_size(), centre))
 }
 
 // milestone: Traces and studio
 #[test]
 fn a_trace_opens_at_its_failing_step_with_one_list_entry_per_step() -> icedwright::Result {
-    let mut ui = open("opens", common::DESKTOP)?;
-    let steps = ui
-        .state()
-        .trace()
-        .model
-        .as_ref()
-        .map(|m| m.steps.len())
-        .unwrap_or_default();
+    let mut ui = open("opens")?;
+    let steps = ui.state().trace().steps().len();
     assert_eq!(steps, 4, "fill, click, check and the failing expect");
     expect(
         ui.get_by_role(role::List)
@@ -54,38 +93,85 @@ fn a_trace_opens_at_its_failing_step_with_one_list_entry_per_step() -> icedwrigh
     .to_have_count(steps)?;
     let failing = step_label(&ui, 3);
     expect(ui.get_by_role(role::ListItem).name(failing.as_str())).to_be_selected()?;
-    expect(ui.get_by_role(role::Alert)).to_be_visible()?;
+    expect(ui.get_by_role(role::ListItem).name(failing.as_str()))
+        .to_have_accessible_description("failed")?;
+    let banner = get_by_role(role::Alert).name(TextMatch::contains("Water the beans"));
+    expect(ui.locate(banner.nth(0))).to_be_visible()?;
+    expect(ui.get_by_role(role::Status).name("Failed")).to_be_visible()?;
+    expect(ui.get_by_role(role::Status).name("Step 4 of 4  34 ms")).to_be_visible()?;
     Ok(())
 }
 
 // milestone: Traces and studio
 #[test]
 fn scrubbing_the_timeline_shows_that_steps_frame_and_tree_diff() -> icedwright::Result {
-    let mut ui = open("scrubs", common::DESKTOP)?;
+    let mut ui = open("scrubs")?;
     ui.get_by_role(role::Slider)
         .name("Timeline")
         .set_value(1.0)?;
     let add = step_label(&ui, 1);
     assert!(add.contains("click"), "{add}");
     expect(ui.get_by_role(role::ListItem).name(add.as_str())).to_be_selected()?;
-    expect(ui.get_by_role(role::Image).name("Frame"))
-        .to_have_accessible_description("before and after step 2")?;
+    ui.get_by_role(role::Tab).name("After").click()?;
+    expect(ui.get_by_role(role::Image).name("Snapshot"))
+        .to_have_accessible_description("Step 2, after")?;
+    ui.get_by_role(role::Tab).name("Tree").click()?;
     let row = get_by_role(role::Tree)
         .name("Semantic tree")
         .get_by_role(role::TreeItem)
         .name("listitem \"Buy milk\"");
     expect(ui.locate(&row)).to_have_accessible_description("added")?;
+    ui.keyboard().press(chord!(Home))?;
+    assert_eq!(selected(&ui), 0);
+    expect(ui.get_by_role(role::Slider).name("Timeline")).to_have_value(0.0)?;
     Ok(())
 }
 
 // milestone: Traces and studio
 #[test]
-fn selecting_a_step_shows_its_messages_and_source_line() -> icedwright::Result {
-    let mut ui = open("messages", common::DESKTOP)?;
+fn keys_move_through_the_steps_and_the_snapshot_tabs() -> icedwright::Result {
+    let mut ui = open("keys")?;
+    ui.keyboard().press(chord!(Home))?;
+    assert_eq!(selected(&ui), 0);
+    for expected in 1..4 {
+        ui.keyboard().press(chord!(ArrowDown))?;
+        assert_eq!(selected(&ui), expected);
+    }
+    ui.keyboard().press(chord!(ArrowDown))?;
+    assert_eq!(selected(&ui), 3, "the last step stays selected");
+    ui.keyboard().press(chord!("k"))?;
+    assert_eq!(selected(&ui), 2);
+    ui.keyboard().press(chord!("f"))?;
+    assert_eq!(selected(&ui), 3, "F goes to the failure");
+    ui.keyboard().press(chord!(Home))?;
+    ui.keyboard().press(chord!("2"))?;
+    assert_eq!(ui.state().trace().viewer.snapshot, SnapshotTab::Before);
+    expect(ui.get_by_role(role::Tab).name("Before")).to_be_selected()?;
+    ui.keyboard().press(chord!("4"))?;
+    expect(ui.get_by_role(role::Image).name("Snapshot"))
+        .to_have_accessible_description("Step 1, before and after")?;
+    ui.keyboard().press(chord!(End))?;
+    let last = step_label(&ui, 3);
+    expect(ui.get_by_role(role::ListItem).name(last.as_str())).to_be_selected()?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn clicking_a_row_selects_it_and_shows_its_call_log_messages_and_source() -> icedwright::Result {
+    let mut ui = open("details")?;
     let add = step_label(&ui, 1);
     ui.get_by_role(role::ListItem).name(add.as_str()).click()?;
+    assert_eq!(selected(&ui), 1);
+    expect(ui.get_by_role(role::Tab).name("Call")).to_be_selected()?;
+    expect(ui.get_by_role(role::TabPanel).name("Call"))
+        .to_contain_text(TextMatch::contains("role=button[name=\"Add\"]"))?;
+    ui.get_by_role(role::Tab).name("Log").click()?;
+    let log = get_by_role(role::List)
+        .name("Call log")
+        .get_by_role(role::ListItem);
+    expect(ui.locate(log.filter_has_text(TextMatch::contains("click at ")))).to_have_count(1)?;
     ui.get_by_role(role::Tab).name("Messages").click()?;
-    expect(ui.get_by_role(role::Tab).name("Messages")).to_be_selected()?;
     let messages = get_by_role(role::List)
         .name("Messages")
         .get_by_role(role::ListItem);
@@ -93,33 +179,46 @@ fn selecting_a_step_shows_its_messages_and_source_line() -> icedwright::Result {
     ui.get_by_role(role::Tab).name("Source").click()?;
     expect(ui.get_by_role(role::TabPanel).name("Source"))
         .to_contain_text(TextMatch::contains("tests/common/mod.rs"))?;
+    expect(
+        ui.get_by_role(role::Row)
+            .name("ui.get_by_role(role::Button).name(\"Add\").click()?;"),
+    )
+    .to_be_selected()?;
+    ui.get_by_role(role::Tab).name("Tasks").click()?;
+    expect(ui.get_by_role(role::TabPanel).name("Tasks")).to_be_visible()?;
+    ui.get_by_role(role::Tab).name("State").click()?;
+    expect(ui.get_by_role(role::Heading).name("No state recorded")).to_be_visible()?;
     Ok(())
 }
 
 // milestone: Traces and studio
 #[test]
-fn picking_a_tree_row_lists_locators_that_find_it() -> icedwright::Result {
-    let mut ui = open("locators", common::DESKTOP)?;
-    ui.get_by_role(role::Slider)
-        .name("Timeline")
-        .set_value(1.0)?;
-    ui.get_by_role(role::TreeItem)
-        .name("button \"Add\"")
+fn the_expect_logs_each_attempt_and_the_failure_screenshot_is_attached() -> icedwright::Result {
+    let exports = common::FakeExports::default();
+    let mut ui = open_at("attempts", common::DESKTOP, exports.clone())?;
+    ui.get_by_role(role::Tab).name("Log").click()?;
+    let attempts = get_by_role(role::List)
+        .name("Call log")
+        .get_by_role(role::ListItem);
+    expect(ui.locate(attempts.filter_has_text(TextMatch::contains("0 matched"))))
+        .to_have_count(2)?;
+    ui.get_by_role(role::Tab).name("Attachments").click()?;
+    let shot = get_by_role(role::List)
+        .name("Attachments")
+        .get_by_role(role::ListItem)
+        .name(TextMatch::contains(".expect-1.png"));
+    expect(ui.locate(shot.clone())).to_have_count(1)?;
+    ui.locate(shot.get_by_role(role::Button).name("Save"))
         .click()?;
-    expect(ui.get_by_role(role::TreeItem).name("button \"Add\"")).to_be_selected()?;
-    ui.get_by_role(role::Tab).name("Locators").click()?;
-    // Trace trees carry test ids, so the id comes first and role and name follow.
-    let texts = get_by_role(role::List)
-        .name("Locators")
-        .get_by_role(role::Text);
-    expect(ui.locate(texts.clone().nth(2))).to_have_text("get_by_test_id(\"add\")")?;
-    expect(ui.locate(texts.clone().nth(1))).to_have_text("Recommended, matches 1")?;
+    let written = exports.written();
+    let [(path, bytes)] = written.as_slice() else {
+        return Err(missing("the saved attachment"));
+    };
+    assert!(path.starts_with("out/traces/todo.exports"), "{path:?}");
+    assert!(bytes.starts_with(b"\x89PNG"));
     expect(
-        ui.locate(
-            get_by_role(role::List)
-                .name("Locators")
-                .get_by_text("get_by_role(role::Button).name(\"Add\")"),
-        ),
+        ui.get_by_role(role::Status)
+            .name(TextMatch::contains("Saved out/traces")),
     )
     .to_be_visible()?;
     Ok(())
@@ -127,17 +226,274 @@ fn picking_a_tree_row_lists_locators_that_find_it() -> icedwright::Result {
 
 // milestone: Traces and studio
 #[test]
+fn picking_a_tree_row_lists_locators_that_find_it() -> icedwright::Result {
+    let mut ui = open("locators")?;
+    ui.get_by_role(role::Slider)
+        .name("Timeline")
+        .set_value(1.0)?;
+    ui.get_by_role(role::Tab).name("Tree").click()?;
+    ui.get_by_role(role::TreeItem)
+        .name("button \"Add\"")
+        .click()?;
+    expect(ui.get_by_role(role::TreeItem).name("button \"Add\"")).to_be_selected()?;
+    ui.get_by_role(role::Tab).name("Locator").click()?;
+    // Trace trees carry test ids, so the id comes first and role and name follow.
+    let locators = get_by_role(role::List).name("Locators");
+    let codes = locators
+        .clone()
+        .get_by_role(role::Text)
+        .name(TextMatch::regex("^get_by"));
+    expect(ui.locate(codes.clone().nth(0))).to_have_text("get_by_test_id(\"add\")")?;
+    expect(ui.locate(codes.name("get_by_role(role::Button).name(\"Add\")"))).to_have_count(1)?;
+    let copy = locators.get_by_role(role::Button).name("Copy");
+    ui.locate(copy.clone()).scroll_into_view()?;
+    ui.locate(copy).click()?;
+    ui.expect_clipboard()
+        .to_have_text("get_by_test_id(\"add\")")?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn the_picker_shows_the_locator_under_the_pointer_and_picks_it() -> icedwright::Result {
+    let mut ui = open("picker")?;
+    let add = step_label(&ui, 1);
+    ui.get_by_role(role::ListItem).name(add.as_str()).click()?;
+    ui.keyboard().press(chord!("p"))?;
+    assert!(ui.state().trace().viewer.picking);
+    expect(ui.get_by_role(role::Button).name("Picking")).to_be_visible()?;
+    let at = add_on_snapshot(&mut ui)?;
+    ui.get_by_role(role::Image)
+        .name("Snapshot")
+        .hover_with(Hover::new().position(at))?;
+    expect(ui.get_by_role(role::Text).name("get_by_test_id(\"add\")")).to_be_visible()?;
+    ui.get_by_role(role::Image)
+        .name("Snapshot")
+        .click_with(Click::new().position(at))?;
+    assert!(!ui.state().trace().viewer.picking, "a pick ends picking");
+    expect(ui.get_by_role(role::Tab).name("Locator")).to_be_selected()?;
+    expect(
+        ui.get_by_role(role::List)
+            .name("Locators")
+            .get_by_text("get_by_test_id(\"add\")"),
+    )
+    .to_have_count(1)?;
+    ui.keyboard().press(chord!(Ctrl + "c"))?;
+    ui.expect_clipboard()
+        .to_have_text("get_by_test_id(\"add\")")?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn a_typed_locator_counts_and_outlines_its_matches() -> icedwright::Result {
+    let mut ui = open("typed")?;
+    let check = step_label(&ui, 2);
+    ui.get_by_role(role::ListItem)
+        .name(check.as_str())
+        .click()?;
+    ui.get_by_role(role::Tab).name("Locator").click()?;
+    ui.get_by_role(role::TextBox)
+        .name("Locator")
+        .fill("role=togglebutton")?;
+    expect(ui.get_by_role(role::Status).name("3 matches")).to_be_visible()?;
+    let viewer = ui.state().trace().viewer.clone();
+    let outlines = viewer.outlines(ui.state().trace().steps());
+    let matches = outlines.iter().filter(|o| o.mark == Mark::Match).count();
+    assert_eq!(matches, 3);
+    ui.get_by_role(role::TextBox)
+        .name("Locator")
+        .fill("role=button[name=\"Add\"]")?;
+    expect(ui.get_by_role(role::Status).name("1 match")).to_be_visible()?;
+    ui.get_by_role(role::TextBox)
+        .name("Locator")
+        .fill("role=")?;
+    expect(
+        ui.get_by_role(role::TabPanel)
+            .name("Locator")
+            .get_by_role(role::Alert),
+    )
+    .to_be_visible()?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn the_filter_narrows_the_actions_list() -> icedwright::Result {
+    let mut ui = open("filter")?;
+    ui.get_by_role(role::SearchBox)
+        .name("Filter actions")
+        .fill("click")?;
+    let rows = get_by_role(role::List)
+        .name("Steps")
+        .get_by_role(role::ListItem);
+    expect(ui.locate(rows.clone())).to_have_count(1)?;
+    expect(ui.locate(rows.nth(0))).to_have_accessible_name(TextMatch::contains("2 click"))?;
+    expect(ui.get_by_text("1 of 4")).to_be_visible()?;
+    ui.get_by_role(role::SearchBox)
+        .name("Filter actions")
+        .fill("nothing like this")?;
+    expect(ui.get_by_text("No step matches \"nothing like this\"")).to_be_visible()?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn hovering_the_filmstrip_previews_a_step_without_selecting_it() -> icedwright::Result {
+    let mut ui = open("preview")?;
+    ui.dispatch(Message::Trace(ViewerMessage::Preview(Some(0))))?;
+    expect(ui.get_by_role(role::Image).name("Snapshot"))
+        .to_have_accessible_description("Preview: step 1, as it was acted on")?;
+    assert_eq!(selected(&ui), 3, "the selection stays on the failing step");
+    ui.dispatch(Message::Trace(ViewerMessage::Preview(None)))?;
+    expect(ui.get_by_role(role::Image).name("Snapshot"))
+        .to_have_accessible_description("Step 4, as it was acted on")?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn save_and_export_write_beside_the_trace() -> icedwright::Result {
+    let exports = common::FakeExports::default();
+    let mut ui = open_at("exports", common::DESKTOP, exports.clone())?;
+    let add = step_label(&ui, 1);
+    ui.get_by_role(role::ListItem).name(add.as_str()).click()?;
+    ui.get_by_role(role::Tab).name("After").click()?;
+    ui.get_by_role(role::Button).name("Save PNG").click()?;
+    ui.get_by_role(role::Button).name("Export steps").click()?;
+    let written = exports.written();
+    let [(png_path, png), (list_path, list)] = written.as_slice() else {
+        return Err(missing("two exports"));
+    };
+    assert_eq!(
+        png_path,
+        &PathBuf::from("out/traces/todo.exports/step-002-after.png")
+    );
+    let shown = ui.state().trace().steps()[1]
+        .frame_after
+        .clone()
+        .ok_or_else(|| missing("the frame after"))?;
+    let saved = icedwright_studio::FrameImage::decode_png(png, shown.scale)
+        .map_err(icedwright::Error::other)?;
+    assert_eq!(saved.rgba(), shown.rgba(), "the PNG is the frame shown");
+    assert_eq!(
+        list_path,
+        &PathBuf::from("out/traces/todo.exports/steps.md")
+    );
+    let list = String::from_utf8_lossy(list);
+    assert!(
+        list.contains("| 2 | `click role=button[name=\"Add\"]`"),
+        "{list}"
+    );
+    expect(
+        ui.get_by_role(role::Status)
+            .name("Saved out/traces/todo.exports/steps.md"),
+    )
+    .to_be_visible()?;
+    ui.get_by_role(role::Button).name("Dismiss").click()?;
+    expect(ui.get_by_role(role::Button).name("Dismiss")).to_have_count(0)?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn the_shortcuts_panel_lists_every_binding_and_closes_with_escape() -> icedwright::Result {
+    let mut ui = open("shortcuts")?;
+    ui.keyboard().press(chord!(Shift + "?"))?;
+    assert!(ui.state().shows_shortcuts(), "? opens the panel");
+    let panel = get_by_role(role::Dialog).name("Keyboard shortcuts");
+    expect(ui.locate(panel.clone())).to_be_visible()?;
+    expect(ui.locate(panel.clone().get_by_role(role::ListItem)))
+        .to_have_count(icedwright_studio::keys::BINDINGS.len())?;
+    expect(
+        ui.locate(
+            panel
+                .clone()
+                .get_by_role(role::ListItem)
+                .name("Step over: F10"),
+        ),
+    )
+    .to_be_visible()?;
+    ui.keyboard().press(chord!(Escape))?;
+    expect(ui.locate(panel)).to_have_count(0)?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn the_theme_switches_from_the_sidebar_and_by_key() -> icedwright::Result {
+    let mut ui = open("theme")?;
+    ui.get_by_role(role::Button).name("Dark theme").click()?;
+    assert_eq!(ui.state().appearance(), Appearance::Dark);
+    expect(ui.get_by_role(role::Button).name("Light theme")).to_be_visible()?;
+    ui.keyboard().press(chord!(Ctrl + Shift + "d"))?;
+    assert_eq!(ui.state().appearance(), Appearance::Light);
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
 fn the_viewer_works_at_800_by_600_and_at_1920_by_1080() -> icedwright::Result {
-    for (name, size) in [
-        ("small", Size::new(800.0, 600.0)),
-        ("large", Size::new(1920.0, 1080.0)),
-    ] {
-        let mut ui = open(name, size)?;
-        expect(ui.get_by_role(role::Slider).name("Timeline")).to_be_visible()?;
-        expect(ui.get_by_role(role::List).name("Steps")).to_be_in_viewport()?;
-        expect(ui.get_by_role(role::Image).name("Frame")).to_be_in_viewport()?;
-        expect(ui.get_by_role(role::TabList).name("Details")).to_be_in_viewport()?;
-    }
+    let mut large = open_at(
+        "large",
+        Size::new(1920.0, 1080.0),
+        common::FakeExports::default(),
+    )?;
+    expect(large.get_by_role(role::List).name("Steps")).to_be_in_viewport()?;
+    expect(large.get_by_role(role::Image).name("Snapshot")).to_be_in_viewport()?;
+    expect(large.get_by_role(role::TabList).name("Details")).to_be_in_viewport()?;
+    let mut small = open_at(
+        "small",
+        Size::new(800.0, 600.0),
+        common::FakeExports::default(),
+    )?;
+    expect(small.get_by_role(role::Slider).name("Timeline")).to_be_visible()?;
+    expect(small.get_by_role(role::Image).name("Snapshot")).to_be_in_viewport()?;
+    small.get_by_role(role::Tab).name("Actions").click()?;
+    expect(small.get_by_role(role::List).name("Steps")).to_be_in_viewport()?;
+    small.get_by_role(role::Tab).name("Details").click()?;
+    expect(small.get_by_role(role::TabList).name("Details")).to_be_in_viewport()?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn a_narrow_window_shows_one_pane_at_a_time_behind_a_switcher() -> icedwright::Result {
+    let mut ui = open_at("narrow", common::NARROW, common::FakeExports::default())?;
+    expect(ui.get_by_role(role::Tab).name("Snapshot")).to_be_selected()?;
+    expect(ui.get_by_role(role::List).name("Steps")).to_have_count(0)?;
+    ui.get_by_role(role::Tab).name("Actions").click()?;
+    let fill = step_label(&ui, 0);
+    ui.get_by_role(role::ListItem).name(fill.as_str()).click()?;
+    assert_eq!(selected(&ui), 0);
+    ui.get_by_role(role::Tab).name("Details").click()?;
+    ui.get_by_role(role::Tab).name("Log").click()?;
+    assert_eq!(ui.state().trace().viewer.tab, DetailTab::Log);
+    expect(ui.get_by_role(role::Button).name("Copy locator")).to_be_in_viewport()?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn an_empty_studio_opens_the_trace_typed_into_it() -> icedwright::Result {
+    let trace = common::todo_trace("typed-path")?;
+    let mut ui = common::studio(
+        common::services(trace, common::no_app(), None),
+        StartMode::Empty,
+        common::DESKTOP,
+    )?;
+    expect(ui.get_by_role(role::Heading).name("Open a trace")).to_be_visible()?;
+    ui.get_by_role(role::Button).name("Open").click()?;
+    expect(
+        ui.get_by_role(role::Alert)
+            .name("Type the path of an .iwtrace file"),
+    )
+    .to_be_visible()?;
+    ui.get_by_role(role::TextBox)
+        .name("Trace file")
+        .fill("out/traces/todo.iwtrace")?;
+    ui.get_by_role(role::Button).name("Open").click()?;
+    expect(ui.get_by_role(role::List).name("Steps")).to_be_visible()?;
     Ok(())
 }
 
@@ -150,5 +506,25 @@ fn a_damaged_trace_is_reported() -> icedwright::Result {
         common::DESKTOP,
     )?;
     expect(ui.get_by_role(role::Alert)).to_contain_text(TextMatch::contains("corrupt archive"))?;
+    expect(
+        ui.get_by_role(role::Heading)
+            .name("That trace could not be opened"),
+    )
+    .to_be_visible()?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn a_trace_still_being_read_says_so() -> icedwright::Result {
+    let mut services = common::services(Vec::new(), common::no_app(), None);
+    services.traces = std::sync::Arc::new(common::Forever);
+    let mut ui = common::studio(
+        services,
+        StartMode::Trace(PathBuf::from("slow.iwtrace")),
+        common::DESKTOP,
+    )?;
+    expect(ui.get_by_role(role::Status).name("Opening slow.iwtrace")).to_be_visible()?;
+    expect(ui.get_by_role(role::List).name("Steps")).to_have_count(0)?;
     Ok(())
 }

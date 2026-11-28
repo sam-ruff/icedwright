@@ -1,23 +1,67 @@
 //! An image compare: the frame after a step, with the frame before it showing left of a
-//! divider that can be dragged, and outlines drawn over both. With one frame it is a plain
-//! frame view that reports where the pointer is, for hit testing. It is generic and belongs
-//! in iced-cube, where it is planned (`docs/plan/upstream.md`); it lives here until iced-cube
-//! releases one.
+//! divider that can be dragged, outlines drawn over both and the point an action used marked.
+//! With one frame it is a plain frame view that reports where the pointer is, for hit testing.
+//! It is generic and belongs in iced-cube, where it is planned (`docs/plan/upstream.md`); it
+//! lives here, drawn with iced-cube's tokens, until iced-cube releases one.
 
 use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, renderer};
-use iced::{Border, Color, Element, Event, Length, Rectangle, Size, Theme, mouse};
+use iced::{Border, Color, Element, Event, Length, Rectangle, Shadow, Size, Theme, Vector, mouse};
+use iced_cube::theme::{Tokens, mix};
 use icedwright_types::{Point, Rect};
 
 use crate::frame::FrameImage;
 
 /// How close to the divider a press grabs it.
-const GRAB: f32 = 6.0;
+const GRAB: f32 = 8.0;
+/// The gap kept around the frame inside the widget.
+const INSET: f32 = 12.0;
+/// The action point marker's radius.
+const MARKER: f32 = 6.0;
+
+/// What an outline marks, which decides its colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    /// The node the step acted on.
+    Target,
+    /// The node under the pointer.
+    Hovered,
+    /// The node picked for a locator.
+    Picked,
+    /// A node a typed locator matches.
+    Match,
+}
+
+/// A rectangle in frame coordinates and what it marks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Outline {
+    /// Where, in logical frame pixels.
+    pub rect: Rect,
+    /// What it marks.
+    pub mark: Mark,
+}
+
+impl Outline {
+    /// An outline of `rect` marking `mark`.
+    #[must_use]
+    pub fn new(rect: Rect, mark: Mark) -> Self {
+        Self { rect, mark }
+    }
+}
+
+fn mark_colour(tokens: &Tokens, mark: Mark) -> Color {
+    match mark {
+        Mark::Target => tokens.destructive,
+        Mark::Hovered => mix(tokens.primary, tokens.background, 0.35),
+        Mark::Picked => tokens.primary,
+        Mark::Match => tokens.warning,
+    }
+}
 
 /// Where a frame of `frame` logical size is drawn inside `bounds`: as large as fits, keeping
-/// its shape, from the top-left corner.
+/// its shape, centred.
 #[must_use]
 pub fn fit(frame: icedwright_types::Size, bounds: Rectangle) -> Rectangle {
     if frame.width <= 0.0 || frame.height <= 0.0 {
@@ -28,11 +72,23 @@ pub fn fit(frame: icedwright_types::Size, bounds: Rectangle) -> Rectangle {
         };
     }
     let scale = (bounds.width / frame.width).min(bounds.height / frame.height);
+    let width = frame.width * scale;
+    let height = frame.height * scale;
     Rectangle {
-        x: bounds.x,
-        y: bounds.y,
-        width: frame.width * scale,
-        height: frame.height * scale,
+        x: bounds.x + (bounds.width - width) / 2.0,
+        y: bounds.y + (bounds.height - height) / 2.0,
+        width,
+        height,
+    }
+}
+
+/// The area inside the widget a frame is fitted to.
+fn stage(bounds: Rectangle) -> Rectangle {
+    Rectangle {
+        x: bounds.x + INSET,
+        y: bounds.y + INSET,
+        width: (bounds.width - 2.0 * INSET).max(0.0),
+        height: (bounds.height - 2.0 * INSET).max(0.0),
     }
 }
 
@@ -74,7 +130,8 @@ pub struct Compare<'a, Message> {
     before: Option<&'a FrameImage>,
     after: Option<&'a FrameImage>,
     divider: f32,
-    outlines: Vec<Rect>,
+    outlines: Vec<Outline>,
+    point: Option<Point>,
     on_divider: Option<Box<dyn Fn(f32) -> Message + 'a>>,
     on_hover: Option<Box<dyn Fn(Option<Point>) -> Message + 'a>>,
     on_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
@@ -101,21 +158,23 @@ pub fn compare<'a, Message>(
         after,
         divider: divider.clamp(0.0, 1.0),
         outlines: Vec::new(),
+        point: None,
         on_divider: None,
         on_hover: None,
         on_press: None,
     }
 }
 
-/// One frame, without a divider.
-pub fn frame_view<'a, Message>(frame: Option<&'a FrameImage>) -> Compare<'a, Message> {
-    compare(None, frame, 0.0)
-}
-
 impl<'a, Message> Compare<'a, Message> {
     /// Rectangles to outline, in frame coordinates.
-    pub fn outlines(mut self, outlines: impl IntoIterator<Item = Rect>) -> Self {
+    pub fn outlines(mut self, outlines: impl IntoIterator<Item = Outline>) -> Self {
         self.outlines = outlines.into_iter().collect();
+        self
+    }
+
+    /// The point an action used, in frame coordinates, marked with a dot.
+    pub fn point(mut self, point: Option<Point>) -> Self {
+        self.point = point;
         self
     }
 
@@ -198,8 +257,29 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
         let Some(reference) = self.reference() else {
             return;
         };
+        let tokens = Tokens::of(theme);
         let size = reference.logical_size();
-        let fitted = fit(size, bounds);
+        let fitted = fit(size, stage(bounds));
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: fitted,
+                border: Border {
+                    color: tokens.border,
+                    width: 1.0,
+                    radius: 0.0.into(),
+                },
+                shadow: Shadow {
+                    color: Color {
+                        a: if tokens.is_dark { 0.5 } else { 0.12 },
+                        ..Color::BLACK
+                    },
+                    offset: Vector::new(0.0, 2.0),
+                    blur_radius: 8.0,
+                },
+                ..renderer::Quad::default()
+            },
+            tokens.background,
+        );
         if let Some(after) = self.after {
             draw_frame(renderer, after, fitted, bounds);
         }
@@ -213,7 +293,6 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
             };
             draw_frame(renderer, before, fitted, clip);
         }
-        let palette = theme.extended_palette();
         renderer.with_layer(bounds, |renderer| {
             if let Some(x) = self.divider_x(fitted) {
                 renderer.fill_quad(
@@ -226,21 +305,71 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
                         },
                         ..renderer::Quad::default()
                     },
-                    palette.primary.base.color,
+                    tokens.primary,
+                );
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: Rectangle {
+                            x: x - 6.0,
+                            y: fitted.y + fitted.height / 2.0 - 14.0,
+                            width: 12.0,
+                            height: 28.0,
+                        },
+                        border: Border {
+                            color: tokens.background,
+                            width: 2.0,
+                            radius: 6.0.into(),
+                        },
+                        ..renderer::Quad::default()
+                    },
+                    tokens.primary,
                 );
             }
             for outline in &self.outlines {
+                let colour = mark_colour(&tokens, outline.mark);
                 renderer.fill_quad(
                     renderer::Quad {
-                        bounds: from_frame(*outline, fitted, size),
+                        bounds: from_frame(outline.rect, fitted, size),
                         border: Border {
-                            color: palette.danger.base.color,
+                            color: colour,
                             width: 2.0,
                             radius: 2.0.into(),
                         },
                         ..renderer::Quad::default()
                     },
-                    Color::TRANSPARENT,
+                    Color { a: 0.10, ..colour },
+                );
+            }
+            if let Some(point) = self.point {
+                let centre = from_frame(
+                    Rect::new(point, icedwright_types::Size::new(0.0, 0.0)),
+                    fitted,
+                    size,
+                );
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: Rectangle {
+                            x: centre.x - MARKER,
+                            y: centre.y - MARKER,
+                            width: 2.0 * MARKER,
+                            height: 2.0 * MARKER,
+                        },
+                        border: Border {
+                            color: Color::WHITE,
+                            width: 2.0,
+                            radius: MARKER.into(),
+                        },
+                        shadow: Shadow {
+                            color: Color {
+                                a: 0.4,
+                                ..Color::BLACK
+                            },
+                            offset: Vector::new(0.0, 1.0),
+                            blur_radius: 3.0,
+                        },
+                        ..renderer::Quad::default()
+                    },
+                    tokens.destructive,
                 );
             }
         });
@@ -262,7 +391,7 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
             return;
         };
         let size = reference.logical_size();
-        let fitted = fit(size, layout.bounds());
+        let fitted = fit(size, stage(layout.bounds()));
         match event {
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 if state.dragging
@@ -326,7 +455,7 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
         let Some(reference) = self.reference() else {
             return mouse::Interaction::None;
         };
-        let fitted = fit(reference.logical_size(), layout.bounds());
+        let fitted = fit(reference.logical_size(), stage(layout.bounds()));
         let Some(position) = cursor.position_over(fitted) else {
             return mouse::Interaction::None;
         };
@@ -358,24 +487,39 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_frame_fits_the_width_from_the_top_left() {
+    fn a_wide_frame_fits_the_width_centred() {
         let fitted = fit(icedwright_types::Size::new(800.0, 400.0), area());
         assert_eq!(
             fitted,
             Rectangle {
                 x: 100.0,
-                y: 50.0,
+                y: 150.0,
                 width: 400.0,
                 height: 200.0
             }
         );
+        let tall = fit(icedwright_types::Size::new(100.0, 400.0), area());
+        assert_eq!((tall.x, tall.width), (250.0, 100.0));
+    }
+
+    #[test]
+    fn the_stage_keeps_a_gap_and_never_goes_negative() {
+        let inside = stage(area());
+        assert_eq!((inside.x, inside.width), (112.0, 376.0));
+        let tiny = stage(Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 10.0,
+            height: 10.0,
+        });
+        assert_eq!((tiny.width, tiny.height), (0.0, 0.0));
     }
 
     #[test]
     fn screen_and_frame_points_round_trip() {
         let size = icedwright_types::Size::new(800.0, 400.0);
         let fitted = fit(size, area());
-        let point = to_frame(iced::Point::new(300.0, 150.0), fitted, size);
+        let point = to_frame(iced::Point::new(300.0, 250.0), fitted, size);
         assert_eq!(point, Some(Point::new(400.0, 200.0)));
         let rect = from_frame(
             Rect::new(
@@ -389,7 +533,7 @@ mod tests {
             rect,
             Rectangle {
                 x: 300.0,
-                y: 150.0,
+                y: 250.0,
                 width: 40.0,
                 height: 20.0
             }
@@ -400,7 +544,7 @@ mod tests {
     fn points_outside_the_frame_are_none() {
         let size = icedwright_types::Size::new(800.0, 400.0);
         let fitted = fit(size, area());
-        assert_eq!(to_frame(iced::Point::new(300.0, 300.0), fitted, size), None);
+        assert_eq!(to_frame(iced::Point::new(300.0, 120.0), fitted, size), None);
         assert_eq!(to_frame(iced::Point::new(0.0, 0.0), fitted, size), None);
     }
 
