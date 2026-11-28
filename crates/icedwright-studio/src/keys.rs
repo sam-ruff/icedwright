@@ -18,6 +18,8 @@ pub enum Shortcut {
     SaveFrame,
     /// Writes the step list as Markdown.
     ExportSteps,
+    /// Asks for a trace to open.
+    OpenTrace,
     /// A headed test control.
     Headed(Control),
     /// Shows or hides the shortcuts panel.
@@ -101,6 +103,11 @@ pub const BINDINGS: &[Binding] = &[
         action: "Go to a mode",
     },
     Binding {
+        scope: Scope::Global,
+        keys: "Ctrl+O",
+        action: "Open a trace",
+    },
+    Binding {
         scope: Scope::Steps,
         keys: "Down or J",
         action: "Next step",
@@ -139,6 +146,21 @@ pub const BINDINGS: &[Binding] = &[
         scope: Scope::Steps,
         keys: "Esc",
         action: "Stop picking",
+    },
+    Binding {
+        scope: Scope::Steps,
+        keys: "0",
+        action: "Fit the snapshot",
+    },
+    Binding {
+        scope: Scope::Steps,
+        keys: "=",
+        action: "Show the snapshot at actual size",
+    },
+    Binding {
+        scope: Scope::Steps,
+        keys: "D",
+        action: "Show or hide the details",
     },
     Binding {
         scope: Scope::Steps,
@@ -222,6 +244,7 @@ fn character(c: &str, ctrl: bool, shift: bool) -> Option<(Scope, Shortcut)> {
             "c" => Some((Scope::Steps, Shortcut::Copy)),
             "s" => Some((Scope::Steps, Shortcut::SaveFrame)),
             "e" => Some((Scope::Steps, Shortcut::ExportSteps)),
+            "o" => Some((Scope::Global, Shortcut::OpenTrace)),
             digit => {
                 let index = digit.parse::<usize>().ok()?.checked_sub(1)?;
                 let mode = Mode::ALL.get(index)?;
@@ -235,6 +258,9 @@ fn character(c: &str, ctrl: bool, shift: bool) -> Option<(Scope, Shortcut)> {
         "k" => steps(ViewerMessage::Previous),
         "f" => steps(ViewerMessage::NextFailure),
         "p" => steps(ViewerMessage::TogglePicking),
+        "d" => steps(ViewerMessage::ToggleDetails),
+        "0" => steps(ViewerMessage::Zoom(None)),
+        "=" | "+" => steps(ViewerMessage::Zoom(Some(1.0))),
         key => SnapshotTab::ALL
             .into_iter()
             .find(|tab| tab.key() == key)
@@ -314,5 +340,26 @@ mod tests {
             assert_eq!(hint(binding.action), Some(binding.keys));
         }
         assert_eq!(hint("Step over"), Some("F10"));
+    }
+
+    #[test]
+    fn the_snapshot_zooms_and_the_details_fold_by_key() {
+        let fit = press(Mode::Trace, char("0"), Modifiers::empty());
+        assert!(matches!(
+            fit,
+            Some(Shortcut::Viewer(ViewerMessage::Zoom(None)))
+        ));
+        let actual = press(Mode::Headed, char("="), Modifiers::empty());
+        assert!(matches!(
+            actual,
+            Some(Shortcut::Viewer(ViewerMessage::Zoom(Some(z)))) if z == 1.0
+        ));
+        let dock = press(Mode::Trace, char("d"), Modifiers::empty());
+        assert!(matches!(
+            dock,
+            Some(Shortcut::Viewer(ViewerMessage::ToggleDetails))
+        ));
+        let open = press(Mode::Review, char("o"), Modifiers::CTRL);
+        assert!(matches!(open, Some(Shortcut::OpenTrace)));
     }
 }

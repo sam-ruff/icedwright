@@ -1,14 +1,18 @@
 //! An image compare: the frame after a step, with the frame before it showing left of a
 //! divider that can be dragged, outlines drawn over both and the point an action used marked.
 //! With one frame it is a plain frame view that reports where the pointer is, for hit testing.
-//! It is generic and belongs in iced-cube, where it is planned (`docs/plan/upstream.md`); it
-//! lives here, drawn with iced-cube's tokens, until iced-cube releases one.
+//! The frame fills the widget at its own shape, or is drawn at a zoom the page chooses, where
+//! Ctrl and the wheel zoom and the wheel alone pans. It is generic and belongs in iced-cube,
+//! where it is planned (`docs/plan/upstream.md`); it lives here, drawn with iced-cube's
+//! tokens, until iced-cube releases one.
 
 use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, renderer};
-use iced::{Border, Color, Element, Event, Length, Rectangle, Shadow, Size, Theme, Vector, mouse};
+use iced::{
+    Border, Color, Element, Event, Length, Rectangle, Size, Theme, Vector, keyboard, mouse,
+};
 use iced_cube::theme::{Tokens, mix};
 use icedwright_types::{Point, Rect};
 
@@ -17,9 +21,15 @@ use crate::frame::FrameImage;
 /// How close to the divider a press grabs it.
 const GRAB: f32 = 8.0;
 /// The gap kept around the frame inside the widget.
-const INSET: f32 = 12.0;
+const INSET: f32 = 8.0;
 /// The action point marker's radius.
 const MARKER: f32 = 6.0;
+/// How far one wheel line pans a zoomed frame.
+const LINE: f32 = 48.0;
+/// How opaque an overlay such as a diff is over the frame.
+const OVERLAY: f32 = 0.45;
+/// How much one wheel line zooms.
+const ZOOM_STEP: f32 = 1.12;
 
 /// What an outline marks, which decides its colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +42,8 @@ pub enum Mark {
     Picked,
     /// A node a typed locator matches.
     Match,
+    /// The node a failed locator came closest to.
+    Closest,
 }
 
 /// A rectangle in frame coordinates and what it marks.
@@ -51,35 +63,65 @@ impl Outline {
     }
 }
 
-fn mark_colour(tokens: &Tokens, mark: Mark) -> Color {
+/// The colour each mark is drawn in.
+#[must_use]
+pub fn mark_colour(tokens: &Tokens, mark: Mark) -> Color {
     match mark {
         Mark::Target => tokens.destructive,
         Mark::Hovered => mix(tokens.primary, tokens.background, 0.35),
         Mark::Picked => tokens.primary,
-        Mark::Match => tokens.warning,
+        Mark::Match | Mark::Closest => tokens.warning,
     }
 }
 
-/// Where a frame of `frame` logical size is drawn inside `bounds`: as large as fits, keeping
-/// its shape, centred.
+/// Where a frame is drawn inside `bounds`: fitted when `zoom` is `None`, otherwise at `zoom`
+/// screen pixels per frame pixel, moved by `pan` but never further than its edges allow;
+/// against the top when `top`, centred otherwise. Returns the place and the pan it used.
 #[must_use]
-pub fn fit(frame: icedwright_types::Size, bounds: Rectangle) -> Rectangle {
+pub fn place(
+    frame: icedwright_types::Size,
+    bounds: Rectangle,
+    zoom: Option<f32>,
+    pan: Vector,
+    top: bool,
+) -> (Rectangle, Vector) {
     if frame.width <= 0.0 || frame.height <= 0.0 {
-        return Rectangle {
+        let empty = Rectangle {
             width: 0.0,
             height: 0.0,
             ..bounds
         };
+        return (empty, Vector::ZERO);
     }
-    let scale = (bounds.width / frame.width).min(bounds.height / frame.height);
+    let fitted = (bounds.width / frame.width).min(bounds.height / frame.height);
+    let scale = zoom.unwrap_or(fitted).max(0.0);
     let width = frame.width * scale;
     let height = frame.height * scale;
-    Rectangle {
-        x: bounds.x + (bounds.width - width) / 2.0,
-        y: bounds.y + (bounds.height - height) / 2.0,
-        width,
-        height,
-    }
+    // A frame larger than its room starts at its top-left corner, as an image viewer opens
+    // one at actual size, and pans no further than its far edge.
+    let axis = |start: f32, room: f32, size: f32, pan: f32, top: bool| {
+        if size <= room {
+            let x = if top {
+                start
+            } else {
+                start + (room - size) / 2.0
+            };
+            return (x, 0.0);
+        }
+        let pan = pan.clamp(room - size, 0.0);
+        (start + pan, pan)
+    };
+    let (x, pan_x) = axis(bounds.x, bounds.width, width, pan.x, false);
+    let (y, pan_y) = axis(bounds.y, bounds.height, height, pan.y, top);
+    (
+        Rectangle {
+            x,
+            y,
+            width,
+            height,
+        },
+        Vector::new(pan_x, pan_y),
+    )
 }
 
 /// The area inside the widget a frame is fitted to.
@@ -125,16 +167,26 @@ pub fn from_frame(rect: Rect, fitted: Rectangle, frame: icedwright_types::Size) 
     }
 }
 
+/// The zoom after `lines` wheel lines from `current`, kept within `range`.
+#[must_use]
+pub fn zoomed(current: f32, lines: f32, range: (f32, f32)) -> f32 {
+    (current * ZOOM_STEP.powf(lines)).clamp(range.0, range.1)
+}
+
 /// The compare widget.
 pub struct Compare<'a, Message> {
     before: Option<&'a FrameImage>,
     after: Option<&'a FrameImage>,
+    overlay: Option<&'a FrameImage>,
     divider: f32,
     outlines: Vec<Outline>,
     point: Option<Point>,
+    zoom: Option<f32>,
+    top: bool,
     on_divider: Option<Box<dyn Fn(f32) -> Message + 'a>>,
     on_hover: Option<Box<dyn Fn(Option<Point>) -> Message + 'a>>,
     on_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
+    on_zoom: Option<Box<dyn Fn(Option<f32>) -> Message + 'a>>,
 }
 
 impl<Message> std::fmt::Debug for Compare<'_, Message> {
@@ -143,6 +195,7 @@ impl<Message> std::fmt::Debug for Compare<'_, Message> {
             .field("before", &self.before)
             .field("after", &self.after)
             .field("divider", &self.divider)
+            .field("zoom", &self.zoom)
             .finish_non_exhaustive()
     }
 }
@@ -156,12 +209,16 @@ pub fn compare<'a, Message>(
     Compare {
         before,
         after,
+        overlay: None,
         divider: divider.clamp(0.0, 1.0),
         outlines: Vec::new(),
         point: None,
+        zoom: None,
+        top: false,
         on_divider: None,
         on_hover: None,
         on_press: None,
+        on_zoom: None,
     }
 }
 
@@ -175,6 +232,24 @@ impl<'a, Message> Compare<'a, Message> {
     /// The point an action used, in frame coordinates, marked with a dot.
     pub fn point(mut self, point: Option<Point>) -> Self {
         self.point = point;
+        self
+    }
+
+    /// An image drawn half see-through over the frame, such as a snapshot's diff.
+    pub fn overlay(mut self, overlay: Option<&'a FrameImage>) -> Self {
+        self.overlay = overlay;
+        self
+    }
+
+    /// Screen pixels per frame pixel, or fitted when `None`.
+    pub fn zoom(mut self, zoom: Option<f32>) -> Self {
+        self.zoom = zoom;
+        self
+    }
+
+    /// Keeps the frame against the top instead of centring it.
+    pub fn top(mut self) -> Self {
+        self.top = true;
         self
     }
 
@@ -196,6 +271,12 @@ impl<'a, Message> Compare<'a, Message> {
         self
     }
 
+    /// Sent with a new zoom when Ctrl and the wheel turn over the frame.
+    pub fn on_zoom(mut self, on_zoom: impl Fn(Option<f32>) -> Message + 'a) -> Self {
+        self.on_zoom = Some(Box::new(on_zoom));
+        self
+    }
+
     fn reference(&self) -> Option<&FrameImage> {
         self.after.or(self.before)
     }
@@ -204,12 +285,19 @@ impl<'a, Message> Compare<'a, Message> {
         (self.before.is_some() && self.after.is_some())
             .then_some(fitted.x + fitted.width * self.divider)
     }
+
+    fn placed(&self, state: &State, bounds: Rectangle) -> Option<(Rectangle, Vector)> {
+        let size = self.reference()?.logical_size();
+        Some(place(size, stage(bounds), self.zoom, state.pan, self.top))
+    }
 }
 
 #[derive(Debug, Default)]
 struct State {
     dragging: bool,
     hovered: Option<Point>,
+    pan: Vector,
+    control: bool,
 }
 
 fn draw_frame(
@@ -217,8 +305,11 @@ fn draw_frame(
     frame: &FrameImage,
     fitted: Rectangle,
     clip: Rectangle,
+    opacity: f32,
 ) {
-    renderer.draw_image(image::Image::new(frame.handle.clone()), fitted, clip);
+    let mut image = image::Image::new(frame.handle.clone());
+    image.opacity = opacity;
+    renderer.draw_image(image, fitted, clip);
 }
 
 impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
@@ -245,7 +336,7 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
 
     fn draw(
         &self,
-        _tree: &Tree,
+        tree: &Tree,
         renderer: &mut iced::Renderer,
         theme: &Theme,
         _style: &renderer::Style,
@@ -254,37 +345,51 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
         _viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
+        let state = tree.state.downcast_ref::<State>();
         let Some(reference) = self.reference() else {
+            return;
+        };
+        let Some((fitted, _)) = self.placed(state, bounds) else {
             return;
         };
         let tokens = Tokens::of(theme);
         let size = reference.logical_size();
-        let fitted = fit(size, stage(bounds));
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds: fitted,
-                border: Border {
-                    color: tokens.border,
-                    width: 1.0,
-                    radius: 0.0.into(),
+        renderer.with_layer(bounds, |renderer| {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: Rectangle {
+                        x: fitted.x - 1.0,
+                        y: fitted.y - 1.0,
+                        width: fitted.width + 2.0,
+                        height: fitted.height + 2.0,
+                    },
+                    ..renderer::Quad::default()
                 },
-                ..renderer::Quad::default()
-            },
-            tokens.background,
-        );
-        if let Some(after) = self.after {
-            draw_frame(renderer, after, fitted, bounds);
-        }
-        if let Some(before) = self.before {
-            let clip = match self.divider_x(fitted) {
-                Some(x) => Rectangle {
-                    width: x - fitted.x,
-                    ..fitted
-                },
-                None => fitted,
-            };
-            draw_frame(renderer, before, fitted, clip);
-        }
+                tokens.border,
+            );
+            if let Some(after) = self.after {
+                draw_frame(renderer, after, fitted, bounds, 1.0);
+            }
+            if let Some(before) = self.before {
+                let clip = match self.divider_x(fitted) {
+                    Some(x) => Rectangle {
+                        width: (x - fitted.x).max(0.0),
+                        ..fitted
+                    },
+                    None => fitted,
+                }
+                .intersection(&bounds)
+                .unwrap_or(Rectangle {
+                    width: 0.0,
+                    height: 0.0,
+                    ..bounds
+                });
+                draw_frame(renderer, before, fitted, clip, 1.0);
+            }
+            if let Some(overlay) = self.overlay {
+                draw_frame(renderer, overlay, fitted, bounds, OVERLAY);
+            }
+        });
         renderer.with_layer(bounds, |renderer| {
             if let Some(x) = self.divider_x(fitted) {
                 renderer.fill_quad(
@@ -329,7 +434,7 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
                         },
                         ..renderer::Quad::default()
                     },
-                    Color { a: 0.10, ..colour },
+                    Color { a: 0.12, ..colour },
                 );
             }
             if let Some(point) = self.point {
@@ -351,14 +456,6 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
                             width: 2.0,
                             radius: MARKER.into(),
                         },
-                        shadow: Shadow {
-                            color: Color {
-                                a: 0.4,
-                                ..Color::BLACK
-                            },
-                            offset: Vector::new(0.0, 1.0),
-                            blur_radius: 3.0,
-                        },
                         ..renderer::Quad::default()
                     },
                     tokens.destructive,
@@ -379,12 +476,45 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
         _viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
+        let bounds = layout.bounds();
         let Some(reference) = self.reference() else {
             return;
         };
         let size = reference.logical_size();
-        let fitted = fit(size, stage(layout.bounds()));
+        let Some((fitted, pan)) = self.placed(state, bounds) else {
+            return;
+        };
+        state.pan = pan;
         match event {
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
+                state.control = modifiers.control() || modifiers.logo();
+            }
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
+                if !cursor.is_over(bounds) {
+                    return;
+                }
+                let (x, y) = match delta {
+                    mouse::ScrollDelta::Lines { x, y } => (x * LINE, y * LINE),
+                    mouse::ScrollDelta::Pixels { x, y } => (*x, *y),
+                };
+                if state.control {
+                    let Some(on_zoom) = &self.on_zoom else {
+                        return;
+                    };
+                    let current = fitted.width / size.width;
+                    let lines = y / LINE;
+                    let next = zoomed(current, lines, crate::viewer::ZOOM_RANGE);
+                    shell.publish(on_zoom(Some(next)));
+                    shell.capture_event();
+                    return;
+                }
+                if self.zoom.is_none() {
+                    return;
+                }
+                state.pan += Vector::new(x, y);
+                shell.request_redraw();
+                shell.capture_event();
+            }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 if state.dragging
                     && let Some(on_divider) = &self.on_divider
@@ -394,7 +524,10 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
                     shell.publish(on_divider(ratio));
                     return;
                 }
-                let point = to_frame(*position, fitted, size);
+                let point = bounds
+                    .contains(*position)
+                    .then(|| to_frame(*position, fitted, size))
+                    .flatten();
                 if point != state.hovered {
                     state.hovered = point;
                     if let Some(on_hover) = &self.on_hover {
@@ -410,9 +543,12 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
                 }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                let Some(position) = cursor.position_over(fitted) else {
+                let Some(position) = cursor.position_over(bounds) else {
                     return;
                 };
+                if !fitted.contains(position) {
+                    return;
+                }
                 let on_divider = self
                     .divider_x(fitted)
                     .is_some_and(|x| (position.x - x).abs() <= GRAB);
@@ -438,19 +574,22 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
 
     fn mouse_interaction(
         &self,
-        _tree: &Tree,
+        tree: &Tree,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         _viewport: &Rectangle,
         _renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        let Some(reference) = self.reference() else {
+        let state = tree.state.downcast_ref::<State>();
+        let Some((fitted, _)) = self.placed(state, layout.bounds()) else {
             return mouse::Interaction::None;
         };
-        let fitted = fit(reference.logical_size(), stage(layout.bounds()));
-        let Some(position) = cursor.position_over(fitted) else {
+        let Some(position) = cursor.position_over(layout.bounds()) else {
             return mouse::Interaction::None;
         };
+        if !fitted.contains(position) {
+            return mouse::Interaction::None;
+        }
         match self.divider_x(fitted) {
             Some(x) if (position.x - x).abs() <= GRAB => mouse::Interaction::ResizingHorizontally,
             _ if self.on_press.is_some() => mouse::Interaction::Crosshair,
@@ -468,6 +607,11 @@ impl<'a, Message: 'a> From<Compare<'a, Message>> for Element<'a, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As large as fits, keeping its shape, centred.
+    fn fit(frame: icedwright_types::Size, bounds: Rectangle) -> Rectangle {
+        place(frame, bounds, None, Vector::ZERO, false).0
+    }
 
     fn area() -> Rectangle {
         Rectangle {
@@ -495,9 +639,42 @@ mod tests {
     }
 
     #[test]
+    fn a_small_frame_is_scaled_up_to_fill() {
+        let fitted = fit(icedwright_types::Size::new(200.0, 100.0), area());
+        assert_eq!((fitted.width, fitted.height), (400.0, 200.0));
+    }
+
+    #[test]
+    fn a_top_aligned_frame_sits_against_the_top() {
+        let size = icedwright_types::Size::new(800.0, 400.0);
+        let (placed, _) = place(size, area(), None, Vector::ZERO, true);
+        assert_eq!((placed.y, placed.height), (50.0, 200.0));
+    }
+
+    #[test]
+    fn a_zoomed_frame_pans_no_further_than_its_edges() {
+        let size = icedwright_types::Size::new(400.0, 400.0);
+        let (actual, pan) = place(size, area(), Some(2.0), Vector::ZERO, false);
+        assert_eq!((actual.width, actual.x, actual.y), (800.0, 100.0, 50.0));
+        assert_eq!(pan, Vector::ZERO);
+        let (moved, pan) = place(size, area(), Some(2.0), Vector::new(1000.0, -1000.0), false);
+        assert_eq!((moved.x, moved.y), (100.0, -350.0));
+        assert_eq!(pan, Vector::new(0.0, -400.0));
+        let (one, _) = place(size, area(), Some(1.0), Vector::new(30.0, 0.0), false);
+        assert_eq!((one.x, one.width), (100.0, 400.0));
+    }
+
+    #[test]
+    fn the_wheel_zooms_by_steps_within_range() {
+        assert!((zoomed(1.0, 1.0, (0.25, 8.0)) - ZOOM_STEP).abs() < 1e-6);
+        assert_eq!(zoomed(7.9, 4.0, (0.25, 8.0)), 8.0);
+        assert_eq!(zoomed(0.3, -10.0, (0.25, 8.0)), 0.25);
+    }
+
+    #[test]
     fn the_stage_keeps_a_gap_and_never_goes_negative() {
         let inside = stage(area());
-        assert_eq!((inside.x, inside.width), (112.0, 376.0));
+        assert_eq!((inside.x, inside.width), (108.0, 384.0));
         let tiny = stage(Rectangle {
             x: 0.0,
             y: 0.0,

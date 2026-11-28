@@ -180,6 +180,22 @@ impl StepModel {
         }
     }
 
+    /// The node the failure report names as closest to what the step's locator wanted, when
+    /// the locator found nothing, in the tree the step started from.
+    #[must_use]
+    pub fn closest(&self) -> Option<Rect> {
+        let path = FailureSummary::parse(self.failure()?).closest?;
+        // The report names the window by its title, which a trace's tree leaves out, so
+        // paths are compared below their window.
+        let below = |path: &str| path.split_once(" / ").map(|(_, rest)| rest.to_owned());
+        let wanted = below(&path)?;
+        let node = self
+            .tree_before
+            .iter()
+            .find(|node| below(&node.path.to_string()).as_deref() == Some(wanted.as_str()))?;
+        (node.bounds.width > 0.0 && node.bounds.height > 0.0).then_some(node.bounds)
+    }
+
     /// How long the step took in virtual time.
     #[must_use]
     pub fn duration(&self) -> VirtualDuration {
@@ -295,6 +311,91 @@ impl Attachment {
             1024..1_048_576 => format!("{:.1} KiB", bytes as f64 / 1024.0),
             _ => format!("{:.1} MiB", bytes as f64 / 1_048_576.0),
         }
+    }
+}
+
+/// What a failure report says in its first lines: the headline, what was expected and
+/// received, and the node closest to what the locator wanted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FailureSummary {
+    /// The report's first line.
+    pub headline: String,
+    /// What the assertion wanted, such as `visible`.
+    pub expected: Option<String>,
+    /// What it found, such as `not attached`.
+    pub received: Option<String>,
+    /// The closest node's path, such as `window "Todo" / list / listitem "Buy milk"`.
+    pub closest: Option<String>,
+}
+
+impl FailureSummary {
+    /// Reads a failure report as the harness writes it.
+    #[must_use]
+    pub fn parse(report: &str) -> Self {
+        let field = |name: &str| {
+            report.lines().find_map(|line| {
+                line.trim()
+                    .strip_prefix(name)
+                    .map(|rest| rest.trim().to_owned())
+                    .filter(|rest| !rest.is_empty())
+            })
+        };
+        let closest = report
+            .lines()
+            .skip_while(|line| line.trim() != "Closest:")
+            .nth(1)
+            .and_then(|line| line.trim().strip_prefix("- "))
+            .map(|line| match line.split_once("   ") {
+                Some((path, _)) => path.trim().to_owned(),
+                None => line.trim().to_owned(),
+            });
+        Self {
+            headline: report.lines().next().unwrap_or_default().to_owned(),
+            expected: field("Expected:"),
+            received: field("Received:"),
+            closest,
+        }
+    }
+
+    /// The closest node as its last path segment, such as `listitem "Buy milk"`.
+    #[must_use]
+    pub fn closest_node(&self) -> Option<&str> {
+        let path = self.closest.as_deref()?;
+        Some(path.rsplit(" / ").next().unwrap_or(path))
+    }
+
+    /// The reason in one line, such as `Expected visible, received not attached; closest:
+    /// listitem "Buy milk"`, when the report says more than its headline.
+    #[must_use]
+    pub fn reason(&self) -> Option<String> {
+        let outcome = match (&self.expected, &self.received) {
+            (Some(e), Some(r)) => Some(format!("Expected {e}, received {r}")),
+            (Some(e), None) => Some(format!("Expected {e}")),
+            (None, Some(r)) => Some(format!("Received {r}")),
+            (None, None) => None,
+        };
+        match (outcome, self.closest_node()) {
+            (Some(outcome), Some(node)) => Some(format!("{outcome}; closest: {node}")),
+            (Some(outcome), None) => Some(outcome),
+            (None, Some(node)) => Some(format!("Closest: {node}")),
+            (None, None) => None,
+        }
+    }
+}
+
+/// Why the trace at `path` did not open, for the trace page: a file that could not be read
+/// says so, and one that is not a trace says that, with the reader's own words beneath.
+#[must_use]
+pub fn open_error(path: &std::path::Path, error: &StudioError) -> String {
+    match error {
+        StudioError::Io { reason, .. } => {
+            format!("Could not read {}\n{reason}", path.display())
+        }
+        StudioError::Trace(reason) => format!(
+            "{} is not a trace this studio can read\n{reason}",
+            path.display()
+        ),
+        other => format!("Could not open {}\n{other}", path.display()),
     }
 }
 
@@ -522,6 +623,53 @@ mod tests {
 
     use super::*;
     use crate::fixture;
+
+    const REPORT: &str = "expect(get_by_role(role::ListItem).name(\"Buy milks\")).to_be_visible() failed\n\
+        after 5.000 s of virtual time, 4 attempts\n\n  Expected: visible\n  Received: not attached\n\n\
+        \x20 Resolved to nothing:\n    Closest:\n      - window \"Todo\" / scrollview / #todo-list / \
+        listitem \"Buy milk\"   similarity 0.94\n\n  Call log:\n";
+
+    #[test]
+    fn a_damaged_trace_says_it_is_not_a_trace_and_why() {
+        let error = TraceModel::load(b"PK\x03\x04 not really a zip".to_vec());
+        let Err(error) = error else {
+            panic!("garbage loaded as a trace");
+        };
+        let path = std::path::Path::new("target/icedwright/traces/x.iwtrace");
+        let message = open_error(path, &error);
+        let mut lines = message.lines();
+        assert_eq!(
+            lines.next(),
+            Some("target/icedwright/traces/x.iwtrace is not a trace this studio can read")
+        );
+        assert!(lines.next().is_some_and(|reason| !reason.is_empty()));
+        let missing = StudioError::Io {
+            path: path.display().to_string(),
+            reason: "No such file or directory".to_owned(),
+        };
+        assert_eq!(
+            open_error(path, &missing),
+            "Could not read target/icedwright/traces/x.iwtrace\nNo such file or directory"
+        );
+    }
+
+    #[test]
+    fn a_failure_report_gives_its_reason_in_one_line() {
+        let summary = FailureSummary::parse(REPORT);
+        assert_eq!(summary.expected.as_deref(), Some("visible"));
+        assert_eq!(summary.received.as_deref(), Some("not attached"));
+        assert_eq!(
+            summary.closest.as_deref(),
+            Some("window \"Todo\" / scrollview / #todo-list / listitem \"Buy milk\"")
+        );
+        assert_eq!(
+            summary.reason().as_deref(),
+            Some("Expected visible, received not attached; closest: listitem \"Buy milk\"")
+        );
+        let bare = FailureSummary::parse("the app panicked: boom");
+        assert_eq!(bare.headline, "the app panicked: boom");
+        assert_eq!(bare.reason(), None);
+    }
 
     #[test]
     fn a_written_trace_loads_with_its_trees_diffs_and_frames() -> Result<(), StudioError> {

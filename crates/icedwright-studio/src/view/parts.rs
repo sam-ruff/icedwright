@@ -8,7 +8,8 @@ use iced_cube::feedback::alert::{self, alert};
 use iced_cube::feedback::badge::{self, badge};
 use iced_cube::feedback::spinner::spinner;
 use iced_cube::icon::{Glyph, themed};
-use iced_cube::primitives::button::{self, Variant, button};
+use iced_cube::overlay::tooltip::Position;
+use iced_cube::primitives::button::{self, Variant, button, icon_button};
 use icedwright_probe::{role, semantic};
 
 use crate::studio::Message;
@@ -17,7 +18,7 @@ use crate::style::{self, MONO, Tone, size, space};
 /// An icon in the muted text colour.
 pub fn icon<'a>(glyph: Glyph, size: f32) -> Element<'a, Message> {
     themed(glyph, size, 1.0, |theme| {
-        iced_cube::theme::Tokens::of(theme).muted_foreground
+        style::muted_ink(&iced_cube::theme::Tokens::of(theme))
     })
     .into()
 }
@@ -27,23 +28,20 @@ pub fn toned_icon<'a>(glyph: Glyph, size: f32, tone: Tone) -> Element<'a, Messag
     themed(glyph, size, 1.0, move |theme| tone.colour(theme)).into()
 }
 
-/// The page heading, with what the page is for beneath it.
-pub fn heading<'a>(title: String, subtitle: Option<String>) -> Element<'a, Message> {
+/// The page heading.
+pub fn heading<'a>(title: String) -> Element<'a, Message> {
     let name = title.clone();
-    let title = semantic(
+    semantic(
         text(title)
             .size(size::HEADING)
             .font(iced_cube::theme::semibold())
-            .line_height(1.2),
+            .line_height(1.2)
+            .wrapping(iced::widget::text::Wrapping::None),
     )
     .role(role::Heading)
     .name(name)
-    .level(1);
-    let mut stack = column![title].spacing(space::XXS);
-    if let Some(subtitle) = subtitle {
-        stack = stack.push(text(subtitle).size(size::CAPTION).style(style::muted));
-    }
-    stack.into()
+    .level(1)
+    .into()
 }
 
 /// A panel's title, a level below the page heading.
@@ -99,7 +97,7 @@ pub fn action<'a>(
         .into()
 }
 
-/// [`action`] with the keys of its binding shown after it.
+/// [`action`] with the keys of its binding in its tooltip.
 pub fn hinted<'a>(
     label: &'a str,
     glyph: Option<Glyph>,
@@ -108,12 +106,140 @@ pub fn hinted<'a>(
     message: Option<Message>,
 ) -> Element<'a, Message> {
     let control = action(label, glyph, variant, message);
-    let Some(keys) = keys else {
-        return control;
+    match keys {
+        Some(keys) => tip(control, format!("{label}  {keys}")),
+        None => control,
+    }
+}
+
+/// `content` with `label` in a bubble beneath it while the pointer rests on it. It shows at
+/// once rather than after a real-time delay, so a test sees the same window on every run.
+pub fn tip<'a>(content: impl Into<Element<'a, Message>>, label: String) -> Element<'a, Message> {
+    iced_cube::overlay::tooltip(content, label)
+        .position(Position::Bottom)
+        .into()
+}
+
+/// [`tip`] beside `content` instead of beneath it, for rows in a list, so the bubble never
+/// covers the next row.
+pub fn side_tip<'a>(
+    content: impl Into<Element<'a, Message>>,
+    label: String,
+) -> Element<'a, Message> {
+    iced_cube::overlay::tooltip(content, label)
+        .position(Position::Right)
+        .max_width(480.0)
+        .into()
+}
+
+/// A square icon button named `label`, with the label and the keys of its binding in its
+/// tooltip.
+pub fn icon_action<'a>(
+    label: &'a str,
+    glyph: Glyph,
+    keys: Option<&'static str>,
+    message: Option<Message>,
+) -> Element<'a, Message> {
+    icon_control(label, glyph, keys, message, None)
+}
+
+/// [`icon_action`] as a toggle button, drawn pressed while `pressed`.
+pub fn icon_toggle<'a>(
+    label: &'a str,
+    glyph: Glyph,
+    keys: Option<&'static str>,
+    message: Option<Message>,
+    pressed: bool,
+) -> Element<'a, Message> {
+    icon_control(label, glyph, keys, message, Some(pressed))
+}
+
+fn icon_control<'a>(
+    label: &'a str,
+    glyph: Glyph,
+    keys: Option<&'static str>,
+    message: Option<Message>,
+    toggle: Option<bool>,
+) -> Element<'a, Message> {
+    let disabled = message.is_none();
+    let control = icon_button(glyph)
+        .size(button::Size::Sm)
+        .pressed(toggle.unwrap_or(false))
+        .tooltip(None)
+        .on_press_maybe(message);
+    let shown: Element<'a, Message> = match toggle {
+        Some(pressed) => semantic(control)
+            .role(role::ToggleButton)
+            .name(label)
+            .disabled(disabled)
+            .pressed(pressed)
+            .into(),
+        None => semantic(control)
+            .role(role::Button)
+            .name(label)
+            .disabled(disabled)
+            .into(),
     };
-    row![control, kbd(keys)]
-        .spacing(space::XS)
-        .align_y(Alignment::Center)
+    let words = match keys {
+        Some(keys) => format!("{label}  {keys}"),
+        None => label.to_owned(),
+    };
+    tip(shown, words)
+}
+
+/// `content` cut to `chars` characters, ending in an ellipsis when it was longer.
+#[must_use]
+pub fn ellipsize(content: &str, chars: usize) -> String {
+    if content.chars().count() <= chars {
+        return content.to_owned();
+    }
+    let kept: String = content.chars().take(chars.saturating_sub(1)).collect();
+    format!("{}\u{2026}", kept.trim_end())
+}
+
+/// How many characters of text `size` high fit in `width`, for [`ellipsize`]. JetBrains
+/// Mono's characters are 0.6 of its size; Inter's average a little over half.
+#[must_use]
+pub fn chars_in(width: f32, size: f32, mono: bool) -> usize {
+    if width <= 0.0 || size <= 0.0 {
+        return 0;
+    }
+    let advance = if mono { 0.6 } else { 0.55 };
+    (width / (size * advance)).floor() as usize
+}
+
+/// A small icon button inside a row of text, such as Copy beside a locator: it keeps the
+/// row's height, where a toolbar's icon button would not.
+pub fn inline_icon<'a>(label: &'a str, glyph: Glyph, message: Message) -> Element<'a, Message> {
+    let face = iced::widget::button(icon(glyph, 14.0))
+        .padding(space::XS)
+        .style(|theme: &iced::Theme, status| {
+            let tokens = iced_cube::theme::Tokens::of(theme);
+            let hovered = matches!(
+                status,
+                iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
+            );
+            iced::widget::button::Style {
+                background: hovered.then_some(iced::Background::Color(tokens.accent)),
+                border: iced::Border::default().rounded(iced_cube::theme::radius::SM),
+                ..iced::widget::button::Style::default()
+            }
+        })
+        .on_press(message);
+    tip(
+        semantic(face).role(role::Button).name(label),
+        label.to_owned(),
+    )
+}
+
+/// A strip across a pane's top holding its tabs and tools, like a browser's devtools.
+pub fn strip<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(content)
+        .padding([0.0, space::SM])
+        .height(Length::Fixed(style::metric::STRIP))
+        .center_y(Length::Fixed(style::metric::STRIP))
+        .width(Length::Fill)
+        .style(style::strip)
         .into()
 }
 
@@ -152,7 +278,7 @@ pub fn tabs<'a, T: Copy + PartialEq + 'a>(
                 iced_cube::theme::font()
             });
             let face = column![
-                container(caption).padding([space::XS + 2.0, space::MD]),
+                container(caption).padding([space::SM - 1.0, space::SM + 2.0]),
                 container(Space::new().height(2.0))
                     .width(Length::Fill)
                     .style(style::tab_indicator(active)),
@@ -169,7 +295,7 @@ pub fn tabs<'a, T: Copy + PartialEq + 'a>(
                         text_color: if active {
                             tokens.foreground
                         } else {
-                            tokens.muted_foreground
+                            style::muted_ink(&tokens)
                         },
                         border: iced::Border::default().rounded(iced_cube::theme::radius::SM),
                         ..iced::widget::button::Style::default()
@@ -183,10 +309,10 @@ pub fn tabs<'a, T: Copy + PartialEq + 'a>(
                 .into()
         })
         .collect();
-    let strip = semantic(row(tabs).spacing(space::XXS).wrap())
+    semantic(row(tabs).spacing(0).align_y(Alignment::End))
         .role(role::TabList)
-        .name(name);
-    column![strip, rule()].into()
+        .name(name)
+        .into()
 }
 
 /// A segmented control: a row of small buttons, the chosen one filled.
@@ -236,17 +362,16 @@ pub fn rule<'a>() -> Element<'a, Message> {
         .into()
 }
 
-/// A raised panel holding `content`.
+/// A region of the page holding `content`, on the one surface every page shares.
 pub fn panel<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content)
-        .padding(space::MD)
         .width(Length::Fill)
         .height(Length::Fill)
         .style(style::panel)
         .into()
 }
 
-/// A panel with a title row over its content.
+/// A region with a title strip over its content, which is padded.
 pub fn section<'a>(
     label: &'a str,
     trailing: Option<Element<'a, Message>>,
@@ -258,8 +383,19 @@ pub fn section<'a>(
     if let Some(trailing) = trailing {
         head = head.push(trailing);
     }
-    let body = column![head, content.into()].spacing(space::SM);
+    let body = column![
+        strip(container(head).padding([0.0, space::XS])),
+        container(content).padding(space::SM).height(Length::Fill),
+    ];
     semantic(panel(body)).role(role::Region).name(label).into()
+}
+
+/// A one-pixel vertical rule.
+pub fn divider<'a>() -> Element<'a, Message> {
+    container(Space::new().width(1.0))
+        .height(Length::Fill)
+        .style(style::rule)
+        .into()
 }
 
 /// What a page or pane shows before it has anything: an icon, a line saying what goes here,
@@ -272,9 +408,7 @@ pub fn empty<'a>(
 ) -> Element<'a, Message> {
     let detail = detail.into();
     let mut stack = column![
-        container(icon(glyph, 32.0))
-            .padding(space::MD)
-            .style(style::well),
+        icon(glyph, 24.0),
         semantic(
             text(headline)
                 .size(size::TITLE)
@@ -288,7 +422,7 @@ pub fn empty<'a>(
             .style(style::muted)
             .align_x(Alignment::Center),
     ]
-    .spacing(space::SM)
+    .spacing(space::XS)
     .align_x(Alignment::Center)
     .max_width(440.0);
     if let Some(action) = action {
@@ -298,7 +432,7 @@ pub fn empty<'a>(
         container(stack)
             .center_x(Length::Fill)
             .center_y(Length::Fill)
-            .padding(space::XL),
+            .padding(space::MD),
     )
     .role(role::Region)
     .name(headline)
@@ -341,39 +475,66 @@ pub fn error<'a>(message: &str) -> Element<'a, Message> {
         .into()
 }
 
-/// A test's failure in one line across the page, with a button to the step that failed. The
-/// whole message is the alert's description, and the Call tab shows it in full.
-pub fn failure<'a>(message: &str, show: Option<Message>) -> Element<'a, Message> {
-    let first = message.lines().next().unwrap_or_default().to_owned();
-    let mut line = row![
+/// A test's failure across the page: its headline, then why in one line (expected,
+/// received and the closest node), with a button to the step that failed. Narrow, the lines
+/// wrap and the button goes beneath them. The Call tab shows the whole report.
+pub fn failure<'a>(message: &str, show: Option<Message>, narrow: bool) -> Element<'a, Message> {
+    let summary = crate::model::FailureSummary::parse(message);
+    let wrapping = if narrow {
+        iced::widget::text::Wrapping::WordOrGlyph
+    } else {
+        iced::widget::text::Wrapping::None
+    };
+    let mut words = column![
+        text(summary.headline.clone())
+            .size(size::BODY)
+            .font(iced_cube::theme::semibold())
+            .wrapping(wrapping)
+    ]
+    .spacing(space::XXS);
+    if let Some(reason) = summary.reason() {
+        words = words.push(
+            semantic(
+                text(reason.clone())
+                    .size(size::CODE)
+                    .font(MONO)
+                    .style(style::toned(Tone::Danger))
+                    .wrapping(wrapping),
+            )
+            .role(role::Text)
+            .name(reason),
+        );
+    }
+    let lead = row![
         toned_icon(iced_cube::lucide!(CircleX), 16.0, Tone::Danger),
-        container(
-            text(first.clone())
-                .size(size::BODY)
-                .font(iced_cube::theme::semibold())
-                .wrapping(iced::widget::text::Wrapping::None),
-        )
-        .width(Length::Fill)
-        .clip(true),
+        container(words).width(Length::Fill).clip(!narrow),
     ]
     .spacing(space::SM)
-    .align_y(Alignment::Center);
-    if show.is_some() {
-        line = line.push(action(
+    .align_y(Alignment::Start);
+    let button = show.map(|show| {
+        action(
             "Show failing step",
             Some(iced_cube::lucide!(ChevronRight)),
             Variant::Ghost,
-            show,
-        ));
-    }
+            Some(show),
+        )
+    });
+    let body: Element<'a, Message> = match (button, narrow) {
+        (None, _) => lead.into(),
+        (Some(button), true) => column![lead, button].spacing(space::XS).into(),
+        (Some(button), false) => row![container(lead).width(Length::Fill), button]
+            .spacing(space::SM)
+            .align_y(Alignment::Center)
+            .into(),
+    };
     semantic(
-        container(line)
-            .padding([space::XS, space::MD])
+        container(body)
+            .padding([space::SM, space::MD])
             .width(Length::Fill)
             .style(style::banner(Tone::Danger)),
     )
     .role(role::Alert)
-    .name(first)
+    .name(summary.headline)
     .description(message.to_owned())
     .into()
 }
@@ -407,15 +568,34 @@ pub fn status<'a>(message: String) -> Element<'a, Message> {
 /// A label and its value on one line, for property lists.
 pub fn property<'a>(label: &'a str, value: impl Into<String>, mono: bool) -> Element<'a, Message> {
     let value = value.into();
-    let shown = text(value.clone()).size(if mono { size::CODE } else { size::BODY });
+    let shown = text(value.clone())
+        .size(if mono { size::CODE } else { size::BODY })
+        .wrapping(iced::widget::text::Wrapping::None);
     let shown = if mono { shown.font(MONO) } else { shown };
+    property_with(label, value, container(shown).clip(true).into(), None)
+}
+
+/// A property row with its own value element and an optional control at its end, such as a
+/// copy button. Every row keeps the same height whether it has a control or not.
+pub fn property_with<'a>(
+    label: &'a str,
+    value: String,
+    shown: Element<'a, Message>,
+    control: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let mut line = row![
+        container(text(label).size(size::BODY).style(style::muted)).width(Length::Fixed(96.0)),
+        container(shown).width(Length::Fill),
+    ]
+    .spacing(space::SM)
+    .align_y(Alignment::Center);
+    if let Some(control) = control {
+        line = line.push(control);
+    }
     semantic(
-        row![
-            container(text(label).size(size::BODY).style(style::muted)).width(Length::Fixed(112.0)),
-            container(shown).width(Length::Fill),
-        ]
-        .spacing(space::SM)
-        .align_y(Alignment::Start),
+        container(line)
+            .height(Length::Fixed(style::metric::PROPERTY))
+            .center_y(Length::Fixed(style::metric::PROPERTY)),
     )
     .role(role::Text)
     .name(format!("{label}: {value}"))

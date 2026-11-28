@@ -22,6 +22,7 @@ use crate::keys::{self, Control, Shortcut};
 use crate::model::{StepModel, TraceModel};
 use crate::recorder::{Assertion, CodeStyle, EmitOptions, Recorder, emit};
 use crate::review::{Pending, ReviewEntry};
+use crate::runner::{RunEvent, RunRequest, TestCase, command_line};
 use crate::services::{Contents, LiveHandle, Observed, Services};
 use crate::style::Tone;
 use crate::viewer::{Viewer, ViewerMessage};
@@ -140,6 +141,68 @@ pub struct Notice {
     pub tone: Tone,
     /// What happened.
     pub text: String,
+    /// The file it is about, such as an export just written, which the status bar offers to
+    /// show in its folder or copy.
+    pub path: Option<PathBuf>,
+}
+
+/// Whether studio is listening for headed tests.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Listener {
+    /// Not yet: it starts when the headed view is first shown.
+    #[default]
+    Off,
+    /// Opening the socket.
+    Starting,
+    /// Tests can connect at this socket.
+    Listening(PathBuf),
+    /// The socket could not be opened, and why.
+    Failed(String),
+}
+
+/// How a workspace test went in its last run from studio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TestResult {
+    /// In a run that has not reported it yet.
+    Running,
+    /// Passed.
+    Passed,
+    /// Failed.
+    Failed,
+}
+
+/// The workspace's tests, as Playwright's UI mode lists a project's.
+#[derive(Debug, Clone, Default)]
+pub struct WorkspaceTests {
+    /// Whether `cargo nextest list` is running.
+    pub listing: bool,
+    /// The tests, once listed.
+    pub tests: Option<Vec<TestCase>>,
+    /// Only tests whose name contains this are listed.
+    pub filter: String,
+    /// How each test went in its last run.
+    pub results: BTreeMap<TestCase, TestResult>,
+    /// The command of the run under way, shown as it was run.
+    pub running: Option<String>,
+    /// The command of the last run, kept once it ends.
+    pub last_command: Option<String>,
+    /// Whether runs pause before each test's first step.
+    pub step: bool,
+    /// What went wrong listing or running.
+    pub error: Option<String>,
+}
+
+impl WorkspaceTests {
+    /// The tests the filter lets through.
+    #[must_use]
+    pub fn visible(&self) -> Vec<&TestCase> {
+        let filter = self.filter.trim().to_lowercase();
+        self.tests
+            .iter()
+            .flatten()
+            .filter(|t| filter.is_empty() || t.id().to_lowercase().contains(&filter))
+            .collect()
+    }
 }
 
 /// Everything studio reacts to.
@@ -250,6 +313,42 @@ pub enum Message {
     OpenCoverage,
     /// A coverage file finished loading.
     CoverageLoaded(Result<Arc<CoverageReport>, StudioError>),
+    /// Draws the diff over review's actual image, or stops.
+    ToggleDiff,
+    /// Asks for a trace to open.
+    PickTrace,
+    /// The file dialog closed, with the trace chosen.
+    TracePicked(Result<Option<PathBuf>, StudioError>),
+    /// A file was dropped on the window.
+    FileDropped(PathBuf),
+    /// Looks for traces under the output directory again.
+    FindTraces,
+    /// The traces under the output directory, newest first.
+    TracesFound(Result<Vec<PathBuf>, StudioError>),
+    /// Opens this trace.
+    OpenPath(PathBuf),
+    /// The save dialog closed, with where to write `Contents`.
+    SaveTo(Result<Option<PathBuf>, StudioError>, Contents),
+    /// Opens a folder in the file manager.
+    OpenFolder(PathBuf),
+    /// Something done outside the window finished; an error goes to the status bar.
+    Done(Result<(), StudioError>),
+    /// Starts listening for headed tests again after a failure.
+    Listen,
+    /// Opens the shown headed test's steps in the trace viewer.
+    OpenAsTrace,
+    /// Lists the workspace's tests with `cargo nextest list`.
+    ListTests,
+    /// The workspace's tests arrived.
+    TestsListed(Result<Vec<TestCase>, StudioError>),
+    /// The tests filter changed.
+    TestFilter(String),
+    /// Runs one test headed, or every listed one when `None`.
+    RunTests(Option<TestCase>),
+    /// Whether runs pause before each test's first step.
+    StepThrough(bool),
+    /// A run reported.
+    Ran(RunEvent),
 }
 
 /// The trace viewer.
@@ -267,6 +366,8 @@ pub struct TraceView {
     pub error: Option<String>,
     /// The step viewer.
     pub viewer: Viewer,
+    /// Traces found under the output directory, newest first.
+    pub recent: Vec<PathBuf>,
 }
 
 impl TraceView {
@@ -460,6 +561,10 @@ pub struct HeadedView {
     pub viewer: Viewer,
     /// Whether the viewer follows each new step and shows the live frame.
     pub follow: bool,
+    /// Whether tests can connect.
+    pub listener: Listener,
+    /// The workspace's tests, to run headed from studio.
+    pub workspace: WorkspaceTests,
 }
 
 impl Default for HeadedView {
@@ -470,6 +575,8 @@ impl Default for HeadedView {
             error: None,
             viewer: Viewer::default(),
             follow: true,
+            listener: Listener::Off,
+            workspace: WorkspaceTests::default(),
         }
     }
 }
@@ -505,6 +612,8 @@ pub struct ReviewView {
     pub status: Option<String>,
     /// What went wrong last.
     pub error: Option<String>,
+    /// Whether the diff is drawn over the actual image.
+    pub show_diff: bool,
 }
 
 impl ReviewView {
@@ -595,13 +704,14 @@ impl Studio {
             headed: HeadedView::default(),
             review: ReviewView {
                 out_dir: out_dir.display().to_string(),
+                show_diff: true,
                 ..ReviewView::default()
             },
             coverage: CoverageView::default(),
         };
         studio.recorder.code = studio.emit();
         let task = match start {
-            StartMode::Empty => Task::none(),
+            StartMode::Empty => studio.find_traces(),
             StartMode::Trace(path) => studio.open(path),
             StartMode::Attach { socket } => {
                 studio.inspector.socket = socket
@@ -610,10 +720,7 @@ impl Studio {
                     .unwrap_or_default();
                 studio.connect(socket)
             }
-            StartMode::Headed => {
-                let events = studio.services.headed.listen();
-                Task::run(events, Message::Headed)
-            }
+            StartMode::Headed => studio.listen(),
             StartMode::Review(out_dir) => {
                 if let Some(out_dir) = out_dir {
                     studio.review.out_dir = out_dir.display().to_string();
@@ -715,7 +822,83 @@ impl Studio {
         self.notice = Some(Notice {
             tone,
             text: text.into(),
+            path: None,
         });
+    }
+
+    /// Where traces are written, which the trace page lists and the file dialog opens at.
+    fn traces_dir(&self) -> PathBuf {
+        self.services.exports.root().join("traces")
+    }
+
+    fn find_traces(&mut self) -> Task<Message> {
+        let found = self.services.traces.discover(self.traces_dir());
+        Task::future(found).map(Message::TracesFound)
+    }
+
+    /// Starts listening for headed tests, unless studio already is or is starting to.
+    fn listen(&mut self) -> Task<Message> {
+        if matches!(
+            self.headed.listener,
+            Listener::Starting | Listener::Listening(_)
+        ) {
+            return Task::none();
+        }
+        self.headed.listener = Listener::Starting;
+        Task::run(self.services.headed.listen(), Message::Headed)
+    }
+
+    /// Asks where to save `contents`, suggesting `suggested`.
+    fn save_as(&self, suggested: PathBuf, contents: Contents) -> Task<Message> {
+        Task::future(self.services.desktop.save_as(suggested))
+            .map(move |chosen| Message::SaveTo(chosen, contents.clone()))
+    }
+
+    /// The headed test shown, as a trace the trace viewer can open.
+    fn headed_as_trace(&self) -> Option<TraceModel> {
+        let test = self.headed.shown()?;
+        Some(TraceModel {
+            meta: icedwright_trace::TraceMeta {
+                test: test.test.clone(),
+                failure: test.finished.clone().flatten(),
+                ..icedwright_trace::TraceMeta::default()
+            },
+            written_by: "a headed run in studio".to_owned(),
+            frames_dropped: 0,
+            steps: test.steps.clone(),
+            attachments: Vec::new(),
+        })
+    }
+
+    fn run_tests(&mut self, only: Option<TestCase>) -> Task<Message> {
+        let workspace = &mut self.headed.workspace;
+        if workspace.running.is_some() {
+            return Task::none();
+        }
+        let tests: Vec<TestCase> = match only {
+            Some(test) => vec![test],
+            None if workspace.filter.trim().is_empty() => Vec::new(),
+            None => workspace.visible().into_iter().cloned().collect(),
+        };
+        let marked: Vec<TestCase> = if tests.is_empty() {
+            workspace.tests.clone().unwrap_or_default()
+        } else {
+            tests.clone()
+        };
+        for test in marked {
+            workspace.results.insert(test, TestResult::Running);
+        }
+        let request = RunRequest {
+            tests,
+            step: workspace.step,
+        };
+        let command = command_line(&request);
+        workspace.running = Some(command.clone());
+        workspace.last_command = Some(command);
+        workspace.error = None;
+        let listening = self.listen();
+        let run = Task::run(self.services.runner.run(request), Message::Ran);
+        Task::batch([listening, run])
     }
 
     fn load_pending(&mut self) -> Task<Message> {
@@ -847,8 +1030,11 @@ impl Studio {
         match self.mode {
             Mode::Trace => {
                 let model = self.trace.model.as_ref()?;
-                let path = self.trace.path.as_ref()?;
-                Some((export::beside_trace(path), model.meta.test.clone()))
+                let dir = match &self.trace.path {
+                    Some(path) => export::beside_trace(path),
+                    None => export::for_headed(&self.services.exports.root(), &model.meta.test),
+                };
+                Some((dir, model.meta.test.clone()))
             }
             Mode::Headed => {
                 let test = self.headed.shown()?;
@@ -876,12 +1062,7 @@ impl Studio {
             return Task::none();
         };
         let name = export::snapshot_name(viewer.shown_index(), viewer.snapshot.label());
-        Task::future(
-            self.services
-                .exports
-                .write(dir.join(name), Contents::Frame(frame)),
-        )
-        .map(Message::Saved)
+        self.save_as(dir.join(name), Contents::Frame(frame))
     }
 
     fn export_steps(&mut self) -> Task<Message> {
@@ -894,12 +1075,7 @@ impl Studio {
             return Task::none();
         };
         let list = export::step_list(&test, steps);
-        Task::future(
-            self.services
-                .exports
-                .write(dir.join("steps.md"), Contents::Bytes(list.into_bytes())),
-        )
-        .map(Message::Saved)
+        self.save_as(dir.join("steps.md"), Contents::Bytes(list.into_bytes()))
     }
 
     fn save_attachment(&mut self, name: &str) -> Task<Message> {
@@ -913,7 +1089,7 @@ impl Studio {
             return Task::none();
         };
         let bytes = Contents::Bytes(attachment.bytes.to_vec());
-        Task::future(self.services.exports.write(dir.join(name), bytes)).map(Message::Saved)
+        self.save_as(dir.join(name), bytes)
     }
 
     fn shortcut(&mut self, key: &Key, modifiers: Modifiers) -> Task<Message> {
@@ -929,6 +1105,7 @@ impl Studio {
             Shortcut::Copy => self.update(Message::Copy),
             Shortcut::SaveFrame => self.save_frame(),
             Shortcut::ExportSteps => self.export_steps(),
+            Shortcut::OpenTrace => self.update(Message::PickTrace),
             Shortcut::Headed(control) => self.control(control),
             Shortcut::ToggleShortcuts => {
                 self.shortcuts = !self.shortcuts;
@@ -964,10 +1141,13 @@ impl Studio {
     fn show(&mut self, mode: Mode) -> Task<Message> {
         self.mode = mode;
         self.nav = nav(mode);
-        if mode == Mode::Review && self.review.pending.is_none() && !self.review.loading {
-            return self.load_pending();
+        match mode {
+            Mode::Review if self.review.pending.is_none() && !self.review.loading => {
+                self.load_pending()
+            }
+            Mode::Headed if self.headed.listener == Listener::Off => self.listen(),
+            _ => Task::none(),
         }
-        Task::none()
     }
 
     fn control(&mut self, control: Control) -> Task<Message> {
@@ -1069,7 +1249,10 @@ impl Studio {
                         self.trace.viewer.select(first, count);
                         self.trace.model = Some(model);
                     }
-                    Err(error) => self.trace.error = Some(error.to_string()),
+                    Err(error) => {
+                        let path = self.trace.path.clone().unwrap_or_default();
+                        self.trace.error = Some(crate::model::open_error(&path, &error));
+                    }
                 }
                 Task::none()
             }
@@ -1097,7 +1280,13 @@ impl Studio {
             Message::SaveAttachment(name) => self.save_attachment(&name),
             Message::Saved(result) => {
                 match result {
-                    Ok(path) => self.note(Tone::Success, format!("Saved {}", path.display())),
+                    Ok(path) => {
+                        self.notice = Some(Notice {
+                            tone: Tone::Success,
+                            text: format!("Saved {}", path.display()),
+                            path: Some(path),
+                        });
+                    }
                     Err(error) => self.note(Tone::Danger, error.to_string()),
                 }
                 Task::none()
@@ -1329,11 +1518,155 @@ impl Studio {
                 }
                 Task::none()
             }
+            Message::ToggleDiff => {
+                self.review.show_diff = !self.review.show_diff;
+                Task::none()
+            }
+            Message::PickTrace => {
+                let dir = self
+                    .trace
+                    .path
+                    .as_ref()
+                    .and_then(|p| p.parent().map(PathBuf::from))
+                    .unwrap_or_else(|| self.traces_dir());
+                Task::future(self.services.desktop.pick_trace(dir)).map(Message::TracePicked)
+            }
+            Message::TracePicked(Ok(Some(path))) | Message::OpenPath(path) => {
+                let shown = self.show(Mode::Trace);
+                Task::batch([shown, self.open(path)])
+            }
+            Message::TracePicked(Ok(None)) => Task::none(),
+            Message::TracePicked(Err(error)) | Message::Done(Err(error)) => {
+                self.note(Tone::Danger, error.to_string());
+                Task::none()
+            }
+            Message::Done(Ok(())) => Task::none(),
+            Message::FileDropped(path) => {
+                if path.extension().is_none_or(|e| e != "iwtrace") {
+                    self.note(
+                        Tone::Warning,
+                        format!(
+                            "{} is not a trace; studio opens .iwtrace files",
+                            path.display()
+                        ),
+                    );
+                    return Task::none();
+                }
+                self.update(Message::OpenPath(path))
+            }
+            Message::FindTraces => self.find_traces(),
+            Message::TracesFound(result) => {
+                match result {
+                    Ok(found) => self.trace.recent = found,
+                    Err(error) => self.note(Tone::Warning, error.to_string()),
+                }
+                Task::none()
+            }
+            Message::SaveTo(Ok(Some(path)), contents) => {
+                Task::future(self.services.exports.write(path, contents)).map(Message::Saved)
+            }
+            Message::SaveTo(Ok(None), _) => Task::none(),
+            Message::SaveTo(Err(error), _) => {
+                self.note(Tone::Danger, error.to_string());
+                Task::none()
+            }
+            Message::OpenFolder(dir) => {
+                Task::future(self.services.desktop.open_folder(dir)).map(Message::Done)
+            }
+            Message::Listen => {
+                if matches!(self.headed.listener, Listener::Failed(_)) {
+                    self.headed.listener = Listener::Off;
+                }
+                self.listen()
+            }
+            Message::OpenAsTrace => {
+                let Some(model) = self.headed_as_trace() else {
+                    return Task::none();
+                };
+                let count = model.steps.len();
+                let first = model.first_failure().unwrap_or(0);
+                self.trace.viewer = Viewer::default();
+                self.trace.viewer.select(first, count);
+                self.trace.path = None;
+                self.trace.error = None;
+                self.trace.model = Some(Arc::new(model));
+                self.show(Mode::Trace)
+            }
+            Message::ListTests => {
+                let workspace = &mut self.headed.workspace;
+                if workspace.listing {
+                    return Task::none();
+                }
+                workspace.listing = true;
+                workspace.error = None;
+                Task::future(self.services.runner.list()).map(Message::TestsListed)
+            }
+            Message::TestsListed(result) => {
+                let workspace = &mut self.headed.workspace;
+                workspace.listing = false;
+                match result {
+                    Ok(tests) => workspace.tests = Some(tests),
+                    Err(error) => workspace.error = Some(error.to_string()),
+                }
+                Task::none()
+            }
+            Message::TestFilter(filter) => {
+                self.headed.workspace.filter = filter;
+                Task::none()
+            }
+            Message::StepThrough(step) => {
+                self.headed.workspace.step = step;
+                Task::none()
+            }
+            Message::RunTests(only) => self.run_tests(only),
+            Message::Ran(event) => {
+                let workspace = &mut self.headed.workspace;
+                match event {
+                    RunEvent::Ended { test, passed } => {
+                        let result = if passed {
+                            TestResult::Passed
+                        } else {
+                            TestResult::Failed
+                        };
+                        workspace.results.insert(test, result);
+                    }
+                    RunEvent::Finished { success } => {
+                        workspace.running = None;
+                        for result in workspace.results.values_mut() {
+                            if *result == TestResult::Running {
+                                *result = if success {
+                                    TestResult::Passed
+                                } else {
+                                    TestResult::Failed
+                                };
+                            }
+                        }
+                        let (tone, line) = if success {
+                            (Tone::Success, "The run passed")
+                        } else {
+                            (Tone::Danger, "The run failed")
+                        };
+                        self.note(tone, line);
+                    }
+                    RunEvent::Failed(error) => {
+                        workspace.running = None;
+                        workspace
+                            .results
+                            .retain(|_, result| *result != TestResult::Running);
+                        workspace.error = Some(error.to_string());
+                    }
+                }
+                Task::none()
+            }
         }
     }
 
     fn headed_event(&mut self, event: HeadedEvent) -> Task<Message> {
         match event {
+            HeadedEvent::Listening(path) => {
+                self.headed.listener = Listener::Listening(path);
+                Task::none()
+            }
             HeadedEvent::Connected {
                 connection,
                 test,
@@ -1399,7 +1732,11 @@ impl Studio {
                 Task::none()
             }
             HeadedEvent::Failed(error) => {
-                self.headed.error = Some(error.to_string());
+                if self.headed.listener == Listener::Starting {
+                    self.headed.listener = Listener::Failed(error.to_string());
+                } else {
+                    self.headed.error = Some(error.to_string());
+                }
                 Task::none()
             }
         }
@@ -1426,6 +1763,9 @@ impl Studio {
                     modified_key
                 };
                 Some(Message::Key(key, modifiers))
+            }
+            (iced::Event::Window(iced::window::Event::FileDropped(path)), _) => {
+                Some(Message::FileDropped(path))
             }
             _ => None,
         });

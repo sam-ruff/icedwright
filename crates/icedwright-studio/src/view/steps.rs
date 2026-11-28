@@ -1,6 +1,8 @@
-//! The step viewer the trace viewer and the headed view share: the filmstrip across the top,
-//! the actions list, the snapshot with its picker, and the detail tabs. Narrower than
-//! [`metric::NARROW`] it shows one pane at a time behind a switcher.
+//! The step viewer the trace viewer and the headed view share, laid out like a browser's
+//! trace viewer: a dense filmstrip across the top, the actions list down the left, the
+//! snapshot filling the rest at its own shape, and a resizable dock of detail tabs beneath
+//! it. Regions sit on one surface, told apart by hairlines. Narrower than
+//! [`metric::STEPS_NARROW`] it shows one pane at a time behind a switcher.
 
 use std::sync::Arc;
 
@@ -16,15 +18,18 @@ use icedwright_semantics::{NodeId, SemanticTree};
 use icedwright_types::{Rect, Role};
 
 use super::parts;
-use crate::export::duration;
+use crate::export::{count, duration};
 use crate::frame::FrameImage;
+use crate::headed::PausedAt;
 use crate::keys::hint;
-use crate::model::{Attachment, Category, StepModel, origin_label, task_change_label};
+use crate::model::{
+    Attachment, Category, FailureSummary, StepModel, origin_label, task_change_label,
+};
 use crate::studio::Message;
 use crate::style::{self, MONO, Tone, metric, size, space};
 use crate::viewer::{DetailTab, NarrowPane, SnapshotTab, Viewer, ViewerMessage};
-use crate::widgets::compare::{Mark, Outline, compare};
-use crate::widgets::timeline::{Tick, thumb_width, thumbnails, timeline};
+use crate::widgets::compare::{Mark, Outline, compare, mark_colour};
+use crate::widgets::timeline::{THUMB, Tick, thumb_width, thumbnails, tile_width, timeline};
 
 /// What the headed view shows in place of a step: the frame the test shows now and, while it
 /// is paused, the node its next step names.
@@ -42,9 +47,15 @@ pub(crate) struct Steps<'a> {
     pub attachments: &'a [Attachment],
     pub on: fn(ViewerMessage) -> Message,
     pub live: Option<Live<'a>>,
+    /// The step a paused headed test waits before, listed after the steps that ran.
+    pub next: Option<&'a PausedAt>,
     /// The width it is laid out in.
     pub width: f32,
 }
+
+/// The widths of the actions list's fixed parts: padding, number, icon, duration, outcome
+/// and the gaps between them.
+const ROW_CHROME: f32 = 2.0 * space::MD + 20.0 + 16.0 + 56.0 + 14.0 + 4.0 * space::SM;
 
 impl<'a> Steps<'a> {
     /// The viewer: its panes side by side, or one at a time when it is narrow.
@@ -60,35 +71,43 @@ impl<'a> Steps<'a> {
         self.width < metric::STEPS_NARROW
     }
 
+    /// Whether the dock and the list describe the paused test's next step.
+    fn showing_next(&self) -> bool {
+        self.next.is_some() && self.live.is_some()
+    }
+
     fn wide(&self) -> Element<'a, Message> {
         let on = self.on;
-        let body = split_pane(&self.viewer.details, self.snapshot(), self.details())
-            .axis(Axis::Vertical)
-            .on_event(move |event| on(ViewerMessage::Details(event)));
-        let main = split_pane(&self.viewer.panes, self.actions(), body)
+        let right: Element<'a, Message> = if self.viewer.details_open {
+            split_pane(&self.viewer.details, self.snapshot(), self.details())
+                .axis(Axis::Vertical)
+                .on_event(move |event| on(ViewerMessage::Details(event)))
+                .into()
+        } else {
+            column![self.snapshot(), self.closed_dock()].into()
+        };
+        let main = split_pane(&self.viewer.panes, self.actions(), right)
             .on_event(move |event| on(ViewerMessage::Panes(event)));
-        column![self.filmstrip(), main]
-            .spacing(space::MD)
+        column![self.filmstrip(), parts::rule(), main]
             .height(Length::Fill)
             .into()
     }
 
     fn one_pane(&self) -> Element<'a, Message> {
         let on = self.on;
-        let switcher = parts::segmented(
+        let switcher = parts::strip(parts::tabs(
             "Panes",
             &NarrowPane::ALL,
             self.viewer.narrow,
             NarrowPane::label,
             move |pane| on(ViewerMessage::Narrow(pane)),
-        );
+        ));
         let pane = match self.viewer.narrow {
             NarrowPane::Actions => self.actions(),
             NarrowPane::Snapshot => self.snapshot(),
             NarrowPane::Details => self.details(),
         };
-        column![self.filmstrip(), switcher, pane]
-            .spacing(space::SM)
+        column![self.filmstrip(), parts::rule(), switcher, pane]
             .height(Length::Fill)
             .into()
     }
@@ -107,7 +126,9 @@ impl<'a> Steps<'a> {
             })
             .collect();
         let frames: Vec<_> = self.steps.iter().map(|s| s.frame_after.as_ref()).collect();
-        let inset = thumb_width(&frames) / 2.0;
+        let strip_width = self.width;
+        let tile = tile_width(self.steps.len(), strip_width, thumb_width(&frames));
+        let inset = (tile / 2.0).min(strip_width / 2.0).max(0.0);
         let last = self.steps.len().saturating_sub(1);
         let selected = self.viewer.selected;
         let strip = thumbnails(frames, ticks.clone(), selected, move |i| {
@@ -123,20 +144,35 @@ impl<'a> Steps<'a> {
         .role(role::Slider)
         .name("Timeline")
         .range(selected as f64, 0.0..=last as f64);
-        let end = self
-            .steps
-            .last()
-            .map_or_else(String::new, |s| duration(s.step.virtual_end));
+        let (start, end) = scale_labels(self.steps);
+        let caption = |label: String| {
+            text(label)
+                .size(size::CAPTION)
+                .font(MONO)
+                .style(style::muted)
+        };
         let scale = row![
-            text("0 ms").size(size::CAPTION).style(style::muted),
+            caption(start),
             Space::new().width(Length::Fill),
-            text(end).size(size::CAPTION).style(style::muted),
+            caption(end)
         ];
+        if self.steps.is_empty() {
+            return container(
+                text("The filmstrip fills in as steps run")
+                    .size(size::CAPTION)
+                    .style(style::muted),
+            )
+            .padding([space::SM, space::MD])
+            .height(Length::Fixed(THUMB + 8.0))
+            .center_y(Length::Fixed(THUMB + 8.0))
+            .into();
+        }
         column![
             strip,
             container(track).padding([0.0, inset]),
-            container(scale).padding([0.0, inset]),
+            container(scale).padding([0.0, (inset - 12.0).max(space::XS)]),
         ]
+        .padding([0.0, 0.0])
         .into()
     }
 
@@ -150,28 +186,73 @@ impl<'a> Steps<'a> {
         .role(role::SearchBox)
         .name("Filter actions")
         .value(self.viewer.filter.as_str());
-        let items: Vec<Element<'a, Message>> = visible
+        let width = self.actions_width();
+        let mut items: Vec<Element<'a, Message>> = visible
             .iter()
             .filter_map(|index| self.steps.get(*index).map(|step| (*index, step)))
-            .map(|(index, step)| self.action_row(index, step))
+            .map(|(index, step)| self.action_row(index, step, width))
             .collect();
+        if let Some(next) = self.next {
+            items.push(self.next_row(next, width));
+        }
         let none: Element<'a, Message> = if self.steps.is_empty() {
-            parts::quiet("No steps yet")
+            container(parts::quiet("No steps yet"))
+                .padding([space::SM, space::MD])
+                .into()
         } else {
-            parts::quiet(format!("No step matches \"{}\"", self.viewer.filter.trim()))
+            container(parts::quiet(format!(
+                "No step matches \"{}\"",
+                self.viewer.filter.trim()
+            )))
+            .padding([space::SM, space::MD])
+            .into()
         };
-        let count = format!("{} of {}", visible.len(), self.steps.len());
-        let list = parts::rows("Steps", items, none);
-        parts::section(
-            "Actions",
-            Some(text(count).size(size::CAPTION).style(style::muted).into()),
-            column![filter, list].spacing(space::SM),
-        )
+        let total = format!("{} of {}", visible.len(), self.steps.len());
+        let head = parts::strip(
+            row![
+                parts::title("Actions"),
+                Space::new().width(Length::Fill),
+                text(total)
+                    .size(size::CAPTION)
+                    .font(MONO)
+                    .style(style::muted),
+            ]
+            .padding([0.0, space::XS])
+            .align_y(Alignment::Center),
+        );
+        let list = if items.is_empty() {
+            none
+        } else {
+            scrollable(
+                semantic(column(items).width(Length::Fill))
+                    .role(role::List)
+                    .name("Steps"),
+            )
+            .height(Length::Fill)
+            .into()
+        };
+        semantic(parts::panel(column![
+            head,
+            container(filter).padding(space::SM),
+            list
+        ]))
+        .role(role::Region)
+        .name("Actions")
+        .into()
     }
 
-    fn action_row(&self, index: usize, step: &'a StepModel) -> Element<'a, Message> {
+    /// The actions list's width.
+    fn actions_width(&self) -> f32 {
+        if self.narrow() {
+            self.width
+        } else {
+            self.width * self.viewer.panes.ratio()
+        }
+    }
+
+    fn action_row(&self, index: usize, step: &'a StepModel, width: f32) -> Element<'a, Message> {
         let on = self.on;
-        let selected = index == self.viewer.selected;
+        let selected = index == self.viewer.selected && !self.showing_next();
         let failed = step.failed();
         let tone = if failed { Tone::Danger } else { Tone::Neutral };
         let glyph = match step.category {
@@ -183,46 +264,54 @@ impl<'a> Steps<'a> {
             Category::Other => lucide!(Activity),
         };
         let (verb, rest) = step.title();
-        let words = column![
-            text(verb)
-                .size(size::BODY)
-                .font(iced_cube::theme::semibold())
-                .wrapping(Wrapping::None),
-            text(rest)
-                .size(size::CAPTION)
-                .font(MONO)
-                .style(style::muted)
-                .wrapping(Wrapping::None),
-        ]
-        .spacing(0);
-        let outcome = if failed {
-            parts::toned_icon(lucide!(CircleX), 14.0, Tone::Danger)
-        } else {
-            parts::toned_icon(lucide!(CircleCheck), 14.0, Tone::Success)
-        };
+        let room = (width - ROW_CHROME).max(40.0);
+        let verb_chars = parts::chars_in(room, size::BODY, false).min(verb.chars().count());
+        let verb_width = verb_chars as f32 * size::BODY * 0.55;
+        let rest_chars = parts::chars_in(room - verb_width - space::SM, size::CODE, true);
+        let rest = if rest_chars < 4 { String::new() } else { rest };
         let line = row![
             text(format!("{}", index + 1))
                 .size(size::CAPTION)
                 .font(MONO)
                 .style(style::muted)
-                .width(Length::Fixed(24.0)),
-            parts::toned_icon(glyph, 16.0, tone),
-            container(words).width(Length::Fill).clip(true),
+                .width(Length::Fixed(20.0)),
+            parts::toned_icon(glyph, 14.0, tone),
+            text(parts::ellipsize(&verb, verb_chars.max(4)))
+                .size(size::BODY)
+                .font(iced_cube::theme::semibold())
+                .wrapping(Wrapping::None),
+            container(
+                text(parts::ellipsize(&rest, rest_chars))
+                    .size(size::CODE)
+                    .font(MONO)
+                    .style(style::toned(Tone::Info))
+                    .wrapping(Wrapping::None),
+            )
+            .width(Length::Fill)
+            .clip(true),
             text(duration(step.duration()))
                 .size(size::CAPTION)
                 .font(MONO)
-                .style(style::muted),
-            outcome,
+                .style(style::muted)
+                .width(Length::Fixed(56.0))
+                .align_x(Alignment::End),
+            if failed {
+                parts::toned_icon(lucide!(CircleX), 14.0, Tone::Danger)
+            } else {
+                Space::new().width(14.0).into()
+            },
         ]
         .spacing(space::SM)
         .align_y(Alignment::Center);
         let face = container(line)
-            .padding([space::XS + 2.0, space::SM])
+            .padding([0.0, space::MD])
+            .height(Length::Fixed(metric::ROW))
+            .center_y(Length::Fixed(metric::ROW))
             .width(Length::Fill)
             .style(style::row(selected, false, tone));
         let pressable = iced::widget::button(face)
             .padding(0)
-            .style(iced::widget::button::text)
+            .style(|_: &iced::Theme, _| iced::widget::button::Style::default())
             .on_press(on(ViewerMessage::Select(index)));
         let mut item = semantic(pressable)
             .role(role::ListItem)
@@ -231,12 +320,51 @@ impl<'a> Steps<'a> {
         if failed {
             item = item.description("failed");
         }
-        item.into()
+        parts::side_tip(item, step.label.clone())
+    }
+
+    /// The step a paused test waits before, after the steps that ran.
+    fn next_row(&self, next: &'a PausedAt, width: f32) -> Element<'a, Message> {
+        let label = next.label.clone().unwrap_or_else(|| "next step".to_owned());
+        let chars = parts::chars_in((width - ROW_CHROME + 56.0).max(40.0), size::BODY, false);
+        let line = row![
+            text(format!("{}", self.steps.len() + 1))
+                .size(size::CAPTION)
+                .font(MONO)
+                .style(style::muted)
+                .width(Length::Fixed(20.0)),
+            parts::toned_icon(lucide!(Pause), 14.0, Tone::Warning),
+            container(
+                text(parts::ellipsize(&label, chars))
+                    .size(size::BODY)
+                    .font(iced_cube::theme::semibold())
+                    .wrapping(Wrapping::None),
+            )
+            .width(Length::Fill)
+            .clip(true),
+            text("next")
+                .size(size::CAPTION)
+                .style(style::toned(Tone::Warning)),
+        ]
+        .spacing(space::SM)
+        .align_y(Alignment::Center);
+        let face = container(line)
+            .padding([0.0, space::MD])
+            .height(Length::Fixed(metric::ROW))
+            .center_y(Length::Fixed(metric::ROW))
+            .width(Length::Fill)
+            .style(style::row(self.showing_next(), false, Tone::Warning));
+        semantic(face)
+            .role(role::ListItem)
+            .name(format!("Next: {label}"))
+            .selected(self.showing_next())
+            .description("paused before this step")
+            .into()
     }
 
     fn snapshot(&self) -> Element<'a, Message> {
         let on = self.on;
-        let tabs = parts::segmented(
+        let tabs = parts::tabs(
             "Snapshot",
             &SnapshotTab::ALL,
             self.viewer.snapshot,
@@ -244,41 +372,45 @@ impl<'a> Steps<'a> {
             move |tab| on(ViewerMessage::Snapshot(tab)),
         );
         let picking = self.viewer.picking;
+        let fitted = self.viewer.zoom.is_none();
+        let has_frame = !self.steps.is_empty() || self.live.is_some();
         let tools = row![
-            parts::hinted(
-                if picking { "Picking" } else { "Pick locator" },
-                Some(lucide!(Crosshair)),
-                if picking {
-                    Variant::Secondary
-                } else {
-                    Variant::Outline
-                },
+            parts::icon_toggle(
+                "Pick locator",
+                lucide!(Crosshair),
                 hint("Pick a locator"),
                 Some(on(ViewerMessage::TogglePicking)),
+                picking,
             ),
-            parts::action(
+            parts::icon_toggle(
+                "Fit to pane",
+                lucide!(Maximize),
+                hint("Fit the snapshot"),
+                Some(on(ViewerMessage::Zoom(None))),
+                fitted,
+            ),
+            parts::icon_toggle(
+                "Actual size",
+                lucide!(ZoomIn),
+                hint("Show the snapshot at actual size"),
+                Some(on(ViewerMessage::Zoom(Some(1.0)))),
+                self.viewer.zoom == Some(1.0),
+            ),
+            parts::icon_action(
                 "Save PNG",
-                Some(lucide!(Download)),
-                Variant::Outline,
-                (!self.steps.is_empty() || self.live.is_some()).then_some(Message::SaveFrame),
+                lucide!(Download),
+                hint("Save snapshot as PNG"),
+                has_frame.then_some(Message::SaveFrame),
             ),
         ]
-        .spacing(space::SM)
+        .spacing(space::XXS)
         .align_y(Alignment::Center);
-        let pane = if self.narrow() {
-            self.width
-        } else {
-            self.width * (1.0 - self.viewer.panes.ratio())
-        };
-        let toolbar: Element<'a, Message> = if pane < metric::NARROW_TOOLBAR {
-            column![tabs, tools].spacing(space::SM).into()
-        } else {
-            row![tabs, Space::new().width(Length::Fill), tools]
+        let toolbar = parts::strip(
+            row![container(tabs).width(Length::Fill).clip(true), tools]
                 .spacing(space::SM)
-                .align_y(Alignment::Center)
-                .into()
-        };
-
+                .align_y(Alignment::Center),
+        );
+        let zoom = self.viewer.zoom;
         let (frame, caption): (Element<'a, Message>, String) = match &self.live {
             Some(live) if live.frame.is_some() || self.steps.is_empty() => {
                 let mut outlines: Vec<Outline> = live
@@ -289,6 +421,8 @@ impl<'a> Steps<'a> {
                 outlines.extend(self.picker_outlines(live.tree));
                 let view = compare(None, live.frame, 0.0)
                     .outlines(outlines)
+                    .zoom(zoom)
+                    .on_zoom(move |z| on(ViewerMessage::Zoom(z)))
                     .on_hover(move |p| on(ViewerMessage::FrameHovered(p)))
                     .on_press(move |p| on(ViewerMessage::FramePressed(p)));
                 (view.into(), live.caption.clone())
@@ -298,6 +432,8 @@ impl<'a> Steps<'a> {
                 let view = compare(shown.before, shown.after, self.viewer.divider)
                     .outlines(self.viewer.outlines(self.steps))
                     .point(shown.point)
+                    .zoom(zoom)
+                    .on_zoom(move |z| on(ViewerMessage::Zoom(z)))
                     .on_divider(move |d| on(ViewerMessage::Divider(d)))
                     .on_hover(move |p| on(ViewerMessage::FrameHovered(p)))
                     .on_press(move |p| on(ViewerMessage::FramePressed(p)));
@@ -308,25 +444,54 @@ impl<'a> Steps<'a> {
             container(frame)
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .style(style::well),
+                .style(style::canvas),
         )
         .role(role::Image)
         .name("Snapshot")
         .description(caption.clone());
-        let mut pane = column![toolbar].spacing(space::SM);
-        if picking {
-            pane = pane.push(self.picker_bar());
-        }
-        pane = pane.push(stage).push(
+        let footer = container(
             row![
-                text(caption).size(size::CAPTION).style(style::muted),
-                Space::new().width(Length::Fill),
-                legend(),
+                container(
+                    text(caption)
+                        .size(size::CAPTION)
+                        .style(style::muted)
+                        .wrapping(Wrapping::None)
+                )
+                .width(Length::Fill)
+                .clip(true),
+                legend(self.marks()),
             ]
             .spacing(space::SM)
             .align_y(Alignment::Center),
-        );
+        )
+        .padding([space::XS, space::MD])
+        .width(Length::Fill);
+        let mut pane = column![toolbar];
+        if picking {
+            pane = pane.push(self.picker_bar());
+        }
+        pane = pane.push(stage).push(parts::rule()).push(footer);
         parts::panel(pane)
+    }
+
+    /// The marks the shown snapshot draws, for its legend.
+    fn marks(&self) -> Vec<Mark> {
+        let mut marks: Vec<Mark> = match &self.live {
+            Some(live) => {
+                let mut marks: Vec<Mark> = live.target.map(|_| Mark::Target).into_iter().collect();
+                marks.extend(self.picker_outlines(live.tree).iter().map(|o| o.mark));
+                marks
+            }
+            None => self
+                .viewer
+                .outlines(self.steps)
+                .iter()
+                .map(|o| o.mark)
+                .collect(),
+        };
+        marks.sort_by_key(|m| *m as u8);
+        marks.dedup();
+        marks
     }
 
     fn picker_outlines(&self, tree: &SemanticTree) -> Vec<Outline> {
@@ -368,30 +533,36 @@ impl<'a> Steps<'a> {
             .and_then(|(id, tree)| crate::inspect::picked(tree, id))
             .and_then(|picked| picked.recommended());
         let line: Element<'a, Message> = match hovered {
-            Some(code) => semantic(text(code.clone()).size(size::CODE).font(MONO))
-                .role(role::Text)
-                .name(code)
-                .into(),
-            None => text("Hover the snapshot to see a locator, click to pick it")
+            Some(code) => semantic(
+                text(code.clone())
+                    .size(size::CODE)
+                    .font(MONO)
+                    .wrapping(Wrapping::None),
+            )
+            .role(role::Text)
+            .name(code)
+            .into(),
+            None => text("Hover the snapshot to see a locator, click to pick it. Esc stops.")
                 .size(size::BODY)
                 .style(style::muted)
                 .into(),
         };
         container(
             row![
-                parts::toned_icon(lucide!(Crosshair), 16.0, Tone::Info),
+                parts::toned_icon(lucide!(Crosshair), 14.0, Tone::Info),
                 container(line).width(Length::Fill).clip(true),
-                parts::kbd("Esc"),
             ]
             .spacing(space::SM)
             .align_y(Alignment::Center),
         )
-        .padding([space::XS, space::SM])
+        .padding([space::XS + 2.0, space::MD])
+        .width(Length::Fill)
         .style(style::banner(Tone::Info))
         .into()
     }
 
-    fn details(&self) -> Element<'a, Message> {
+    /// The tab strip over the details, with the button that folds the dock away.
+    fn details_strip(&self) -> Element<'a, Message> {
         let on = self.on;
         let strip = parts::tabs(
             "Details",
@@ -400,28 +571,78 @@ impl<'a> Steps<'a> {
             DetailTab::label,
             move |tab| on(ViewerMessage::Tab(tab)),
         );
+        let tabs = scrollable(strip)
+            .direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::new().width(0).scroller_width(0),
+            ))
+            .width(Length::Fill);
+        parts::strip(
+            row![
+                tabs,
+                parts::icon_action(
+                    "Hide details",
+                    lucide!(PanelBottomClose),
+                    hint("Show or hide the details"),
+                    Some(on(ViewerMessage::ToggleDetails)),
+                ),
+            ]
+            .spacing(space::SM)
+            .align_y(Alignment::Center),
+        )
+    }
+
+    /// The folded dock: one strip that opens it again.
+    fn closed_dock(&self) -> Element<'a, Message> {
+        let on = self.on;
+        column![
+            parts::rule(),
+            parts::strip(
+                row![
+                    text("Details").size(size::BODY).style(style::muted),
+                    Space::new().width(Length::Fill),
+                    parts::icon_action(
+                        "Show details",
+                        lucide!(PanelBottomOpen),
+                        hint("Show or hide the details"),
+                        Some(on(ViewerMessage::ToggleDetails)),
+                    ),
+                ]
+                .padding([0.0, space::XS])
+                .align_y(Alignment::Center),
+            )
+        ]
+        .into()
+    }
+
+    fn details(&self) -> Element<'a, Message> {
         let step = self.steps.get(self.viewer.selected);
-        let content: Element<'a, Message> = match (self.viewer.tab, step) {
-            (DetailTab::Locator, _) => self.locator_tab(),
-            (DetailTab::Attachments, _) => self.attachments_tab(),
-            (_, None) => parts::empty(
+        let content: Element<'a, Message> = match (self.viewer.tab, step, self.next) {
+            (DetailTab::Locator, _, _) => self.locator_tab(),
+            (DetailTab::Attachments, _, _) => self.attachments_tab(),
+            (DetailTab::Call, _, Some(next)) if self.showing_next() => next_call(next),
+            (_, None, _) => parts::empty(
                 lucide!(ListChecks),
                 "No step selected",
                 "Steps appear here as the test runs.",
                 None,
             ),
-            (DetailTab::Call, Some(step)) => call_tab(step),
-            (DetailTab::Log, Some(step)) => log_tab(step),
-            (DetailTab::Tasks, Some(step)) => tasks_tab(step),
-            (DetailTab::Messages, Some(step)) => messages_tab(step),
-            (DetailTab::State, Some(step)) => state_tab(step),
-            (DetailTab::Tree, Some(step)) => self.tree_tab(step),
-            (DetailTab::Source, Some(step)) => source_tab(step),
+            (DetailTab::Call, Some(step), _) => call_tab(step),
+            (DetailTab::Log, Some(step), _) => log_tab(step),
+            (DetailTab::Tasks, Some(step), _) => tasks_tab(step),
+            (DetailTab::Messages, Some(step), _) => messages_tab(step),
+            (DetailTab::State, Some(step), _) => state_tab(step),
+            (DetailTab::Tree, Some(step), _) => self.tree_tab(step),
+            (DetailTab::Source, Some(step), _) => source_tab(step),
         };
-        let panel = semantic(container(content).width(Length::Fill).height(Length::Fill))
-            .role(role::TabPanel)
-            .name(self.viewer.tab.label());
-        parts::panel(column![strip, panel].spacing(space::SM))
+        let panel = semantic(
+            container(content)
+                .padding([space::SM, space::MD])
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .role(role::TabPanel)
+        .name(self.viewer.tab.label());
+        parts::panel(column![self.details_strip(), panel])
     }
 
     fn locator_tab(&self) -> Element<'a, Message> {
@@ -441,17 +662,13 @@ impl<'a> Steps<'a> {
                 match query.error {
                     Some(error) => parts::error(&error),
                     None => {
-                        let count = query.matches.len();
-                        let tone = match count {
+                        let n = query.matches.len();
+                        let tone = match n {
                             0 => Tone::Danger,
                             1 => Tone::Success,
                             _ => Tone::Warning,
                         };
-                        let label = match count {
-                            1 => "1 match".to_owned(),
-                            n => format!("{n} matches"),
-                        };
-                        parts::tone_badge(label, tone)
+                        parts::tone_badge(count(n, "match"), tone)
                     }
                 }
             }
@@ -460,7 +677,7 @@ impl<'a> Steps<'a> {
             None => parts::empty(
                 lucide!(Crosshair),
                 "Pick a node",
-                "Press Pick locator, or P, then click the snapshot to get the best locator for what is there.",
+                "Press P, then click the snapshot to get the best locator for what is there.",
                 Some(parts::hinted(
                     "Pick locator",
                     Some(lucide!(Crosshair)),
@@ -480,7 +697,8 @@ impl<'a> Steps<'a> {
                 parts::eyebrow("Picked node"),
                 picked,
             ]
-            .spacing(space::SM),
+            .spacing(space::SM)
+            .padding(iced::Padding::default().right(space::MD)),
         )
         .height(Length::Fill)
         .into()
@@ -502,10 +720,10 @@ impl<'a> Steps<'a> {
                 let preview: Option<Element<'a, Message>> =
                     match (&attachment.image, &attachment.text) {
                         (Some(image), _) => Some(
-                            container(compare(None, Some(image), 0.0))
-                                .height(Length::Fixed(160.0))
+                            container(compare(None, Some(image), 0.0).top())
+                                .height(Length::Fixed(200.0))
                                 .width(Length::Fill)
-                                .style(style::well)
+                                .style(style::canvas)
                                 .into(),
                         ),
                         (None, Some(text_body)) => Some(
@@ -528,9 +746,9 @@ impl<'a> Steps<'a> {
                         } else {
                             lucide!(FileText)
                         },
-                        16.0
+                        14.0
                     ),
-                    text(attachment.name.as_str()).size(size::BODY).font(MONO),
+                    text(attachment.name.as_str()).size(size::CODE).font(MONO),
                     text(attachment.size_label())
                         .size(size::CAPTION)
                         .style(style::muted),
@@ -538,7 +756,7 @@ impl<'a> Steps<'a> {
                     parts::action(
                         "Save",
                         Some(lucide!(Download)),
-                        Variant::Outline,
+                        Variant::Ghost,
                         Some(Message::SaveAttachment(attachment.name.clone())),
                     ),
                 ]
@@ -649,7 +867,7 @@ impl<'a> Steps<'a> {
                 );
             }
             let body = container(line)
-                .padding([1.0, space::XS])
+                .padding([2.0, space::XS])
                 .width(Length::Fill)
                 .style(style::row(picked, hovered, Tone::Neutral));
             let area = mouse_area(body)
@@ -672,13 +890,42 @@ impl<'a> Steps<'a> {
     }
 }
 
-/// What the outline colours mean.
-fn legend<'a>() -> Element<'a, Message> {
-    let swatch = |tone: Tone, label: &'a str| {
+/// The labels at the ends of the filmstrip: virtual time when it moved, step numbers when
+/// every step ran at the same instant.
+#[must_use]
+pub(crate) fn scale_labels(steps: &[StepModel]) -> (String, String) {
+    let Some(last) = steps.last() else {
+        return (String::new(), String::new());
+    };
+    let first = steps
+        .first()
+        .map_or(last.step.virtual_start, |s| s.step.virtual_start);
+    if last.step.virtual_end > first {
+        return (duration(first), duration(last.step.virtual_end));
+    }
+    if steps.len() == 1 {
+        return ("Step 1".to_owned(), String::new());
+    }
+    ("Step 1".to_owned(), format!("Step {}", steps.len()))
+}
+
+/// What the outline colours mean, for the marks the snapshot draws.
+fn legend<'a>(marks: Vec<Mark>) -> Element<'a, Message> {
+    let swatch = |mark: Mark| {
+        let label = match mark {
+            Mark::Target => "Target",
+            Mark::Hovered => "Hovered",
+            Mark::Picked => "Picked",
+            Mark::Match => "Matches",
+            Mark::Closest => "Closest",
+        };
         row![
             container(Space::new().width(8.0).height(8.0)).style(move |theme: &iced::Theme| {
                 container::Style {
-                    background: Some(iced::Background::Color(tone.colour(theme))),
+                    background: Some(iced::Background::Color(mark_colour(
+                        &iced_cube::theme::Tokens::of(theme),
+                        mark,
+                    ))),
                     border: iced::Border::default().rounded(2.0),
                     ..container::Style::default()
                 }
@@ -687,18 +934,48 @@ fn legend<'a>() -> Element<'a, Message> {
         ]
         .spacing(space::XS)
         .align_y(Alignment::Center)
+        .into()
     };
-    row![
-        swatch(Tone::Danger, "Target"),
-        swatch(Tone::Info, "Picked"),
-        swatch(Tone::Warning, "Matches"),
-    ]
-    .spacing(space::MD)
+    row(marks.into_iter().map(swatch)).spacing(space::MD).into()
+}
+
+/// The full failure report, first in the Call tab: monospace, so its tree lines up.
+fn failure_block(failure: &str) -> Element<'_, Message> {
+    semantic(
+        container(
+            column![
+                row![
+                    parts::toned_icon(lucide!(CircleX), 14.0, Tone::Danger),
+                    text(FailureSummary::parse(failure).headline)
+                        .size(size::BODY)
+                        .font(iced_cube::theme::semibold())
+                        .style(style::toned(Tone::Danger)),
+                ]
+                .spacing(space::SM)
+                .align_y(Alignment::Center),
+                text(failure.lines().skip(1).collect::<Vec<_>>().join("\n"))
+                    .size(size::CODE)
+                    .font(MONO)
+                    .wrapping(Wrapping::WordOrGlyph),
+            ]
+            .spacing(space::XS),
+        )
+        .padding(space::SM)
+        .width(Length::Fill)
+        .style(style::banner(Tone::Danger)),
+    )
+    .role(role::Alert)
+    .name(FailureSummary::parse(failure).headline)
+    .description(failure.to_owned())
     .into()
 }
 
 fn call_tab(step: &StepModel) -> Element<'_, Message> {
     let location = step.location();
+    let mut page = column![].spacing(space::MD);
+    if let Some(failure) = step.failure() {
+        page = page.push(failure_block(failure));
+    }
     let mut lines = column![
         parts::property("Call", step.label.clone(), true),
         parts::property(
@@ -706,29 +983,29 @@ fn call_tab(step: &StepModel) -> Element<'_, Message> {
             if step.failed() { "Failed" } else { "Passed" },
             false
         ),
-        parts::property("Started", duration(step.step.virtual_start), false),
-        parts::property("Took", duration(step.duration()), false),
+        parts::property("Started", duration(step.step.virtual_start), true),
+        parts::property("Took", duration(step.duration()), true),
         parts::property(
             "Source",
             format!("{}:{}", location.file, location.line),
             true
         ),
-    ]
-    .spacing(space::XS);
+    ];
     if let Some(locator) = step.locator() {
-        lines = lines.push(
-            row![
-                container(parts::property("Locator", locator, true)).width(Length::Fill),
-                parts::action(
-                    "Copy locator",
-                    Some(lucide!(Copy)),
-                    Variant::Outline,
-                    Some(Message::CopyText(crate::viewer::sel_code(locator))),
-                ),
-            ]
-            .spacing(space::SM)
-            .align_y(Alignment::Center),
-        );
+        let code = text(locator.to_owned())
+            .size(size::CODE)
+            .font(MONO)
+            .wrapping(Wrapping::None);
+        lines = lines.push(parts::property_with(
+            "Locator",
+            locator.to_owned(),
+            container(code).clip(true).into(),
+            Some(parts::inline_icon(
+                "Copy locator",
+                lucide!(Copy),
+                Message::CopyText(crate::viewer::sel_code(locator)),
+            )),
+        ));
     }
     if let Some(point) = step.action_point() {
         lines = lines.push(parts::property(
@@ -740,18 +1017,69 @@ fn call_tab(step: &StepModel) -> Element<'_, Message> {
     lines = lines.push(parts::property(
         "Activity",
         format!(
-            "{} messages, {} task changes, {} log lines",
-            step.step.messages.len(),
-            step.step.tasks.len(),
-            step.step.log.len() + step.step.attempts.len()
+            "{}, {}, {}",
+            count(step.step.messages.len(), "message"),
+            count(step.step.tasks.len(), "task change"),
+            count(step.step.log.len() + step.step.attempts.len(), "log line")
         ),
         false,
     ));
-    let mut page = column![lines].spacing(space::MD);
-    if let Some(failure) = step.failure() {
-        page = page.push(parts::error(failure));
+    page = page.push(lines);
+    scrollable(page.padding(iced::Padding::default().right(space::MD)))
+        .height(Length::Fill)
+        .into()
+}
+
+/// The Call tab while a headed test waits: the step it will run next.
+fn next_call(next: &PausedAt) -> Element<'_, Message> {
+    let mut lines = column![parts::property(
+        "Next",
+        next.label.clone().unwrap_or_else(|| "next step".to_owned()),
+        true
+    )]
+    .spacing(0);
+    lines = lines.push(parts::property("State", "Paused before it runs", false));
+    if let Some(at) = &next.next {
+        lines = lines.push(parts::property("Source", at.clone(), true));
     }
-    scrollable(page).height(Length::Fill).into()
+    if let Some(locator) = &next.locator {
+        lines = lines.push(parts::property_with(
+            "Locator",
+            locator.clone(),
+            container(
+                text(locator.clone())
+                    .size(size::CODE)
+                    .font(MONO)
+                    .wrapping(Wrapping::None),
+            )
+            .clip(true)
+            .into(),
+            Some(parts::inline_icon(
+                "Copy locator",
+                lucide!(Copy),
+                Message::CopyText(crate::viewer::sel_code(locator)),
+            )),
+        ));
+    }
+    lines = lines.push(parts::property(
+        "Resolves to",
+        if next.target.is_some() {
+            "the node outlined on the live frame"
+        } else {
+            "nothing on screen yet"
+        },
+        false,
+    ));
+    if next.depth > 0 {
+        lines = lines.push(parts::property(
+            "Depth",
+            format!("inside a step, {} deep", next.depth),
+            false,
+        ));
+    }
+    scrollable(lines.padding(iced::Padding::default().right(space::MD)))
+        .height(Length::Fill)
+        .into()
 }
 
 fn log_tab(step: &StepModel) -> Element<'_, Message> {
@@ -796,7 +1124,7 @@ fn log_tab(step: &StepModel) -> Element<'_, Message> {
                         .font(MONO)
                         .style(style::muted)
                         .width(Length::Fixed(64.0)),
-                    text(line).size(size::BODY),
+                    text(line).size(size::CODE).font(MONO),
                 ]
                 .spacing(space::SM)
                 .into(),
@@ -943,7 +1271,7 @@ fn source_tab(step: &StepModel) -> Element<'_, Message> {
         .spacing(space::MD);
         let line: Element<'_, Message> = container(body)
             .width(Length::Fill)
-            .padding([0.0, space::XS])
+            .padding([1.0, space::XS])
             .style(style::row(current, false, Tone::Neutral))
             .into();
         if current {

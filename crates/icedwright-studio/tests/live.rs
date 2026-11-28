@@ -276,12 +276,14 @@ fn a_headed_test_streams_its_frame_and_waits_for_step_over() -> icedwright::Resu
     expect(ui.get_by_role(role::Heading).name("adds")).to_be_visible()?;
     expect(ui.get_by_role(role::Status).name("Paused").nth(0)).to_be_visible()?;
     expect(ui.get_by_role(role::Image).name("Snapshot")).to_be_visible()?;
-    expect(
-        ui.get_by_role(role::List)
-            .name("Steps")
-            .get_by_role(role::ListItem),
-    )
-    .to_have_count(1)?;
+    let rows = get_by_role(role::List)
+        .name("Steps")
+        .get_by_role(role::ListItem);
+    expect(ui.locate(rows.clone())).to_have_count(2)?;
+    let next = rows.name("Next: click Add");
+    expect(ui.locate(next.clone())).to_be_selected()?;
+    expect(ui.locate(next)).to_have_accessible_description("paused before this step")?;
+    expect(ui.get_by_role(role::Text).name("Next: click Add")).to_be_visible()?;
     expect(
         ui.get_by_role(role::Status)
             .name("Paused before click Add at tests/ui.rs:9"),

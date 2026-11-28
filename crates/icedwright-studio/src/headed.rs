@@ -119,6 +119,8 @@ pub struct ConnectionId(pub u32);
 /// What the listener tells studio.
 #[derive(Debug, Clone)]
 pub enum HeadedEvent {
+    /// The socket is open and tests can connect to it.
+    Listening(PathBuf),
     /// A test connected.
     Connected {
         /// Its connection.
@@ -436,17 +438,23 @@ impl HeadedListener for SocketHeadedListener {
         let start = async move {
             let Some(path) = path else {
                 let _ = sender.unbounded_send(HeadedEvent::Failed(StudioError::Headed(
-                    "XDG_RUNTIME_DIR is not set, so there is no headed socket".to_owned(),
+                    "XDG_RUNTIME_DIR is not set, so there is no headed socket. Set it and retry."
+                        .to_owned(),
                 )));
                 return;
             };
+            if let Err(error) = check_socket_path(&path) {
+                let _ = sender.unbounded_send(HeadedEvent::Failed(error));
+                return;
+            }
             match bind(&path).await {
                 Ok(listener) => {
+                    let _ = sender.unbounded_send(HeadedEvent::Listening(path));
                     tokio::spawn(accept(listener, sender, writers));
                 }
                 Err(error) => {
                     let _ = sender.unbounded_send(HeadedEvent::Failed(StudioError::Headed(
-                        format!("{}: {error}", path.display()),
+                        format!("Could not listen on {}: {error}", path.display()),
                     )));
                 }
             }
@@ -477,6 +485,24 @@ impl HeadedListener for SocketHeadedListener {
         }
         .boxed()
     }
+}
+
+/// The longest socket path Linux takes: `sun_path` holds 108 bytes, one of them the nul.
+pub const SOCKET_PATH_MAX: usize = 107;
+
+/// Refuses a socket path too long to bind, saying why and what to do, since the system's
+/// own error for it does not.
+pub fn check_socket_path(path: &std::path::Path) -> Result<(), StudioError> {
+    let length = path.as_os_str().len();
+    if length <= SOCKET_PATH_MAX {
+        return Ok(());
+    }
+    Err(StudioError::Headed(format!(
+        "The headed socket path {} is {length} bytes, longer than the {SOCKET_PATH_MAX} a Unix \
+         socket allows. Start studio with XDG_RUNTIME_DIR set to a shorter directory, such as \
+         /run/user/$(id -u), and retry.",
+        path.display()
+    )))
 }
 
 async fn bind(path: &std::path::Path) -> std::io::Result<tokio::net::UnixListener> {
@@ -532,6 +558,32 @@ async fn accept(
 mod tests {
     use super::*;
     use crate::model::TraceModel;
+
+    #[test]
+    fn a_socket_path_too_long_to_bind_is_explained() {
+        let fits = PathBuf::from("/run/user/1000/icedwright/studio.sock");
+        assert_eq!(check_socket_path(&fits), Ok(()));
+        let long = PathBuf::from(format!("/tmp/{}/icedwright/studio.sock", "x".repeat(100)));
+        let error = check_socket_path(&long).map_err(|e| e.to_string());
+        assert!(
+            error
+                .is_err_and(|e| e.contains("longer than the 107") && e.contains("XDG_RUNTIME_DIR"))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_listener_says_where_it_listens_or_why_it_cannot() {
+        let dir = std::env::temp_dir().join(format!("iw-listen-{}", std::process::id()));
+        let path = dir.join(SOCKET);
+        let mut events = SocketHeadedListener::new(Some(path.clone())).listen();
+        assert!(matches!(events.next().await, Some(HeadedEvent::Listening(p)) if p == path));
+        let long = dir.join("x".repeat(120)).join(SOCKET);
+        let mut refused = SocketHeadedListener::new(Some(long)).listen();
+        assert!(matches!(refused.next().await, Some(HeadedEvent::Failed(_))));
+        let mut unset = SocketHeadedListener::new(None).listen();
+        assert!(matches!(unset.next().await, Some(HeadedEvent::Failed(_))));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     fn step() -> Result<Box<Step>, StudioError> {
         let model = TraceModel::load(crate::fixture::trace_bytes()?)?;

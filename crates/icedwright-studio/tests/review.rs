@@ -159,9 +159,14 @@ fn review_lists_visual_and_semantic_snapshots_with_their_images() -> icedwright:
             .name("changed, score 0.031 > 0.010"),
     )
     .to_be_visible()?;
-    for image in ["Baseline", "Actual", "Diff"] {
-        expect(ui.get_by_role(role::Image).name(image)).to_have_accessible_description(image)?;
-    }
+    expect(ui.get_by_role(role::Image).name("Baseline"))
+        .to_have_accessible_description("Baseline")?;
+    expect(ui.get_by_role(role::Image).name("Actual"))
+        .to_have_accessible_description("Actual, with the diff over it")?;
+    let overlay = get_by_role(role::ToggleButton).name("Show the diff over the actual image");
+    expect(ui.locate(overlay.clone())).to_be_pressed()?;
+    ui.locate(overlay).click()?;
+    expect(ui.get_by_role(role::Image).name("Actual")).to_have_accessible_description("Actual")?;
     ui.get_by_role(role::ListItem).name(NEW).click()?;
     expect(ui.get_by_role(role::ListItem).name(NEW)).to_be_selected()?;
     expect(ui.get_by_role(role::Image).name("Baseline"))

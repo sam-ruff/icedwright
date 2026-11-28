@@ -15,6 +15,7 @@ use icedwright_studio::headed::{ConnectionId, HeadedEvent, PausedAt};
 use icedwright_studio::keys::Control;
 use icedwright_studio::model::TraceModel;
 use icedwright_studio::review::{Pending, PendingSnapshots, ReviewEntry};
+use icedwright_studio::runner::{RunEvent, TestCase};
 use icedwright_studio::viewer::{DetailTab, NarrowPane, SnapshotTab, ViewerMessage};
 use icedwright_studio::{
     Appearance, FrameImage, Message, Services, StartMode, Studio, StudioError,
@@ -56,6 +57,12 @@ pub enum Start {
     Headed(fn() -> Vec<HeadedEvent>),
     /// The inspector attached to the todo app.
     Inspector,
+    /// The inspector attached to an app that keeps recording.
+    Recording,
+    /// Nothing open, with traces found on disk.
+    Recent,
+    /// Headed, with the workspace's tests to list.
+    Workspace,
     /// The inspector failing to attach.
     InspectorError,
     /// Review over these pending snapshots.
@@ -176,10 +183,38 @@ fn services(start: &Start) -> icedwright::Result<(Services, StartMode)> {
                 StartMode::Headed,
             )
         }
+        Start::Recent => {
+            let mut services = common::services(Vec::new(), common::no_app(), None);
+            services.traces = Arc::new(common::ListedTraces {
+                bytes: todo_trace()?,
+                found: [
+                    "examples-todo/a_failing_expect_says_what_it_found",
+                    "examples-todo/adds_an_item",
+                    "examples-widget-zoo/forms_round_trip",
+                    "icedwright-studio/the_picker_shows_the_locator",
+                ]
+                .map(|name| PathBuf::from(format!("target/icedwright/traces/{name}.iwtrace")))
+                .to_vec(),
+            });
+            (services, StartMode::Empty)
+        }
+        Start::Workspace => {
+            let mut services = common::services(Vec::new(), common::no_app(), None);
+            services.runner = Arc::new(common::FakeRunner {
+                tests: workspace_tests(),
+                ..common::FakeRunner::default()
+            });
+            (services, StartMode::Headed)
+        }
         Start::Inspector => (
             common::services(Vec::new(), common::todo_app()?, None),
             StartMode::Attach { socket: None },
         ),
+        Start::Recording => {
+            let mut services = common::services(Vec::new(), common::todo_app()?, None);
+            services.remote = Arc::new(common::StillRecording(common::todo_app()?));
+            (services, StartMode::Attach { socket: None })
+        }
         Start::InspectorError => (
             common::services(Vec::new(), common::no_app(), None),
             StartMode::Empty,
@@ -300,6 +335,33 @@ fn trace_send(message: ViewerMessage) -> Act {
 pub fn trace() -> Vec<Scene> {
     vec![
         scene("trace-empty", Start::Empty(StartMode::Empty), Vec::new()),
+        scene("trace-recent", Start::Recent, Vec::new()),
+        scene(
+            "trace-damaged-file",
+            Start::Recent,
+            vec![Act::Send(Message::OpenPath(PathBuf::from(
+                "target/icedwright/traces/damaged.iwtrace",
+            )))],
+        ),
+        scene(
+            "trace-actual-size",
+            Start::Trace,
+            vec![Act::Press(chord!("="))],
+        ),
+        scene(
+            "trace-details-hidden",
+            Start::Trace,
+            vec![Act::Press(chord!("d"))],
+        ),
+        scene(
+            "trace-picking",
+            Start::Trace,
+            vec![
+                trace_send(ViewerMessage::Select(1)),
+                Act::Press(chord!("p")),
+                trace_send(ViewerMessage::FrameHovered(Some(ADD))),
+            ],
+        ),
         scene("trace-loading", Start::LoadingTrace, Vec::new()),
         scene("trace-error", Start::BrokenTrace, Vec::new()),
         scene("trace-failing-step-call", Start::Trace, Vec::new()),
@@ -510,10 +572,67 @@ fn no_events() -> Vec<HeadedEvent> {
     Vec::new()
 }
 
+fn socket_failed() -> Vec<HeadedEvent> {
+    let long = format!("/tmp/{}/icedwright/studio.sock", "session-".repeat(14));
+    vec![HeadedEvent::Failed(StudioError::Headed(
+        icedwright_studio::headed::check_socket_path(std::path::Path::new(&long))
+            .err()
+            .map_or_else(String::new, |e| e.to_string()),
+    ))]
+}
+
+/// Tests a workspace might list, a few binaries deep.
+pub fn workspace_tests() -> Vec<TestCase> {
+    [
+        (
+            "examples-todo::first_test",
+            "a_failing_expect_says_what_it_found",
+        ),
+        ("examples-todo::first_test", "adds_an_item"),
+        ("examples-todo::first_test", "removes_an_item"),
+        ("examples-todo::snapshots", "list"),
+        ("examples-widget-zoo::forms", "forms_round_trip"),
+        ("examples-widget-zoo::forms", "a_slider_drags_to_its_value"),
+        ("examples-counter", "increment_and_decrement_move_the_count"),
+    ]
+    .map(|(binary, name)| TestCase::new(binary, name))
+    .to_vec()
+}
+
 /// The headed view's states.
 pub fn headed() -> Vec<Scene> {
     vec![
         scene("headed-empty", Start::Headed(no_events), Vec::new()),
+        scene(
+            "headed-socket-failed",
+            Start::Headed(socket_failed),
+            Vec::new(),
+        ),
+        scene(
+            "headed-test-list",
+            Start::Workspace,
+            vec![Act::Button("List tests")],
+        ),
+        scene(
+            "headed-test-list-ran",
+            Start::Workspace,
+            vec![
+                Act::Button("List tests"),
+                Act::Search("Filter tests", "first_test"),
+                Act::Send(Message::RunTests(None)),
+                Act::Send(Message::Ran(RunEvent::Ended {
+                    test: TestCase::new("examples-todo::first_test", "adds_an_item"),
+                    passed: true,
+                })),
+                Act::Send(Message::Ran(RunEvent::Ended {
+                    test: TestCase::new(
+                        "examples-todo::first_test",
+                        "a_failing_expect_says_what_it_found",
+                    ),
+                    passed: false,
+                })),
+            ],
+        ),
         scene("headed-paused", Start::Headed(headed_paused), Vec::new()),
         scene("headed-running", Start::Headed(headed_running), Vec::new()),
         scene(
@@ -641,7 +760,7 @@ pub fn others() -> Vec<Scene> {
         ),
         scene(
             "recorder-recording",
-            Start::Inspector,
+            Start::Recording,
             vec![
                 Act::Press(chord!(Ctrl + "4")),
                 Act::Button("Start recording"),

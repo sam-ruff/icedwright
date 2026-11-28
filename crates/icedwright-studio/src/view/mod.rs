@@ -33,8 +33,11 @@ pub(crate) struct Page<'a> {
     pub actions: Vec<Element<'a, Message>>,
     /// The page.
     pub body: Element<'a, Message>,
-    /// What the status bar says at its right, such as the selected step.
+    /// What the status bar says at its right: the page's live state, such as the selected
+    /// step.
     pub status: Option<String>,
+    /// Whether the body runs to the window's edges, for pages split into regions.
+    pub flush: bool,
 }
 
 impl<'a> Page<'a> {
@@ -46,7 +49,18 @@ impl<'a> Page<'a> {
             actions: Vec::new(),
             body: body.into(),
             status: None,
+            flush: false,
         }
+    }
+
+    pub(crate) fn status(mut self, status: impl Into<String>) -> Self {
+        self.status = Some(status.into());
+        self
+    }
+
+    pub(crate) fn flush(mut self) -> Self {
+        self.flush = true;
+        self
     }
 
     pub(crate) fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
@@ -103,15 +117,22 @@ impl Studio {
             actions,
             body,
             status,
+            flush,
         } = page;
         let gutter = if narrow { space::MD } else { space::LG };
+        let padding = if flush {
+            iced::Padding::ZERO
+        } else {
+            iced::Padding::from([space::MD, gutter])
+        };
         column![
             header(title, subtitle, badges, actions, narrow),
             parts::rule(),
             container(body)
-                .padding([space::MD, gutter])
+                .padding(padding)
                 .width(Length::Fill)
                 .height(Length::Fill),
+            parts::rule(),
             self.status_bar(status, narrow),
         ]
         .width(Length::Fill)
@@ -120,35 +141,46 @@ impl Studio {
     }
 
     fn status_bar(&self, status: Option<String>, narrow: bool) -> Element<'_, Message> {
+        let link = |label: &'static str, message: Message| {
+            semantic(
+                iced::widget::button(text(label).size(size::CAPTION))
+                    .padding([0.0, space::XS])
+                    .style(iced::widget::button::text)
+                    .on_press(message),
+            )
+            .role(role::Button)
+            .name(label)
+        };
         let left: Element<'_, Message> = match &self.notice {
             Some(notice) => {
                 let tone = notice.tone;
-                row![
-                    semantic(
-                        text(notice.text.clone())
-                            .size(size::CAPTION)
-                            .style(style::toned(tone))
+                let mut line = row![
+                    container(
+                        semantic(
+                            text(notice.text.clone())
+                                .size(size::CAPTION)
+                                .style(style::toned(tone))
+                                .wrapping(iced::widget::text::Wrapping::None)
+                        )
+                        .role(role::Status)
+                        .name(notice.text.clone())
                     )
-                    .role(role::Status)
-                    .name(notice.text.clone()),
-                    semantic(
-                        iced::widget::button(text("Dismiss").size(size::CAPTION))
-                            .padding([0.0, space::XS])
-                            .style(iced::widget::button::text)
-                            .on_press(Message::Dismiss)
-                    )
-                    .role(role::Button)
-                    .name("Dismiss"),
+                    .clip(true),
                 ]
-                .spacing(space::SM)
-                .align_y(Alignment::Center)
-                .into()
+                .spacing(space::XS)
+                .align_y(Alignment::Center);
+                if let Some(path) = &notice.path {
+                    let folder = path.parent().map_or_else(|| path.clone(), Into::into);
+                    line = line
+                        .push(link("Open folder", Message::OpenFolder(folder)))
+                        .push(link(
+                            "Copy path",
+                            Message::CopyText(path.display().to_string()),
+                        ));
+                }
+                line.push(link("Dismiss", Message::Dismiss)).into()
             }
-            None if narrow => Space::new().into(),
-            None => text(self.mode.purpose())
-                .size(size::CAPTION)
-                .style(style::muted)
-                .into(),
+            None => Space::new().into(),
         };
         let mut right = row![].spacing(space::MD).align_y(Alignment::Center);
         if let Some(status) = status {
@@ -190,22 +222,13 @@ impl Studio {
             Appearance::Light => (lucide!(Moon), "Dark theme"),
             Appearance::Dark => (lucide!(Sun), "Light theme"),
         };
-        column![
-            parts::action(
-                label,
-                Some(glyph),
-                Variant::Ghost,
-                Some(Message::ToggleTheme)
-            ),
-            parts::action(
-                "Shortcuts",
-                Some(lucide!(Keyboard)),
-                Variant::Ghost,
-                Some(Message::ToggleShortcuts)
-            ),
-        ]
-        .spacing(space::XXS)
-        .into()
+        parts::hinted(
+            label,
+            Some(glyph),
+            Variant::Ghost,
+            crate::keys::hint("Switch light and dark"),
+            Some(Message::ToggleTheme),
+        )
     }
 
     fn shortcuts_panel(&self) -> Element<'_, Message> {
@@ -279,11 +302,20 @@ fn header<'a>(
     actions: Vec<Element<'a, Message>>,
     narrow: bool,
 ) -> Element<'a, Message> {
-    let mut lead = row![container(parts::heading(title, subtitle)).clip(true)]
+    let mut first = row![parts::heading(title)]
         .spacing(space::SM)
         .align_y(Alignment::Center);
     for badge in badges {
-        lead = lead.push(badge);
+        first = first.push(badge);
+    }
+    let mut lead = column![first.wrap()].spacing(0);
+    if let Some(subtitle) = subtitle {
+        lead = lead.push(
+            text(subtitle)
+                .size(size::CAPTION)
+                .style(style::muted)
+                .wrapping(iced::widget::text::Wrapping::None),
+        );
     }
     let controls = semantic(
         row(actions)
@@ -294,7 +326,9 @@ fn header<'a>(
     .role(role::Toolbar)
     .name("Page actions");
     let body: Element<'a, Message> = if narrow {
-        column![lead.wrap(), controls].spacing(space::SM).into()
+        column![container(lead).clip(true), controls]
+            .spacing(space::SM)
+            .into()
     } else {
         row![container(lead).width(Length::Fill).clip(true), controls]
             .spacing(space::MD)
@@ -304,6 +338,16 @@ fn header<'a>(
     container(body)
         .padding([space::SM, if narrow { space::MD } else { space::LG }])
         .width(Length::Fill)
+        .height(if narrow {
+            Length::Shrink
+        } else {
+            Length::Fixed(metric::HEADER)
+        })
+        .center_y(if narrow {
+            Length::Shrink
+        } else {
+            Length::Fixed(metric::HEADER)
+        })
         .style(style::header)
         .into()
 }

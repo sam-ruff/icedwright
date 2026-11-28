@@ -20,12 +20,88 @@ use crate::frame::FrameImage;
 use crate::headed::{ConnectionId, HeadedListener};
 use crate::headed::{HeadedEvent, HeadedReply, SocketHeadedListener};
 use crate::review::{FsSnapshots, PendingSnapshots};
+use crate::runner::{NextestRunner, TestRunner};
 
 /// Reads trace files.
 #[cfg_attr(test, mockall::automock)]
 pub trait TraceSource: Send + Sync {
     /// The bytes of the trace at `path`.
     fn read(&self, path: &Path) -> BoxFuture<'static, Result<Vec<u8>, StudioError>>;
+    /// Every trace under `root`, newest first.
+    fn discover(&self, root: PathBuf) -> BoxFuture<'static, Result<Vec<PathBuf>, StudioError>>;
+}
+
+/// The desktop around studio: its file dialogs and file manager.
+#[cfg_attr(test, mockall::automock)]
+pub trait Desktop: Send + Sync {
+    /// Asks for a trace to open, starting in `dir`; `None` when the person cancels.
+    fn pick_trace(&self, dir: PathBuf) -> BoxFuture<'static, Result<Option<PathBuf>, StudioError>>;
+    /// Asks where to save, suggesting `suggested`; `None` when the person cancels.
+    fn save_as(
+        &self,
+        suggested: PathBuf,
+    ) -> BoxFuture<'static, Result<Option<PathBuf>, StudioError>>;
+    /// Opens `dir` in the file manager.
+    fn open_folder(&self, dir: PathBuf) -> BoxFuture<'static, Result<(), StudioError>>;
+}
+
+/// The desktop's own dialogs through the XDG portal, and `xdg-open` for folders.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PortalDesktop;
+
+impl Desktop for PortalDesktop {
+    fn pick_trace(&self, dir: PathBuf) -> BoxFuture<'static, Result<Option<PathBuf>, StudioError>> {
+        async move {
+            let picked = rfd::AsyncFileDialog::new()
+                .set_title("Open a trace")
+                .add_filter("icedwright trace", &["iwtrace"])
+                .set_directory(dir)
+                .pick_file()
+                .await;
+            Ok(picked.map(|file| file.path().to_path_buf()))
+        }
+        .boxed()
+    }
+
+    fn save_as(
+        &self,
+        suggested: PathBuf,
+    ) -> BoxFuture<'static, Result<Option<PathBuf>, StudioError>> {
+        async move {
+            let mut dialog = rfd::AsyncFileDialog::new().set_title("Save");
+            if let Some(dir) = suggested.parent() {
+                let _ = tokio::fs::create_dir_all(dir).await;
+                dialog = dialog.set_directory(dir);
+            }
+            if let Some(name) = suggested.file_name() {
+                dialog = dialog.set_file_name(name.to_string_lossy());
+            }
+            Ok(dialog
+                .save_file()
+                .await
+                .map(|file| file.path().to_path_buf()))
+        }
+        .boxed()
+    }
+
+    fn open_folder(&self, dir: PathBuf) -> BoxFuture<'static, Result<(), StudioError>> {
+        async move {
+            let status = tokio::process::Command::new("xdg-open")
+                .arg(&dir)
+                .status()
+                .await
+                .map_err(|e| StudioError::Desktop(format!("xdg-open could not start: {e}")))?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err(StudioError::Desktop(format!(
+                    "xdg-open could not open {}",
+                    dir.display()
+                )))
+            }
+        }
+        .boxed()
+    }
 }
 
 /// What an export holds.
@@ -166,6 +242,10 @@ pub struct Services {
     pub coverage: Arc<dyn CoverageSource>,
     /// Where exports are written.
     pub exports: Arc<dyn Exports>,
+    /// File dialogs and the file manager.
+    pub desktop: Arc<dyn Desktop>,
+    /// The workspace's tests.
+    pub runner: Arc<dyn TestRunner>,
 }
 
 impl fmt::Debug for Services {
@@ -180,8 +260,11 @@ impl Services {
     /// directory.
     #[must_use]
     pub fn real(runtime_dir: Option<PathBuf>) -> Self {
-        let dir = runtime_dir.map(|d| d.join("icedwright"));
+        let dir = runtime_dir.clone().map(|d| d.join("icedwright"));
+        let workspace = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         Self {
+            desktop: Arc::new(PortalDesktop),
+            runner: Arc::new(NextestRunner::new(workspace, runtime_dir)),
             traces: Arc::new(FsTraces),
             remote: Arc::new(SocketConnector {
                 dir: dir.clone(),
@@ -215,6 +298,37 @@ impl TraceSource for FsTraces {
         }
         .boxed()
     }
+
+    fn discover(&self, root: PathBuf) -> BoxFuture<'static, Result<Vec<PathBuf>, StudioError>> {
+        async move {
+            let mut found = Vec::new();
+            let mut dirs = vec![root];
+            while let Some(dir) = dirs.pop() {
+                let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+                    continue;
+                };
+                while let Ok(Some(entry)) = entries.next_entry().await {
+                    let path = entry.path();
+                    let Ok(meta) = entry.metadata().await else {
+                        continue;
+                    };
+                    if meta.is_dir() {
+                        dirs.push(path);
+                    } else if path.extension().is_some_and(|e| e == "iwtrace") {
+                        found.push((meta.modified().ok(), path));
+                    }
+                }
+            }
+            Ok(newest_first(found))
+        }
+        .boxed()
+    }
+}
+
+/// Paths by when they changed, newest first, then by name.
+fn newest_first(mut found: Vec<(Option<std::time::SystemTime>, PathBuf)>) -> Vec<PathBuf> {
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    found.into_iter().map(|(_, path)| path).collect()
 }
 
 /// The one socket in `candidates` that belongs to a running app. Studio's own headed socket
@@ -323,7 +437,10 @@ pub struct NoHeaded;
 
 impl HeadedListener for NoHeaded {
     fn listen(&self) -> BoxStream<'static, HeadedEvent> {
-        futures::stream::empty().boxed()
+        let socket = PathBuf::from("$XDG_RUNTIME_DIR/icedwright").join(crate::headed::SOCKET);
+        futures::stream::once(async { HeadedEvent::Listening(socket) })
+            .chain(futures::stream::pending())
+            .boxed()
     }
 
     fn reply(
@@ -348,6 +465,23 @@ mod tests {
         ])?;
         assert_eq!(picked, PathBuf::from("/run/user/1/icedwright/todo-42.sock"));
         Ok(())
+    }
+
+    #[test]
+    fn discovered_traces_come_newest_first() {
+        let at = |s| Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(s));
+        let found = vec![
+            (at(10), PathBuf::from("old.iwtrace")),
+            (at(30), PathBuf::from("new.iwtrace")),
+            (None, PathBuf::from("unknown.iwtrace")),
+            (at(30), PathBuf::from("also-new.iwtrace")),
+        ];
+        assert_eq!(
+            newest_first(found),
+            ["also-new", "new", "old", "unknown"]
+                .map(|n| PathBuf::from(format!("{n}.iwtrace")))
+                .to_vec()
+        );
     }
 
     #[test]

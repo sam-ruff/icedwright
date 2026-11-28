@@ -36,19 +36,37 @@ pub(crate) fn locators(picked: &Picked) -> Element<'_, Message> {
         } else {
             "Alternative"
         };
+        let head = row![
+            text(label)
+                .size(size::CAPTION)
+                .font(iced_cube::theme::semibold()),
+            text(format!("matches {}", candidate.matches))
+                .size(size::CAPTION)
+                .style(style::muted),
+            Space::new().width(Length::Fill),
+            parts::icon_action(
+                if index == 0 {
+                    "Copy"
+                } else {
+                    "Copy alternative"
+                },
+                lucide!(Copy),
+                None,
+                Some(Message::CopyText(code.clone())),
+            ),
+        ]
+        .spacing(space::SM)
+        .align_y(Alignment::Center);
         let mut words = column![
-            row![
-                text(label)
-                    .size(size::CAPTION)
-                    .font(iced_cube::theme::semibold()),
-                text(format!("matches {}", candidate.matches))
-                    .size(size::CAPTION)
-                    .style(style::muted),
-            ]
-            .spacing(space::SM),
-            semantic(text(code.clone()).size(size::CODE).font(MONO))
-                .role(role::Text)
-                .name(code.clone()),
+            head,
+            semantic(
+                text(code.clone())
+                    .size(size::CODE)
+                    .font(MONO)
+                    .wrapping(iced::widget::text::Wrapping::Glyph)
+            )
+            .role(role::Text)
+            .name(code.clone()),
         ]
         .spacing(space::XXS);
         if let Some(warning) = &candidate.suggestion.warning {
@@ -58,33 +76,14 @@ pub(crate) fn locators(picked: &Picked) -> Element<'_, Message> {
                     .style(style::toned(Tone::Warning)),
             );
         }
-        let entry = container(
-            row![
-                container(words).width(Length::Fill),
-                parts::action(
-                    if index == 0 {
-                        "Copy"
-                    } else {
-                        "Copy alternative"
-                    },
-                    Some(lucide!(Copy)),
-                    if index == 0 {
-                        Variant::Secondary
-                    } else {
-                        Variant::Ghost
-                    },
-                    Some(Message::CopyText(code)),
-                ),
-            ]
-            .spacing(space::SM)
-            .align_y(Alignment::Center),
-        )
-        .padding(space::SM)
-        .style(if index == 0 {
-            style::well
-        } else {
-            style::header
-        });
+        let entry = container(words)
+            .padding([space::XS, space::SM])
+            .width(Length::Fill)
+            .style(if index == 0 {
+                style::well
+            } else {
+                style::panel
+            });
         items.push(entry.into());
     }
     semantic(column(items).spacing(space::XS))
@@ -97,16 +96,30 @@ impl Studio {
     pub(crate) fn inspector_page(&self, width: f32) -> Page<'_> {
         let inspector = &self.inspector;
         let busy = inspector.busy;
+        let narrow = width < metric::NARROW;
         let socket = semantic(
-            input("Socket (empty for the only running app)", &inspector.socket)
-                .on_input(Message::SocketChanged)
-                .on_submit(Message::Connect),
+            input(
+                if narrow {
+                    "Socket path"
+                } else {
+                    "Socket, or empty for the only app"
+                },
+                &inspector.socket,
+            )
+            .on_input(Message::SocketChanged)
+            .on_submit(Message::Connect),
         )
         .role(role::TextBox)
         .name("Socket")
         .value(inspector.socket.as_str());
         let actions = vec![
-            container(socket).width(Length::Fixed(280.0)).into(),
+            container(socket)
+                .width(if narrow {
+                    Length::Fixed((width - 200.0).clamp(120.0, 260.0))
+                } else {
+                    Length::Fixed(260.0)
+                })
+                .into(),
             parts::action(
                 if inspector.live.is_some() {
                     "Reattach"
@@ -149,11 +162,21 @@ impl Studio {
                 .subtitle(subtitle)
                 .actions(actions);
         }
-        let body = self.inspection(width < metric::NARROW);
+        let body = self.inspection(narrow);
         let attached = inspector.live.is_some();
+        let picked = inspector
+            .picked
+            .as_ref()
+            .and_then(Picked::recommended)
+            .map_or_else(
+                || "Nothing picked".to_owned(),
+                |code| format!("Picked {code}"),
+            );
         Page::new("Inspector", body)
             .subtitle(subtitle)
             .actions(actions)
+            .status(picked)
+            .flush()
             .badges(vec![parts::tone_badge(
                 if attached { "Attached" } else { "Detached" },
                 if attached {
@@ -196,7 +219,7 @@ impl Studio {
             )
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(style::well),
+            .style(style::canvas),
         )
         .role(role::Image)
         .name("Live frame");
@@ -256,24 +279,27 @@ impl Studio {
                 "This app has no annotations, so suggestions come from inferred roles and text. The Annotating your app guide shows how to add them.",
             ));
         }
-        let side = parts::panel(scrollable(side).height(Length::Fill));
-        let mut body = column![].spacing(space::SM).height(Length::Fill);
+        let side = parts::panel(
+            scrollable(side.padding(iced::Padding::from(space::MD).right(space::LG)))
+                .height(Length::Fill),
+        );
+        let mut body = column![].height(Length::Fill);
         if let Some(error) = &inspector.error {
-            body = body.push(parts::error(error));
+            body = body.push(container(parts::error(error)).padding(space::SM));
         }
         let main: Element<'_, Message> = if narrow {
             column![
-                container(parts::panel(frame)).height(Length::FillPortion(3)),
+                container(frame).height(Length::FillPortion(3)),
+                parts::rule(),
                 container(side).height(Length::FillPortion(2))
             ]
-            .spacing(space::SM)
             .into()
         } else {
             row![
-                container(parts::panel(frame)).width(Length::Fill),
+                container(frame).width(Length::Fill),
+                parts::divider(),
                 container(side).width(Length::Fixed(380.0))
             ]
-            .spacing(space::MD)
             .into()
         };
         body.push(main).into()
@@ -283,23 +309,27 @@ impl Studio {
         let recorder = &self.recorder;
         let attached = self.inspector.live.is_some();
         let picked = self.inspector.picked.is_some();
-        let actions = vec![
+        let record = if recorder.recording {
+            parts::action(
+                "Stop recording",
+                Some(lucide!(Square)),
+                Variant::Destructive,
+                Some(Message::StopRecording),
+            )
+        } else {
             parts::action(
                 "Start recording",
                 Some(lucide!(CircleDot)),
-                Variant::Destructive,
-                (attached && !recorder.recording).then_some(Message::StartRecording),
-            ),
-            parts::action(
-                "Stop",
-                Some(lucide!(X)),
-                Variant::Outline,
-                recorder.recording.then_some(Message::StopRecording),
-            ),
+                Variant::Primary,
+                attached.then_some(Message::StartRecording),
+            )
+        };
+        let actions = vec![
+            record,
             parts::action(
                 "Copy test",
                 Some(lucide!(Copy)),
-                Variant::Outline,
+                Variant::Ghost,
                 Some(Message::CopyCode),
             ),
         ];
@@ -337,11 +367,19 @@ impl Studio {
             (true, _) => Some(
                 container(
                     row![
-                        parts::toned_icon(lucide!(CircleDot), 16.0, Tone::Danger),
+                        container(Space::new().width(10.0).height(10.0)).style(
+                            |theme: &iced::Theme| container::Style {
+                                background: Some(iced::Background::Color(
+                                    iced_cube::theme::Tokens::of(theme).destructive
+                                )),
+                                border: iced::Border::default().rounded(5.0),
+                                ..container::Style::default()
+                            }
+                        ),
                         parts::status("Recording".to_owned()),
                         text(format!(
-                            "{} gestures so far",
-                            recorder.recorder.gestures().len()
+                            "{} so far. Use the app; each click and key becomes a line below.",
+                            crate::export::count(recorder.recorder.gestures().len(), "gesture")
                         ))
                         .size(size::CAPTION)
                         .style(style::muted),
@@ -541,6 +579,13 @@ impl Studio {
                 parts::status(summary),
             ]
             .width(Length::Fill),
+            parts::icon_toggle(
+                "Show the diff over the actual image",
+                lucide!(Layers),
+                None,
+                entry.diff.is_some().then_some(Message::ToggleDiff),
+                self.review.show_diff && entry.diff.is_some(),
+            ),
             parts::action(
                 "Reject",
                 Some(lucide!(X)),
@@ -556,10 +601,10 @@ impl Studio {
         ]
         .spacing(space::SM)
         .align_y(Alignment::Center);
+        let overlay = entry.diff.as_ref().filter(|_| self.review.show_diff);
         let panes = [
-            image_pane("Baseline", entry.baseline.as_ref(), "No baseline yet"),
-            image_pane("Actual", entry.actual.as_ref(), "No actual render"),
-            image_pane("Diff", entry.diff.as_ref(), "No diff"),
+            image_pane("Baseline", entry.baseline.as_ref(), None, "No baseline yet"),
+            image_pane("Actual", entry.actual.as_ref(), overlay, "No actual render"),
         ];
         let images: Element<'a, Message> = if narrow {
             column(panes).spacing(space::SM).height(Length::Fill).into()
@@ -772,15 +817,24 @@ fn name_list<'a>(name: &'static str, names: Vec<String>, none: &'a str) -> Eleme
         .into()
 }
 
-/// One of review's images, with its caption and what is missing when it is absent.
+/// One of review's images, against the top and as wide as its pane, with its caption and
+/// what is missing when it is absent. `overlay` is drawn over it, such as the diff.
 fn image_pane<'a>(
     name: &'static str,
     frame: Option<&'a FrameImage>,
+    overlay: Option<&'a FrameImage>,
     missing: &'static str,
 ) -> Element<'a, Message> {
-    let description = if frame.is_some() { name } else { missing };
+    let description = match (frame.is_some(), overlay.is_some()) {
+        (true, true) => "Actual, with the diff over it",
+        (true, false) => name,
+        (false, _) => missing,
+    };
     let image: Element<'a, Message> = match frame {
-        Some(frame) => compare(None, Some(frame), 0.0).into(),
+        Some(frame) => compare(None, Some(frame), 0.0)
+            .overlay(overlay)
+            .top()
+            .into(),
         None => container(text(missing).size(size::BODY).style(style::muted))
             .center_x(Length::Fill)
             .center_y(Length::Fill)
@@ -792,7 +846,7 @@ fn image_pane<'a>(
             container(image)
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .style(style::well)
+                .style(style::canvas)
         )
         .role(role::Image)
         .name(name)

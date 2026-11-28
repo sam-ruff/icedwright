@@ -160,6 +160,9 @@ fn check_frames(
     );
 }
 
+/// How many actions rows one window clicks before the walk opens another.
+const ROWS_PER_WINDOW: usize = 5;
+
 /// Steps through every step of `bytes` in every way a person can, checking each one. The
 /// trace must hold at least `frames` different frames, so the walk can tell steps apart.
 fn walk(name: &str, bytes: Vec<u8>, frames: usize) -> icedwright::Result {
@@ -214,8 +217,13 @@ fn walk(name: &str, bytes: Vec<u8>, frames: usize) -> icedwright::Result {
         check_frames(&ui, &expected, index, "up key");
     }
 
-    ui.get_by_role(role::Tab).name("Log").click()?;
     for index in 0..count {
+        // A fresh window every few rows, so the presses on one never run out of points 6 px
+        // clear of each other, which iced could count as a double click.
+        if index % ROWS_PER_WINDOW == 0 {
+            ui = open(bytes_again.clone())?;
+            ui.get_by_role(role::Tab).name("Log").click()?;
+        }
         let row = format!("{} {}", index + 1, expected.labels[index]);
         ui.get_by_role(role::ListItem).name(row.as_str()).click()?;
         check_frames(&ui, &expected, index, "actions list");
@@ -241,12 +249,11 @@ fn walk(name: &str, bytes: Vec<u8>, frames: usize) -> icedwright::Result {
         .node()
         .map(|n| n.bounds)
         .ok_or_else(|| other("no timeline".to_owned()))?;
+    let spacing = track.width / (count - 1).max(1) as f32;
     for index in (0..count).rev() {
         let fraction = index as f32 / (count - 1) as f32;
-        let x = (track.width * fraction).clamp(0.5, track.width - 0.5);
-        ui.get_by_role(role::Slider)
-            .name("Timeline")
-            .click_with(Click::new().position(Logical(Point::new(x, track.height / 2.0))))?;
+        let centre = (track.width * fraction).clamp(0.5, track.width - 0.5);
+        click_tick(&mut ui, centre, spacing, track)?;
         check_frames(&ui, &expected, index, "filmstrip");
         expect(
             ui.get_by_role(role::Tree)
@@ -256,6 +263,42 @@ fn walk(name: &str, bytes: Vec<u8>, frames: usize) -> icedwright::Result {
         .to_have_count(expected.tree_rows[index])?;
     }
     Ok(())
+}
+
+/// Clicks the track at a point that selects the tick at `centre`. With ticks closer than
+/// iced's 6 px double-click distance some points are refused, as one could merge with an
+/// earlier press, so the points that still select the tick are tried in a fixed order: the
+/// outcome is the same on every run.
+fn click_tick(
+    ui: &mut Harness<impl TestProgram<State = Studio, Message = Message>>,
+    centre: f32,
+    spacing: f32,
+    track: icedwright_types::Rect,
+) -> icedwright::Result {
+    let reach = (spacing / 2.0 - 0.5).max(0.0);
+    let mut offsets = vec![0.0_f32];
+    let mut step = 1.0;
+    while step <= reach {
+        offsets.extend([step, -step]);
+        step += 1.0;
+    }
+    let rows = [track.height / 2.0, 2.0, track.height - 2.0];
+    let mut refused = None;
+    for y in rows {
+        for dx in &offsets {
+            let x = (centre + dx).clamp(0.5, track.width - 0.5);
+            let click = ui
+                .get_by_role(role::Slider)
+                .name("Timeline")
+                .click_with(Click::new().position(Logical(Point::new(x, y))));
+            match click {
+                Ok(_) => return Ok(()),
+                Err(error) if error.to_string().contains("was not sent") => refused = Some(error),
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    Err(refused.unwrap_or_else(|| other("no point to click".to_owned())))
 }
 
 fn trace_of(

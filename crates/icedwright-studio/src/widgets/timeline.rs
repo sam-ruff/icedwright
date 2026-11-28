@@ -17,13 +17,24 @@ use iced_cube::theme::{Tokens, mix};
 use crate::frame::FrameImage;
 
 /// The thumbnails' height.
-pub const THUMB: f32 = 52.0;
+pub const THUMB: f32 = 64.0;
 /// The thumbnails part's height.
 pub const THUMBS_HEIGHT: f32 = THUMB + 8.0;
 /// The track part's height.
-pub const TRACK_HEIGHT: f32 = 20.0;
-/// The gap between thumbnails.
-const GAP: f32 = 4.0;
+pub const TRACK_HEIGHT: f32 = 16.0;
+/// The gap between thumbnails: none, so they tile the strip edge to edge.
+const GAP: f32 = 0.0;
+
+/// How wide each tile of a strip `width` wide is, for `count` steps whose thumbnails are at
+/// least `thumb` wide: the strip shared evenly between the thumbnails that fit.
+#[must_use]
+pub fn tile_width(count: usize, width: f32, thumb: f32) -> f32 {
+    let shown = slots(count, width, thumb).len();
+    if shown == 0 {
+        return 0.0;
+    }
+    width / shown as f32
+}
 
 /// The step under `x`, for a track `width` wide holding `count` steps placed evenly from its
 /// left edge to its right edge.
@@ -176,73 +187,101 @@ impl<'a, Message> Timeline<'a, Message> {
         }
     }
 
-    /// The span steps sit along: the whole track, or the thumbnails inset by half a
-    /// thumbnail so each one is centred over its tick.
-    fn span(&self, bounds: Rectangle) -> Rectangle {
+    /// The steps that get a tile in a strip `width` wide, and how wide each tile is.
+    fn tiles(&self, width: f32) -> (Vec<usize>, f32) {
+        let count = self.ticks.len();
+        let thumb = thumb_width(&self.frames);
+        (slots(count, width, thumb), tile_width(count, width, thumb))
+    }
+
+    /// The step under `x` in a strip starting at `left` and `width` wide.
+    fn index_at(&self, x: f32, left: f32, width: f32) -> usize {
+        let count = self.ticks.len();
         if self.part == Part::Track {
-            return bounds;
+            return index_at(x - left, width, count);
         }
-        let inset = (thumb_width(&self.frames) / 2.0).min(bounds.width / 2.0);
-        Rectangle {
-            x: bounds.x + inset,
-            width: (bounds.width - 2.0 * inset).max(0.0),
-            ..bounds
+        let (shown, tile) = self.tiles(width);
+        if tile <= 0.0 {
+            return 0;
         }
+        let slot =
+            (((x - left) / tile).floor().max(0.0) as usize).min(shown.len().saturating_sub(1));
+        shown.get(slot).copied().unwrap_or(0)
     }
 
     fn draw_thumbnails(&self, renderer: &mut iced::Renderer, tokens: &Tokens, bounds: Rectangle) {
-        let count = self.ticks.len();
-        let thumb = thumb_width(&self.frames);
-        let span = self.span(bounds);
-        for index in slots(count, bounds.width, thumb) {
-            let centre = span.x + position_of(index, span.width, count);
+        let (shown, tile) = self.tiles(bounds.width);
+        let failed_tone = tokens.destructive;
+        for (slot, index) in shown.iter().copied().enumerate() {
             let outer = Rectangle {
-                x: centre - thumb / 2.0,
+                x: bounds.x + slot as f32 * tile,
                 y: bounds.y + 4.0,
-                width: thumb,
+                width: tile,
                 height: THUMB,
             };
             let selected = index == self.current;
             let hovered = self.hovered == Some(index);
             let failed = self.ticks.get(index) == Some(&Tick::Failed);
-            renderer.fill_quad(
-                renderer::Quad {
-                    bounds: outer,
-                    border: Border {
-                        color: match (selected, hovered, failed) {
-                            (true, _, _) => tokens.primary,
-                            (false, true, _) => tokens.ring,
-                            (false, false, true) => tokens.destructive,
-                            _ => tokens.border,
-                        },
-                        width: if selected || hovered { 2.0 } else { 1.0 },
-                        radius: 4.0.into(),
+            if selected || hovered {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: outer,
+                        ..renderer::Quad::default()
                     },
-                    ..renderer::Quad::default()
-                },
-                mix(tokens.background, tokens.muted, 0.8),
-            );
+                    mix(
+                        tokens.background,
+                        tokens.primary,
+                        if selected { 0.12 } else { 0.06 },
+                    ),
+                );
+            }
+            if slot > 0 {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: Rectangle {
+                            x: outer.x,
+                            y: outer.y + 6.0,
+                            width: 1.0,
+                            height: (outer.height - 12.0).max(0.0),
+                        },
+                        ..renderer::Quad::default()
+                    },
+                    tokens.border,
+                );
+            }
+            let inner = Rectangle {
+                x: outer.x + 4.0,
+                y: outer.y + 3.0,
+                width: (outer.width - 8.0).max(0.0),
+                height: (outer.height - 6.0).max(0.0),
+            };
             let Some(frame) = self.frames.get(index).copied().flatten() else {
                 continue;
             };
-            let inner = Rectangle {
-                x: outer.x + 2.0,
-                y: outer.y + 2.0,
-                width: (outer.width - 4.0).max(0.0),
-                height: (outer.height - 4.0).max(0.0),
-            };
             let fitted = centred(frame.logical_size(), inner);
             renderer.draw_image(image::Image::new(frame.handle.clone()), fitted, inner);
-            if !selected && !hovered {
+            let edge = match (selected, failed) {
+                (true, _) => Some((tokens.primary, 2.0)),
+                (false, true) => Some((failed_tone, 2.0)),
+                (false, false) => Some((tokens.border, 1.0)),
+            };
+            if let Some((colour, width)) = edge {
                 renderer.fill_quad(
                     renderer::Quad {
-                        bounds: fitted,
+                        bounds: Rectangle {
+                            x: fitted.x - width,
+                            y: fitted.y - width,
+                            width: fitted.width + 2.0 * width,
+                            height: fitted.height + 2.0 * width,
+                        },
+                        border: Border {
+                            color: colour,
+                            width,
+                            radius: 2.0.into(),
+                        },
                         ..renderer::Quad::default()
                     },
-                    Color {
-                        a: if tokens.is_dark { 0.3 } else { 0.15 },
-                        ..tokens.background
-                    },
+                    Color::TRANSPARENT,
                 );
             }
         }
@@ -283,7 +322,7 @@ impl<'a, Message> Timeline<'a, Message> {
         for (index, tick) in self.ticks.iter().enumerate() {
             let x = bounds.x + position_of(index, bounds.width, count);
             let (colour, height) = match tick {
-                Tick::Passed => (tokens.muted_foreground, 8.0),
+                Tick::Passed => (crate::style::muted_ink(tokens), 8.0),
                 Tick::Failed => (tokens.destructive, 14.0),
             };
             renderer.fill_quad(
@@ -397,10 +436,10 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Timeline<'_, Message> {
     ) {
         let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
-        let span = self.span(bounds);
         let count = self.ticks.len();
+        let at = |x: f32| self.index_at(x, bounds.x, bounds.width);
         let select = |state: &mut State, x: f32, shell: &mut Shell<'_, Message>| {
-            let index = index_at(x - span.x, span.width, count);
+            let index = at(x);
             if state.last != Some(index) && index != self.current {
                 shell.publish((self.on_select)(index));
             }
@@ -422,7 +461,7 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Timeline<'_, Message> {
                 }
                 let over = bounds
                     .contains(*position)
-                    .then(|| index_at(position.x - span.x, span.width, count))
+                    .then(|| at(position.x))
                     .filter(|_| count > 0);
                 if over != state.hovered {
                     state.hovered = over;
@@ -515,6 +554,17 @@ mod tests {
             [0],
             "a strip too narrow shows the first"
         );
+    }
+
+    #[test]
+    fn tiles_share_the_strip_edge_to_edge() {
+        assert_eq!(tile_width(3, 600.0, 60.0), 200.0);
+        assert_eq!(tile_width(100, 320.0, 60.0), 64.0);
+        assert_eq!(tile_width(0, 320.0, 60.0), 0.0);
+        let strip: Timeline<'_, ()> = thumbnails(vec![None; 3], vec![Tick::Passed; 3], 0, |_| ());
+        assert_eq!(strip.index_at(10.0, 0.0, 600.0), 0);
+        assert_eq!(strip.index_at(399.0, 0.0, 600.0), 1);
+        assert_eq!(strip.index_at(650.0, 0.0, 600.0), 2);
     }
 
     #[test]

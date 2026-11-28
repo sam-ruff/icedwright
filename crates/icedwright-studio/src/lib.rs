@@ -20,6 +20,7 @@ pub mod keys;
 pub mod model;
 pub mod recorder;
 pub mod review;
+pub mod runner;
 mod services;
 mod studio;
 pub mod style;
@@ -30,15 +31,23 @@ mod widgets;
 pub use error::StudioError;
 pub use frame::FrameImage;
 pub use services::{
-    Contents, Exports, FsExports, FsTraces, LiveApp, LiveHandle, LiveSnapshot, NoHeaded, Observed,
-    RemoteConnector, Services, SocketConnector, TraceSource, pick_socket,
+    Contents, Desktop, Exports, FsExports, FsTraces, LiveApp, LiveHandle, LiveSnapshot, NoHeaded,
+    Observed, PortalDesktop, RemoteConnector, Services, SocketConnector, TraceSource, pick_socket,
 };
 pub use studio::{
-    Appearance, CoverageView, HeadedStatus, HeadedTest, HeadedView, InspectorView, Message, Mode,
-    Notice, RecorderView, ReviewView, StartMode, Studio, TraceView,
+    Appearance, CoverageView, HeadedStatus, HeadedTest, HeadedView, InspectorView, Listener,
+    Message, Mode, Notice, RecorderView, ReviewView, StartMode, Studio, TestResult, TraceView,
+    WorkspaceTests,
 };
 
 use iced::Font;
+
+/// The faces studio draws with, bundled into the binary so a real window looks like the
+/// harness's renders on any machine: Inter for text and JetBrains Mono for code.
+pub const FONTS: &[&[u8]] = icedwright::fonts::BUNDLED;
+
+/// Studio's text face.
+pub const SANS: Font = Font::with_name("Inter");
 
 /// Studio as an iced program, for `main` and for studio's own icedwright tests.
 pub fn program(
@@ -46,8 +55,8 @@ pub fn program(
     start: StartMode,
     appearance: Appearance,
 ) -> iced::Application<impl iced::Program<State = Studio, Message = Message, Theme = iced::Theme>> {
-    let _ = iced_cube::theme::set_font(Font::with_name("Inter"));
-    iced::application(
+    let _ = iced_cube::theme::set_font(SANS);
+    let mut application = iced::application(
         move || Studio::new(services.clone(), start.clone(), appearance),
         Studio::update,
         Studio::view,
@@ -55,5 +64,34 @@ pub fn program(
     .title(Studio::title)
     .subscription(Studio::subscription)
     .theme(Studio::theme)
-    .default_font(Font::with_name("Inter"))
+    .default_font(SANS);
+    for font in FONTS {
+        application = application.font(*font);
+    }
+    application
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A font's family as its name table spells it in UTF-16, as TrueType stores it.
+    fn names(font: &[u8], family: &str) -> bool {
+        let wide: Vec<u8> = family.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        font.windows(wide.len()).any(|w| w == wide.as_slice())
+    }
+
+    #[test]
+    fn the_binary_carries_the_text_and_code_faces_it_names() {
+        let family = |font: Font| match font.family {
+            iced::font::Family::Name(name) => name,
+            _ => "",
+        };
+        for wanted in [family(SANS), family(style::MONO)] {
+            assert!(
+                FONTS.iter().any(|font| names(font, wanted)),
+                "no bundled font is {wanted}"
+            );
+        }
+    }
 }

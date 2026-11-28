@@ -16,9 +16,10 @@ use icedwright_semantics::SemanticTree;
 use icedwright_studio::coverage::FsCoverage;
 use icedwright_studio::headed::{ConnectionId, HeadedEvent, HeadedListener, HeadedReply};
 use icedwright_studio::review::FsSnapshots;
+use icedwright_studio::runner::{RunEvent, RunRequest, TestCase, TestRunner};
 use icedwright_studio::{
-    Appearance, Contents, Exports, LiveApp, LiveHandle, LiveSnapshot, Message, NoHeaded, Observed,
-    RemoteConnector, Services, StartMode, Studio, StudioError, TraceSource,
+    Appearance, Contents, Desktop, Exports, LiveApp, LiveHandle, LiveSnapshot, Message, NoHeaded,
+    Observed, RemoteConnector, Services, StartMode, Studio, StudioError, TraceSource,
 };
 use icedwright_trace::{TraceConfig, TraceMode};
 use todo::store::MemoryStore;
@@ -164,6 +165,36 @@ impl TraceSource for FakeTraces {
         let bytes = self.0.clone();
         async move { Ok(bytes) }.boxed()
     }
+
+    fn discover(&self, _: PathBuf) -> BoxFuture<'static, Result<Vec<PathBuf>, StudioError>> {
+        async { Ok(Vec::new()) }.boxed()
+    }
+}
+
+/// Serves one trace's bytes for any path, and lists `found` as the traces on disk.
+#[derive(Debug, Clone)]
+pub struct ListedTraces {
+    pub bytes: Vec<u8>,
+    pub found: Vec<PathBuf>,
+}
+
+impl TraceSource for ListedTraces {
+    fn read(&self, path: &Path) -> BoxFuture<'static, Result<Vec<u8>, StudioError>> {
+        let bytes = self.bytes.clone();
+        let path = path.display().to_string();
+        async move {
+            if path.contains("damaged") {
+                return Ok(b"PK\x03\x04 this is not a trace".to_vec());
+            }
+            Ok(bytes)
+        }
+        .boxed()
+    }
+
+    fn discover(&self, _: PathBuf) -> BoxFuture<'static, Result<Vec<PathBuf>, StudioError>> {
+        let found = self.found.clone();
+        async move { Ok(found) }.boxed()
+    }
 }
 
 /// A trace source whose read never finishes, so studio stays on its loading state.
@@ -173,6 +204,61 @@ pub struct Forever;
 impl TraceSource for Forever {
     fn read(&self, _: &Path) -> BoxFuture<'static, Result<Vec<u8>, StudioError>> {
         futures::future::pending().boxed()
+    }
+
+    fn discover(&self, _: PathBuf) -> BoxFuture<'static, Result<Vec<PathBuf>, StudioError>> {
+        async { Ok(Vec::new()) }.boxed()
+    }
+}
+
+/// A desktop whose save dialog accepts the suggested path, whose open dialog picks
+/// `picked`, and which records the folders it was asked to open.
+#[derive(Debug, Clone, Default)]
+pub struct FakeDesktop {
+    pub picked: Option<PathBuf>,
+    pub opened: Arc<Mutex<Vec<PathBuf>>>,
+}
+
+impl Desktop for FakeDesktop {
+    fn pick_trace(&self, _: PathBuf) -> BoxFuture<'static, Result<Option<PathBuf>, StudioError>> {
+        let picked = self.picked.clone();
+        async move { Ok(picked) }.boxed()
+    }
+
+    fn save_as(
+        &self,
+        suggested: PathBuf,
+    ) -> BoxFuture<'static, Result<Option<PathBuf>, StudioError>> {
+        async move { Ok(Some(suggested)) }.boxed()
+    }
+
+    fn open_folder(&self, dir: PathBuf) -> BoxFuture<'static, Result<(), StudioError>> {
+        if let Ok(mut opened) = self.opened.lock() {
+            opened.push(dir);
+        }
+        async { Ok(()) }.boxed()
+    }
+}
+
+/// A runner that lists `tests` and reports `events` for any run, recording each request.
+#[derive(Debug, Clone, Default)]
+pub struct FakeRunner {
+    pub tests: Vec<TestCase>,
+    pub events: Vec<RunEvent>,
+    pub runs: Arc<Mutex<Vec<RunRequest>>>,
+}
+
+impl TestRunner for FakeRunner {
+    fn list(&self) -> BoxFuture<'static, Result<Vec<TestCase>, StudioError>> {
+        let tests = self.tests.clone();
+        async move { Ok(tests) }.boxed()
+    }
+
+    fn run(&self, request: RunRequest) -> BoxStream<'static, RunEvent> {
+        if let Ok(mut runs) = self.runs.lock() {
+            runs.push(request);
+        }
+        futures::stream::iter(self.events.clone()).boxed()
     }
 }
 
@@ -200,6 +286,34 @@ impl LiveApp for FakeApp {
     }
 }
 
+/// [`FakeApp`] whose recording stays open after its session, as a real app's does until the
+/// person stops it.
+#[derive(Debug, Clone)]
+pub struct StillRecording(pub FakeApp);
+
+impl LiveApp for StillRecording {
+    fn snapshot(&self) -> BoxFuture<'static, Result<LiveSnapshot, StudioError>> {
+        self.0.snapshot()
+    }
+
+    fn record(&self) -> BoxFuture<'static, Result<BoxStream<'static, Observed>, StudioError>> {
+        let session = self.0.session.clone();
+        async move {
+            Ok(futures::stream::iter(session)
+                .chain(futures::stream::pending())
+                .boxed())
+        }
+        .boxed()
+    }
+}
+
+impl RemoteConnector for StillRecording {
+    fn connect(&self, _: Option<PathBuf>) -> BoxFuture<'static, Result<LiveHandle, StudioError>> {
+        let app: Arc<dyn LiveApp> = Arc::new(self.clone());
+        async move { Ok(LiveHandle(app)) }.boxed()
+    }
+}
+
 impl RemoteConnector for FakeApp {
     fn connect(&self, _: Option<PathBuf>) -> BoxFuture<'static, Result<LiveHandle, StudioError>> {
         let app: Arc<dyn LiveApp> = Arc::new(self.clone());
@@ -221,8 +335,14 @@ impl FakeHeaded {
 }
 
 impl HeadedListener for FakeHeaded {
+    /// Says it listens, as the socket listener does once bound, then sends the events; a
+    /// script that starts with a failure stands for a socket that could not open.
     fn listen(&self) -> BoxStream<'static, HeadedEvent> {
-        futures::stream::iter(self.events.clone()).boxed()
+        let refused = matches!(self.events.first(), Some(HeadedEvent::Failed(_)));
+        let listening = (!refused).then(|| {
+            HeadedEvent::Listening(PathBuf::from("/run/user/1000/icedwright/studio.sock"))
+        });
+        futures::stream::iter(listening.into_iter().chain(self.events.clone())).boxed()
     }
 
     fn reply(
@@ -347,6 +467,8 @@ pub fn services_with(
         snapshots: Arc::new(FsSnapshots::new(nowhere.clone(), nowhere, false)),
         coverage: Arc::new(FsCoverage),
         exports: Arc::new(exports),
+        desktop: Arc::new(FakeDesktop::default()),
+        runner: Arc::new(FakeRunner::default()),
     }
 }
 

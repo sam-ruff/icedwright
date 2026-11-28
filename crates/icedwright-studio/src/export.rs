@@ -20,6 +20,17 @@ pub fn duration(value: VirtualDuration) -> String {
     format!("{:.1} s", ms as f64 / 1000.0)
 }
 
+/// `n` and the noun for it: "1 step", "2 steps", "3 matches". `noun` is the singular, and
+/// takes a regular English plural.
+#[must_use]
+pub fn count(n: usize, noun: &str) -> String {
+    if n == 1 {
+        return format!("1 {noun}");
+    }
+    let es = ["ch", "sh", "s", "x"].iter().any(|end| noun.ends_with(end));
+    format!("{n} {noun}{}", if es { "es" } else { "s" })
+}
+
 /// The steps as a Markdown table, for a bug report or a review.
 #[must_use]
 pub fn step_list(test: &str, steps: &[StepModel]) -> String {
@@ -115,6 +126,15 @@ mod tests {
     use super::*;
     use crate::fixture;
     use crate::model::TraceModel;
+
+    #[test]
+    fn counts_agree_with_their_number() {
+        assert_eq!(count(0, "message"), "0 messages");
+        assert_eq!(count(1, "message"), "1 message");
+        assert_eq!(count(3, "step"), "3 steps");
+        assert_eq!(count(2, "match"), "2 matches");
+        assert_eq!(count(0, "match"), "0 matches");
+    }
 
     #[test]
     fn durations_read_as_people_say_them() {

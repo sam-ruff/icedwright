@@ -27,6 +27,12 @@ pub enum StudioError {
     /// A coverage file could not be read.
     #[error("{0}")]
     Coverage(String),
+    /// The workspace's tests could not be listed or run.
+    #[error("{0}")]
+    Runner(String),
+    /// A file dialog or the file manager failed.
+    #[error("{0}")]
+    Desktop(String),
     /// A part of studio that is not built yet.
     #[error("{0}")]
     NotBuilt(&'static str),

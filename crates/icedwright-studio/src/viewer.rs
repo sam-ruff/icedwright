@@ -188,7 +188,14 @@ pub enum ViewerMessage {
     Details(split_pane::Event),
     /// Stops picking, or clears what was picked.
     Escape,
+    /// Shows or hides the details dock.
+    ToggleDetails,
+    /// Draws the snapshot at this many screen pixels per frame pixel, or fitted when `None`.
+    Zoom(Option<f32>),
 }
+
+/// The closest and furthest the snapshot zooms.
+pub const ZOOM_RANGE: (f32, f32) = (0.25, 8.0);
 
 /// One step viewer.
 #[derive(Debug, Clone)]
@@ -219,6 +226,10 @@ pub struct Viewer {
     pub panes: split_pane::State,
     /// The split between the snapshot and the details.
     pub details: split_pane::State,
+    /// Whether the details dock under the snapshot is shown.
+    pub details_open: bool,
+    /// The snapshot's zoom: screen pixels per frame pixel, or fitted when `None`.
+    pub zoom: Option<f32>,
 }
 
 impl Default for Viewer {
@@ -235,8 +246,10 @@ impl Default for Viewer {
             divider: 0.5,
             filter: String::new(),
             narrow: NarrowPane::Snapshot,
-            panes: split_pane::State::new(0.28).min(Extent::Pixels(240.0), Extent::Pixels(360.0)),
-            details: split_pane::State::new(0.56).min(Extent::Pixels(220.0), Extent::Pixels(160.0)),
+            panes: split_pane::State::new(0.3).min(Extent::Pixels(280.0), Extent::Pixels(360.0)),
+            details: split_pane::State::new(0.7).min(Extent::Pixels(200.0), Extent::Pixels(120.0)),
+            details_open: true,
+            zoom: None,
         }
     }
 }
@@ -334,6 +347,9 @@ impl Viewer {
             .map(|rect| Outline::new(rect, Mark::Target))
             .into_iter()
             .collect();
+        if step.acted_on().is_none() {
+            outlines.extend(step.closest().map(|rect| Outline::new(rect, Mark::Closest)));
+        }
         if let Some(tree) = &tree {
             outlines.extend(
                 self.query(tree)
@@ -436,6 +452,10 @@ impl Viewer {
             }
             ViewerMessage::Details(event) => {
                 let _ = self.details.update(event);
+            }
+            ViewerMessage::ToggleDetails => self.details_open = !self.details_open,
+            ViewerMessage::Zoom(zoom) => {
+                self.zoom = zoom.map(|z| z.clamp(ZOOM_RANGE.0, ZOOM_RANGE.1));
             }
             ViewerMessage::Escape => {
                 if self.picking {

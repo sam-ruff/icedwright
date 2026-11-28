@@ -98,7 +98,7 @@ fn a_trace_opens_at_its_failing_step_with_one_list_entry_per_step() -> icedwrigh
     let banner = get_by_role(role::Alert).name(TextMatch::contains("Water the beans"));
     expect(ui.locate(banner.nth(0))).to_be_visible()?;
     expect(ui.get_by_role(role::Status).name("Failed")).to_be_visible()?;
-    expect(ui.get_by_role(role::Status).name("Step 4 of 4  34 ms")).to_be_visible()?;
+    expect(ui.get_by_role(role::Status).name("Step 4 of 4  ·  34 ms")).to_be_visible()?;
     Ok(())
 }
 
@@ -261,7 +261,7 @@ fn the_picker_shows_the_locator_under_the_pointer_and_picks_it() -> icedwright::
     ui.get_by_role(role::ListItem).name(add.as_str()).click()?;
     ui.keyboard().press(chord!("p"))?;
     assert!(ui.state().trace().viewer.picking);
-    expect(ui.get_by_role(role::Button).name("Picking")).to_be_visible()?;
+    expect(ui.get_by_role(role::ToggleButton).name("Pick locator")).to_be_pressed()?;
     let at = add_on_snapshot(&mut ui)?;
     ui.get_by_role(role::Image)
         .name("Snapshot")
@@ -505,12 +505,10 @@ fn a_damaged_trace_is_reported() -> icedwright::Result {
         StartMode::Trace(PathBuf::from("broken.iwtrace")),
         common::DESKTOP,
     )?;
+    expect(ui.get_by_role(role::Alert))
+        .to_have_accessible_name("broken.iwtrace is not a trace this studio can read")?;
     expect(ui.get_by_role(role::Alert)).to_contain_text(TextMatch::contains("corrupt archive"))?;
-    expect(
-        ui.get_by_role(role::Heading)
-            .name("That trace could not be opened"),
-    )
-    .to_be_visible()?;
+    expect(ui.get_by_role(role::Button).name("Open a trace")).to_be_enabled()?;
     Ok(())
 }
 
@@ -526,5 +524,113 @@ fn a_trace_still_being_read_says_so() -> icedwright::Result {
     )?;
     expect(ui.get_by_role(role::Status).name("Opening slow.iwtrace")).to_be_visible()?;
     expect(ui.get_by_role(role::List).name("Steps")).to_have_count(0)?;
+    Ok(())
+}
+
+/// How many different colours the snapshot pane draws.
+fn snapshot_colours(
+    ui: &mut Harness<impl TestProgram<State = Studio, Message = Message>>,
+) -> icedwright::Result<usize> {
+    let bounds = ui
+        .get_by_role(role::Image)
+        .name("Snapshot")
+        .resolve()?
+        .node()
+        .map(|n| n.bounds)
+        .ok_or_else(|| icedwright::Error::other(std::io::Error::other("no snapshot")))?;
+    let window = ui.main_window()?.id();
+    let frame = ui.render(window)?;
+    let crop = frame
+        .crop(Logical(icedwright::units::Rect::new(
+            Point::new(bounds.x, bounds.y),
+            Size::new(bounds.width, bounds.height),
+        )))
+        .map_err(icedwright::Error::other)?;
+    let colours: std::collections::BTreeSet<&[u8]> = crop.rgba().chunks(4).collect();
+    Ok(colours.len())
+}
+
+// milestone: Traces and studio
+#[test]
+fn the_snapshot_shows_at_actual_size_and_fits_again_and_the_dock_folds() -> icedwright::Result {
+    let mut ui = open("zoom")?;
+    expect(ui.get_by_role(role::ToggleButton).name("Fit to pane")).to_be_pressed()?;
+    ui.keyboard().press(chord!("="))?;
+    assert_eq!(ui.state().trace().viewer.zoom, Some(1.0));
+    expect(ui.get_by_role(role::ToggleButton).name("Actual size")).to_be_pressed()?;
+    let actual = snapshot_colours(&mut ui)?;
+    assert!(
+        actual > 8,
+        "at actual size the snapshot still draws the app, not a blank pane ({actual} colours)"
+    );
+    ui.get_by_role(role::ToggleButton)
+        .name("Fit to pane")
+        .click()?;
+    assert_eq!(ui.state().trace().viewer.zoom, None);
+    assert!(
+        snapshot_colours(&mut ui)? > 8,
+        "fitted again, the snapshot draws the app"
+    );
+    ui.get_by_role(role::Button).name("Hide details").click()?;
+    expect(ui.get_by_role(role::TabPanel)).to_have_count(0)?;
+    ui.keyboard().press(chord!("d"))?;
+    expect(ui.get_by_role(role::TabPanel).name("Call")).to_be_visible()?;
+    Ok(())
+}
+
+/// A session whose `expect` names an item that is not there, next to one that nearly is.
+fn misspelt_item(dir: &std::path::Path) -> icedwright::Result<()> {
+    let program = todo::program(
+        Box::new(todo::store::MemoryStore::new(Vec::new())),
+        todo::Annotations::On,
+    );
+    let mut ui = Harness::builder(program)
+        .size((640.0, 480.0))
+        .trace(
+            icedwright_trace::TraceConfig::new()
+                .mode(icedwright_trace::TraceMode::Always)
+                .out_dir(dir),
+        )
+        .build()?;
+    ui.get_by_test_id(todo::Ids::NewItem)
+        .into_role::<role::TextBox>()
+        .fill("Buy milk")?;
+    ui.get_by_role(role::Button).name("Add").click()?;
+    let missing = expect(ui.get_by_role(role::ListItem).name("Buy milks"))
+        .timeout(VirtualDuration::from_millis(100))
+        .to_be_visible();
+    if missing.is_ok() {
+        return Err(icedwright::Error::other(std::io::Error::other(
+            "the misspelt item must not be found",
+        )));
+    }
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn a_failure_says_why_up_front_and_outlines_the_closest_node() -> icedwright::Result {
+    let trace = common::record_trace("misspelt", misspelt_item)?;
+    let mut ui = common::studio(
+        common::services(trace, common::no_app(), None),
+        StartMode::Trace(PathBuf::from("misspelt.iwtrace")),
+        common::DESKTOP,
+    )?;
+    let reason = "Expected visible, received not attached; closest: listitem \"Buy milk\"";
+    expect(
+        ui.get_by_role(role::Alert)
+            .get_by_role(role::Text)
+            .name(reason),
+    )
+    .to_be_visible()?;
+    let viewer = &ui.state().trace().viewer;
+    let outlines = viewer.outlines(ui.state().trace().steps());
+    assert!(
+        outlines.iter().any(|o| o.mark == Mark::Closest),
+        "the failing step outlines the node its locator came closest to"
+    );
+    let call = get_by_role(role::TabPanel).name("Call");
+    expect(ui.locate(call.get_by_role(role::Alert)))
+        .to_contain_text(TextMatch::contains("Received: not attached"))?;
     Ok(())
 }
