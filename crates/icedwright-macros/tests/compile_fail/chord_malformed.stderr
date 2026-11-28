@@ -1,0 +1,52 @@
+error: expected a modifier or key on both sides of `+`; write `Plus` for the + key
+  --> tests/compile_fail/chord_malformed.rs:21:27
+   |
+21 |     let _ = chord!(Ctrl + + K);
+   |                           ^
+
+error: `Shift` is a modifier, and a chord must end with a key; write `Key(Shift)` for the Shift key itself
+  --> tests/compile_fail/chord_malformed.rs:22:27
+   |
+22 |     let _ = chord!(Ctrl + Shift);
+   |                           ^^^^^
+
+error: a chord has one key, after its modifiers, but `B` follows the key `A`
+  --> tests/compile_fail/chord_malformed.rs:23:31
+   |
+23 |     let _ = chord!(Ctrl + A + B);
+   |                               ^
+
+error: expected `+` between the parts of a chord, found `S`
+  --> tests/compile_fail/chord_malformed.rs:24:25
+   |
+24 |     let _ = chord!(Ctrl Shift K);
+   |                         ^^^^^
+
+error: the Control modifier is given twice
+  --> tests/compile_fail/chord_malformed.rs:25:27
+   |
+25 |     let _ = chord!(Ctrl + Ctrl + K);
+   |                           ^^^^
+
+error: unknown key code `KeyQQ`; did you mean `KeyQ`?
+  --> tests/compile_fail/chord_malformed.rs:26:32
+   |
+26 |     let _ = chord!(Ctrl + Code(KeyQQ));
+   |                                ^^^^^
+
+error: empty chord; expected modifiers and a key, such as `Control+S`
+  --> tests/compile_fail/chord_malformed.rs:10:9
+   |
+10 |         $crate::__private::chord_impl!($crate, $($chord)*)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+27 |     let _ = chord!();
+   |             -------- in this macro invocation
+   |
+   = note: this error originates in the macro `$crate::__private::chord_impl` which comes from the expansion of the macro `chord` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: a keystroke is a single key, but `+` follows it
+  --> tests/compile_fail/chord_malformed.rs:28:29
+   |
+28 |     let _ = keystroke!(Ctrl + K);
+   |                             ^

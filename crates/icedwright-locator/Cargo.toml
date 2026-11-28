@@ -1,0 +1,36 @@
+[package]
+name = "icedwright-locator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "icedwright locators: queries by role, name, text and test id over a semantic tree, with strict resolution, suggestions and the selector syntax"
+
+[features]
+# `Locator::to_rust`, for the recorder.
+codegen = ["dep:syn"]
+
+[dependencies]
+icedwright-probe = { workspace = true }
+icedwright-semantics = { workspace = true }
+icedwright-types = { workspace = true }
+regex = "1.13.2"
+strsim = "0.11.1"
+syn = { version = "3.0.10", default-features = false, features = ["full", "parsing", "printing"], optional = true }
+thiserror = "2.0.21"
+
+[dev-dependencies]
+icedwright-protocol = { workspace = true }
+insta = "1.49.0"
+prettyplease = "0.3.0"
+proptest = "1.12.0"
+trybuild = "1.0.125"
+
+[[test]]
+name = "compile_fail"
+path = "tests/compile_fail.rs"
+test = false
+
+[lints]
+workspace = true

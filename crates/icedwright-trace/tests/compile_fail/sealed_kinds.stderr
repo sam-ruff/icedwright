@@ -1,0 +1,83 @@
+error[E0277]: the trait bound `MyId: icedwright_trace::ids::sealed::Sealed` is not satisfied
+ --> tests/compile_fail/sealed_kinds.rs:6:16
+  |
+6 | impl RawId for MyId {
+  |                ^^^^ unsatisfied trait bound
+  |
+help: the trait `icedwright_trace::ids::sealed::Sealed` is not implemented for `MyId`
+ --> tests/compile_fail/sealed_kinds.rs:4:1
+  |
+4 | struct MyId(u64);
+  | ^^^^^^^^^^^
+help: the following other types implement trait `icedwright_trace::ids::sealed::Sealed`
+ --> src/ids.rs
+  |
+  |           impl sealed::Sealed for $name {}
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |           |
+  |           `RawSubscriptionId`
+  |           `RawTaskId`
+  |           `RawWidgetId`
+  |           `RawWindowId`
+...
+  | / raw_id!(
+  | |     /// The counter value inside an iced `window::Id`.
+  | |     RawWindowId => WindowOrdinal, 0
+  | | );
+  | |_- in this macro invocation
+  | / raw_id!(
+  | |     /// The counter value inside an iced `widget::Id::unique()`.
+  | |     RawWidgetId => WidgetOrdinal, 1
+  | | );
+  | |_- in this macro invocation
+  | / raw_id!(
+  | |     /// The harness executor's id for a task.
+  | |     RawTaskId => TaskOrdinal, 2
+  | | );
+  | |_- in this macro invocation
+  | / raw_id!(
+  | |     /// The harness's id for a subscription.
+  | |     RawSubscriptionId => SubscriptionOrdinal, 3
+  | | );
+  | |_- in this macro invocation
+note: required by a bound in `RawId`
+ --> src/ids.rs
+  |
+  | pub trait RawId: Copy + sealed::Sealed {
+  |                         ^^^^^^^^^^^^^^ required by this bound in `RawId`
+  = note: `RawId` is a "sealed trait", because to implement it you also need to implement `icedwright_trace::ids::sealed::Sealed`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+  = help: the following types implement the trait:
+            icedwright_trace::RawWindowId
+            icedwright_trace::RawWidgetId
+            icedwright_trace::RawTaskId
+            icedwright_trace::RawSubscriptionId
+  = note: this error originates in the macro `raw_id` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Svg: icedwright_trace::blob::sealed::Sealed` is not satisfied
+  --> tests/compile_fail/sealed_kinds.rs:20:16
+   |
+20 | impl Media for Svg {
+   |                ^^^ unsatisfied trait bound
+   |
+help: the trait `icedwright_trace::blob::sealed::Sealed` is not implemented for `Svg`
+  --> tests/compile_fail/sealed_kinds.rs:18:1
+   |
+18 | enum Svg {}
+   | ^^^^^^^^
+help: the following other types implement trait `icedwright_trace::blob::sealed::Sealed`
+  --> src/blob.rs
+   |
+   | impl sealed::Sealed for Yaml {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Yaml`
+...
+   | impl sealed::Sealed for Png {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `icedwright_trace::Png`
+note: required by a bound in `Media`
+  --> src/blob.rs
+   |
+   | pub trait Media: sealed::Sealed {
+   |                  ^^^^^^^^^^^^^^ required by this bound in `Media`
+   = note: `Media` is a "sealed trait", because to implement it you also need to implement `icedwright_trace::blob::sealed::Sealed`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             icedwright_trace::Yaml
+             icedwright_trace::Png

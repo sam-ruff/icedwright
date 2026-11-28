@@ -1,0 +1,33 @@
+error[E0277]: `icedwright::role::TextBox` cannot be checked
+ --> tests/compile_fail/checked_on_textbox.rs:6:57
+  |
+6 |     expect(ui.get_by_role(role::TextBox).name("Title")).to_be_checked()
+  |                                                         ^^^^^^^^^^^^^ this role has no checked state
+  |
+  = help: the trait `Checkable` is not implemented for `icedwright::role::TextBox`
+  = note: narrow an untyped handle with `.into_role::<role::CheckBox>()`, or use a role that implements `Checkable`
+  = help: the following other types implement trait `Checkable`:
+            icedwright::role::CheckBox
+            icedwright::role::MenuItemCheckBox
+            icedwright::role::MenuItemRadio
+            icedwright::role::RadioButton
+            icedwright::role::Switch
+            icedwright::role::TreeItem
+note: required by a bound in `icedwright::Expect::<'_, P, R>::to_be_checked`
+ --> src/expect/mod.rs
+  |
+  |                   pub fn $name(self, $($arg: $ty),*) -> Result $(where R: $bound)? {
+  |                                                                           ^^^^^^ required by this bound in `Expect::<'_, P, R>::to_be_checked`
+...
+  | / matchers! {
+  | |     /// The locator resolves to exactly one node.
+  | |     fn to_be_attached() => Assertion::Attached;
+  | |     /// The node is attached, not hidden, and has a visible part.
+... |
+  | |     fn to_be_checked() where R: Checkable => Assertion::Checked(Checked::True);
+  | |        ------------- required by a bound in this associated function
+... |
+  | |     fn to_be_editable() where R: Editable => Assertion::Editable;
+  | | }
+  | |_- in this macro invocation
+  = note: this error originates in the macro `matchers` (in Nightly builds, run with -Z macro-backtrace for more info)

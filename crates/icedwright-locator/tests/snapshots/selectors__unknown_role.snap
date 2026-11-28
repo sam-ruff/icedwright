@@ -1,0 +1,7 @@
+---
+source: crates/icedwright-locator/tests/selectors.rs
+expression: "message(r#\"role=buton[name=\"Delete\"]\"#)"
+---
+unknown role "buton". Did you mean "button"?
+role=buton[name="Delete"]
+     ^^^^^

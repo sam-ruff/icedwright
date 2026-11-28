@@ -1,0 +1,37 @@
+error[E0277]: the trait bound `Teleport: icedwright_protocol::request::sealed::Sealed` is not satisfied
+ --> tests/compile_fail/request_is_sealed.rs:7:18
+  |
+7 | impl Request for Teleport {
+  |                  ^^^^^^^^ unsatisfied trait bound
+  |
+help: the trait `icedwright_protocol::request::sealed::Sealed` is not implemented for `Teleport`
+ --> tests/compile_fail/request_is_sealed.rs:5:1
+  |
+5 | struct Teleport;
+  | ^^^^^^^^^^^^^^^
+  = help: the following other types implement trait `icedwright_protocol::request::sealed::Sealed`:
+            icedwright_protocol::Bye
+            icedwright_protocol::Drive
+            icedwright_protocol::Focus
+            icedwright_protocol::Hello
+            icedwright_protocol::HoldTask
+            icedwright_protocol::Input
+            icedwright_protocol::Inspect
+            icedwright_protocol::NextTask
+          and $N others
+note: required by a bound in `icedwright_protocol::Request`
+ --> src/request.rs
+  |
+  | pub trait Request: Serialize + DeserializeOwned + sealed::Sealed {
+  |                                                   ^^^^^^^^^^^^^^ required by this bound in `Request`
+  = note: `Request` is a "sealed trait", because to implement it you also need to implement `icedwright_protocol::request::sealed::Sealed`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+  = help: the following types implement the trait:
+            icedwright_protocol::Hello
+            icedwright_protocol::Snapshot
+            icedwright_protocol::Input
+            icedwright_protocol::Screenshot
+            icedwright_protocol::Windows
+            icedwright_protocol::Focus
+            icedwright_protocol::Drive
+            icedwright_protocol::Release
+          and $N others

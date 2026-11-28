@@ -1,0 +1,28 @@
+[package]
+name = "icedwright-probe-macros"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Derives for icedwright-probe: typed test ids and the Messages variant table"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1.0.107"
+quote = "1.0.47"
+syn = { version = "3.0.10", features = ["full", "extra-traits"] }
+
+[[test]]
+name = "compile_fail"
+path = "tests/compile_fail.rs"
+test = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+icedwright-probe = { workspace = true }
+trybuild = "1.0.125"

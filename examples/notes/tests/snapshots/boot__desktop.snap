@@ -1,0 +1,25 @@
+---
+source: examples/notes/tests/boot.rs
+expression: window_yaml(&mut wide)?
+---
+- generic "Drag area":
+  - text: Notes
+- toolbar "Notes":
+  - button "Refresh":
+    - text: Refresh
+  - button "Save" [disabled]:
+    - text: Save
+  - button "Import":
+    - text: Import
+  - button "About":
+    - text: About
+- navigation "Notes":
+  - scrollview:
+    - list "Notes":
+      - listitem "Garden plan" [selected=false] [position=1] [set-size=2]:
+        - link "Garden plan":
+          - text: Garden plan
+      - listitem "Reading list" [selected=false] [position=2] [set-size=2]:
+        - link "Reading list":
+          - text: Reading list
+- text: Pick a note to read it.

@@ -1,0 +1,17 @@
+error: a `&mut Harness<..>` parameter needs `app = ...` on the test or its suite, so the macro knows which program to boot
+ --> tests/compile_fail/test_harness_without_app.rs:7:20
+  |
+7 | fn no_app(ui: &mut Harness<impl TestProgram>) {
+  |                    ^^^^^^^
+
+error: `config` changes the harness configuration, so it needs `app = ...` on the test or its suite
+  --> tests/compile_fail/test_harness_without_app.rs:15:20
+   |
+15 | #[icedwright::test(config = configure)]
+   |                    ^^^^^^
+
+error: cannot find macro `phones_and_tablts` in this scope
+  --> tests/compile_fail/test_harness_without_app.rs:18:29
+   |
+18 | #[icedwright::test(matrix = phones_and_tablts)]
+   |                             ^^^^^^^^^^^^^^^^^

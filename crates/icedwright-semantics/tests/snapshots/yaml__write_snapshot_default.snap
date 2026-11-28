@@ -1,0 +1,19 @@
+---
+source: crates/icedwright-semantics/tests/yaml.rs
+expression: "yaml::write(&tree, root(&tree), &YamlOptions::default())"
+---
+- toolbar "Tools" [inert]:
+  - button "Undo" [disabled] [inert]:
+    - text [inert]: Undo
+- dialog "Delete item?" [modal]:
+  - heading "Delete item?" [level=2]:
+    - text: Delete item?
+  - text: Water the beans will be removed.
+  - button "Cancel":
+    - text: Cancel
+  - button "Delete":
+    - text: Delete
+- textbox "New item" [focused] [focusable] [inert] [placeholder="What needs doing?"]: Sow the leeks
+- slider "Volume" [inert] [value=0.5] [min=0] [max=1]
+- treeitem "Roadmap" [checked=mixed] [expanded=false] [inert] [level=1] [position=1] [set-size=3] [description="Next quarter"] [tooltip="A project"] [prop:unsaved="true"]:
+  - text [inert]: Roadmap

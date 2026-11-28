@@ -1,0 +1,35 @@
+---
+source: examples/todo/tests/tree.rs
+expression: "common::window_yaml(&mut h)?"
+---
+- text [inert]: New item
+- textbox "New item" [focused=false] [focusable] [inert] [placeholder="What needs doing?"]: ""
+- button "Add" [inert]:
+  - text [inert]: Add
+- togglebutton "All" [pressed] [inert]:
+  - text [inert]: All
+- togglebutton "Active" [pressed=false] [inert]:
+  - text [inert]: Active
+- togglebutton "Completed" [pressed=false] [inert]:
+  - text [inert]: Completed
+- checkbox "Show completed" [checked] [inert]
+- combobox "Sort" [inert]: ""
+- button "Reload" [busy=false] [inert]:
+  - text [inert]: Reload
+- scrollview [inert]:
+  - list "Todos" [inert]:
+    - listitem "Buy milk" [inert] [position=1] [set-size=2]:
+      - checkbox "Buy milk" [checked=false] [inert]
+      - button "Delete" [inert]:
+        - text [inert]: Delete
+    - listitem "Water the beans" [inert] [position=2] [set-size=2]:
+      - checkbox "Water the beans" [checked=false] [inert]
+      - button "Delete" [inert]:
+        - text [inert]: Delete
+- scrim:
+  - dialog "Delete Buy milk?" [modal]:
+    - text: Delete Buy milk?
+    - button "Delete":
+      - text: Delete
+    - button "Cancel":
+      - text: Cancel

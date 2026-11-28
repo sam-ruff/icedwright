@@ -1,0 +1,25 @@
+[package]
+name = "examples-counter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "counter"
+
+[[bin]]
+name = "counter"
+path = "src/main.rs"
+
+[dependencies]
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland"] }
+icedwright-probe.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+icedwright.workspace = true

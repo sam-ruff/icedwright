@@ -1,0 +1,21 @@
+error[E0277]: the trait bound `Locator<icedwright_locator::role::Link>: IntoLocator<icedwright_locator::role::Button>` is not satisfied
+ --> tests/compile_fail/or_needs_one_role.rs:4:42
+  |
+4 |     let _ = get_by_role(role::Button).or(get_by_role(role::Link));
+  |                                       -- ^^^^^^^^^^^^^^^^^^^^^^^ the trait `IntoLocator<icedwright_locator::role::Button>` is not implemented for `Locator<icedwright_locator::role::Link>`
+  |                                       |
+  |                                       required by a bound introduced by this call
+  |
+help: the following other types implement trait `IntoLocator<R>`
+ --> src/locator.rs
+  |
+  | impl<R: RoleKind> IntoLocator<R> for Locator<R> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Locator<R>`
+...
+  | impl<R: RoleKind> IntoLocator<R> for &Locator<R> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `&Locator<R>`
+note: required by a bound in `or`
+ --> src/locator.rs
+  |
+  |     fn or(self, other: impl IntoLocator<Self::Role>) -> Self::With<Self::Role> {
+  |                             ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Scope::or`

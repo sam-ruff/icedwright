@@ -1,0 +1,38 @@
+error[E0308]: mismatched types
+ --> tests/compile_fail/logical_physical_mix.rs:6:45
+  |
+6 |     let _ = Logical(Point::new(1.0, 2.0)) + Physical::new(Vector::new(1.0, 1.0));
+  |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Logical<Vector<{float}>>`, found `Physical<Vector<{float}>>`
+  |
+  = note: expected struct `Logical<icedwright_types::Vector<{float}>>`
+             found struct `Physical<icedwright_types::Vector<{float}>>`
+
+error[E0308]: mismatched types
+ --> tests/compile_fail/logical_physical_mix.rs:7:12
+  |
+7 |     resize(Physical::new(Size::new(10.0, 10.0)));
+  |     ------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Logical<Size>`, found `Physical<Size<{float}>>`
+  |     |
+  |     arguments to this function are incorrect
+  |
+  = note: expected struct `Logical<Size>`
+             found struct `Physical<Size<{float}>>`
+note: function defined here
+ --> tests/compile_fail/logical_physical_mix.rs:3:4
+  |
+3 | fn resize(_: Logical<Size>) {}
+  |    ^^^^^^ ----------------
+
+error[E0369]: cannot multiply `Physical<Point<{float}>>` by `ScaleFactor`
+ --> tests/compile_fail/logical_physical_mix.rs:8:49
+  |
+8 |     let _ = Physical::new(Point::new(1.0, 2.0)) * icedwright_types::ScaleFactor::TWO;
+  |             ----------------------------------- ^ ---------------------------------- ScaleFactor
+  |             |
+  |             Physical<Point<{float}>>
+  |
+note: `Physical<Point<{float}>>` does not implement `Mul<ScaleFactor>`
+ --> src/units.rs
+  |
+  | pub struct Physical<T>(T);
+  | ^^^^^^^^^^^^^^^^^^^^^^ `Physical<Point<{float}>>` is defined in another crate

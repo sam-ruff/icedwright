@@ -1,0 +1,86 @@
+# The docs site. Pages live in site/ and code samples are included from examples/ and from
+# compile-fail cases under crates/, which is why this file sits at the repository root.
+# The nav and exclude_docs block is written by `cargo xtask gen-docs nav` from site/nav.toml.
+
+[project]
+site_name = "icedwright"
+site_url = "https://sam-ruff.github.io/icedwright/"
+site_description = "Playwright-style tests for iced 0.14 applications."
+repo_url = "https://github.com/sam-ruff/icedwright"
+edit_uri = "edit/main/site/"
+docs_dir = "site"
+site_dir = "site-build"
+extra_css = ["assets/extra.css"]
+extra_javascript = ["assets/extra.js"]
+# generated:nav:start
+nav = [
+  { "Start here" = [{ "Introduction" = "index.md" }, { "How it works" = "how-it-works.md" }, { "Your first test" = "first-test.md" }] },
+  { "Guides" = [{ "Finding widgets" = "guides/finding-widgets.md" }, { "Clicking and typing" = "guides/clicking-and-typing.md" }, { "Assertions" = "guides/assertions.md" }, { "Time" = "guides/time.md" }, { "Annotating your app" = "guides/annotating-your-app.md" }, { "Adopting icedwright in an existing app" = "guides/adopting-icedwright-in-an-existing-app.md" }, { "What the compiler checks" = "guides/what-the-compiler-checks.md" }, { "Running in CI" = "guides/running-in-ci.md" }, { "Troubleshooting" = "guides/troubleshooting.md" }, { "Coming from iced_test" = "guides/coming-from-iced-test.md" }, { "Tasks and side effects" = "guides/tasks-and-side-effects.md" }, { "Multiple windows" = "guides/multiple-windows.md" }, { "Snapshots" = "guides/snapshots.md" }, { "Sizes, scale factors and themes" = "guides/sizes-scale-factors-and-themes.md" }, { "Debugging a failure" = "guides/debugging-a-failure.md" }, { "Recording a test" = "guides/recording-a-test.md" }, { "Accessibility audits" = "guides/accessibility-audits.md" }, { "Exploring and coverage" = "guides/exploring-and-coverage.md" }, { "Component tests" = "guides/component-tests.md" }, { "Driving a running app" = "guides/driving-a-running-app.md" }, { "Agents and MCP" = "guides/agents-and-mcp.md" }] },
+  { "Reference" = [{ "Harness" = "reference/harness.md" }, { "Locator" = "reference/locator.md" }, { "Selectors" = "reference/selectors.md" }, { "Roles and states" = "reference/roles-and-states.md" }, { "Expect" = "reference/expect.md" }, { "Environment variables" = "reference/environment-variables.md" }, { "Errors" = "reference/errors.md" }, { "Compile errors" = "reference/compile-errors.md" }, { "Tasks" = "reference/tasks.md" }, { "Fakes" = "reference/fakes.md" }, { "Test macro" = "reference/test-macro.md" }, { "Snapshots" = "reference/snapshots.md" }, { "Command line" = "reference/command-line.md" }, { "Trace format" = "reference/trace-format.md" }, { "Remote protocol" = "reference/remote-protocol.md" }, { "MCP tools" = "reference/mcp-tools.md" }] },
+  { "Examples" = [{ "counter" = "examples/counter.md" }, { "widget-zoo" = "examples/widget-zoo.md" }, { "todo" = "examples/todo.md" }, { "notes" = "examples/notes.md" }, { "motion" = "examples/motion.md" }, { "blocking" = "examples/blocking.md" }, { "leaky" = "examples/leaky.md" }, { "windows" = "examples/windows.md" }, { "cube" = "examples/cube.md" }, { "faults" = "examples/faults.md" }, { "remote-demo" = "examples/remote-demo.md" }] },
+  { "Project" = [{ "Status" = "status.md" }, { "Changelog" = "https://github.com/sam-ruff/icedwright/blob/main/CHANGELOG.md" }, { "Contributing" = "contributing.md" }] },
+]
+exclude_docs = """
+hooks/
+*.toml
+"""
+# generated:nav:end
+
+[project.theme]
+language = "en"
+features = [
+  "content.action.edit",
+  "content.code.annotate",
+  "content.code.copy",
+  "content.tabs.link",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[project.plugins.llmstxt]
+full_output = "llms-full.txt"
+markdown_description = "Playwright-style tests for iced 0.14 applications."
+preprocess = "site/hooks/llms_preprocess.py"
+
+[project.plugins.llmstxt.sections]
+# generated:llms:start
+"Start here" = ["index.md", "how-it-works.md", "first-test.md"]
+"Guides" = ["guides/finding-widgets.md", "guides/clicking-and-typing.md", "guides/assertions.md", "guides/time.md", "guides/annotating-your-app.md", "guides/adopting-icedwright-in-an-existing-app.md", "guides/what-the-compiler-checks.md", "guides/running-in-ci.md", "guides/troubleshooting.md", "guides/coming-from-iced-test.md", "guides/tasks-and-side-effects.md", "guides/multiple-windows.md", "guides/snapshots.md", "guides/sizes-scale-factors-and-themes.md", "guides/debugging-a-failure.md", "guides/recording-a-test.md", "guides/accessibility-audits.md", "guides/exploring-and-coverage.md", "guides/component-tests.md", "guides/driving-a-running-app.md", "guides/agents-and-mcp.md"]
+"Reference" = ["reference/harness.md", "reference/locator.md", "reference/selectors.md", "reference/roles-and-states.md", "reference/expect.md", "reference/environment-variables.md", "reference/errors.md", "reference/compile-errors.md", "reference/tasks.md", "reference/fakes.md", "reference/test-macro.md", "reference/snapshots.md", "reference/command-line.md", "reference/trace-format.md", "reference/remote-protocol.md", "reference/mcp-tools.md"]
+"Examples" = ["examples/counter.md", "examples/widget-zoo.md", "examples/todo.md", "examples/notes.md", "examples/motion.md", "examples/blocking.md", "examples/leaky.md", "examples/windows.md", "examples/cube.md", "examples/faults.md", "examples/remote-demo.md"]
+"Project" = ["status.md", "contributing.md"]
+# generated:llms:end
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.superfences = {}
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true
+pymdownx.snippets.base_path = ["examples", "crates"]
+pymdownx.snippets.check_paths = true
+pymdownx.snippets.dedent_subsections = true

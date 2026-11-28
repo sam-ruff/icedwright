@@ -1,0 +1,19 @@
+error[E0277]: the trait bound `String: From<CheckError>` is not satisfied
+ --> tests/compile_fail/driver_error_without_check_error.rs:9:18
+  |
+9 |     type Error = String;
+  |                  ^^^^^^ the trait `From<CheckError>` is not implemented for `String`
+  |
+  = help: `String` implements trait `From<T>`:
+            From<&String>
+            From<&mut str>
+            From<&str>
+            From<Box<str>>
+            From<Cow<'_, str>>
+            From<char>
+            From<smol_str::SmolStr>
+note: required by a bound in `icedwright_check::Driver::Error`
+ --> src/retry.rs
+  |
+  |     type Error: From<CheckError>;
+  |                 ^^^^^^^^^^^^^^^^ required by this bound in `Driver::Error`

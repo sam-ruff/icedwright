@@ -1,0 +1,7 @@
+---
+source: examples/widget-zoo/tests/errors.rs
+expression: error.to_string()
+---
+click on get_by_test_id(Ids::Annotated).get_by_role(role::Button).name("Disabled") was not sent
+
+  It did not become actionable within 0.200s of virtual time (2 attempts). The last attempt found: window "Widget zoo" / #annotated / button "Disabled" is not enabled, according to an annotation

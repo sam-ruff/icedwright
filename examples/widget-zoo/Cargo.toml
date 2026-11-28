@@ -1,0 +1,28 @@
+[package]
+name = "examples-widget-zoo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "widget_zoo"
+
+[[bin]]
+name = "widget-zoo"
+path = "src/main.rs"
+
+[dependencies]
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland", "markdown", "canvas", "qr_code", "svg", "image-without-codecs"] }
+icedwright-probe.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+icedwright.workspace = true
+icedwright-audit = { path = "../../crates/icedwright-audit" }
+icedwright-semantics.workspace = true
+insta = "1.49.0"

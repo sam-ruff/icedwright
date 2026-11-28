@@ -1,0 +1,127 @@
+name: Scheduled
+
+# Weekly checks for failures that do not come from a commit. A failure notifies the owner by
+# GitHub's usual workflow-failure email and never blocks a merge.
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  newest-stable:
+    name: Newest stable Rust
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 60
+    # Overrides rust-toolchain.toml on purpose, to see a compiler release break the build before
+    # the pin moves. Compile-fail cases are left out: their messages change with the compiler.
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal
+      - name: Tools
+        run: scripts/ci/install-tools.sh cargo-nextest
+      - name: Test
+        run: |
+          cargo nextest run --locked --workspace --all-features
+          cargo test --locked --workspace --all-features --lib
+          cargo test --locked --workspace --all-features --doc
+
+  updated-dependencies:
+    name: Latest compatible dependencies
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install
+      - name: Tools
+        run: scripts/ci/install-tools.sh cargo-nextest
+      - name: Update
+        run: cargo update
+      - name: Test
+        run: |
+          cargo nextest run --workspace --all-features
+          cargo test --workspace --all-features --lib
+          cargo test --workspace --all-features --doc
+      - name: Upload the updated lock file
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: updated-cargo-lock
+          path: Cargo.lock
+
+  advisories:
+    name: Advisories
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install
+      - name: Tools
+        run: scripts/ci/install-tools.sh cargo-deny
+      - name: Advisories
+        run: cargo deny --locked check advisories
+
+  fresh-seeds:
+    name: Fresh proptest seeds
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install
+      - name: Tools
+        run: scripts/ci/install-tools.sh cargo-nextest
+      - name: Properties and exploration with random seeds
+        run: cargo nextest run --locked --workspace --all-features --no-fail-fast
+        env:
+          ICEDWRIGHT_SEED: random
+      - name: Upload seeds and shrunk cases
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fresh-seeds
+          path: |
+            target/icedwright
+            **/proptest-regressions
+          if-no-files-found: ignore
+
+  site:
+    name: Docs site with the newest Zensical and external links
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.12.21"
+      - name: Tools
+        run: scripts/ci/install-tools.sh lychee
+      - name: Build with the newest Zensical
+        run: uvx zensical build --strict --clean
+      - name: External links
+        run: lychee --no-progress --exclude-path 'site-build/404\.html' site-build
+
+  windows:
+    name: Windows
+    uses: ./.github/workflows/windows.yml

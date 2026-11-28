@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: two requests share a METHOD
+ --> tests/compile_fail/duplicate_method.rs:5:15
+  |
+5 | const _: () = assert!(methods_unique(METHODS), "two requests share a METHOD");
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here

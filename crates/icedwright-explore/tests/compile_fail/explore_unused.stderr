@@ -1,0 +1,16 @@
+error: unused `Explore` that must be used
+  --> tests/compile_fail/explore_unused.rs:19:5
+   |
+19 |     Explore::new(launch).cases(8);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: an exploration does nothing until it is run
+note: the lint level is defined here
+  --> tests/compile_fail/explore_unused.rs:2:9
+   |
+ 2 | #![deny(unused_must_use)]
+   |         ^^^^^^^^^^^^^^^
+help: use `let _ = ...` to ignore the resulting value
+   |
+19 |     let _ = Explore::new(launch).cases(8);
+   |     +++++++

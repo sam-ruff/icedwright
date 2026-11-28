@@ -1,0 +1,36 @@
+error[E0277]: `icedwright::role::Button` has no options to select
+ --> tests/compile_fail/select_option_on_button.rs:6:47
+  |
+6 |     ui.get_by_role(role::Button).name("Save").select_option("Red")?;
+  |                                               ^^^^^^^^^^^^^ this role owns no options
+  |
+  = help: the trait `Selectable` is not implemented for `icedwright::role::Button`
+  = note: narrow an untyped handle with `.into_role::<role::ComboBox>()`, or use a role that implements `Selectable`
+help: the following other types implement trait `Selectable`
+ --> $WORKSPACE/crates/icedwright-types/src/role.rs
+  |
+  |               $(impl $capability for $variant {})*
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                 |
+  |                 `icedwright::role::ComboBox`
+  |                 `icedwright::role::ListBox`
+  |                 `icedwright::role::RadioGroup`
+  |                 `icedwright::role::TabList`
+...
+  | / roles! {
+  | |     /// A top-level window. Every tree has one per window as its root.
+  | |     Window { selector: "window", aria: None, accesskit: "Window", click_target: false, capabilities: [] }
+  | |     /// A container with no meaning of its own.
+... |
+  | |     Unknown { selector: "unknown", aria: None, accesskit: "Unknown", click_target: false, capabilities: [] }
+  | | }
+  | |_- in this macro invocation
+note: required by a bound in `actions::handle::<impl Handle<'h, P, R>>::select_option`
+ --> src/actions/handle.rs
+  |
+  |     pub fn select_option(&mut self, option: impl Into<OptionMatch>) -> Result<Done>
+  |            ------------- required by a bound in this associated function
+  |     where
+  |         R: Selectable,
+  |            ^^^^^^^^^^ required by this bound in `actions::handle::<impl Handle<'h, P, R>>::select_option`
+  = note: this error originates in the macro `roles` (in Nightly builds, run with -Z macro-backtrace for more info)

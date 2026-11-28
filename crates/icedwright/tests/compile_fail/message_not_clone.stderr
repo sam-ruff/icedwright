@@ -1,0 +1,35 @@
+error[E0277]: the trait bound `Message: Clone` is not satisfied
+  --> tests/compile_fail/message_not_clone.rs:16:13
+   |
+16 |     let _ = icedwright::Harness::new(program);
+   |             ^^^^^^^^^^^^^^^^^^^ the trait `Clone` is not implemented for `Message`
+   |
+   = note: required for `Application<impl Program<State = u32, Message = Message, Theme = iced::Theme>>` to implement `TestProgram`
+note: required by a bound in `icedwright::Harness`
+  --> src/harness/mod.rs
+   |
+   | pub struct Harness<P: TestProgram> {
+   |                       ^^^^^^^^^^^ required by this bound in `Harness`
+help: consider annotating `Message` with `#[derive(Clone)]`
+   |
+ 4 + #[derive(Clone)]
+ 5 | enum Message {
+   |
+
+error[E0277]: the trait bound `Message: Clone` is not satisfied
+  --> tests/compile_fail/message_not_clone.rs:16:13
+   |
+16 |     let _ = icedwright::Harness::new(program);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `Clone` is not implemented for `Message`
+   |
+   = note: required for `Application<impl Program<State = u32, Message = Message, Theme = iced::Theme>>` to implement `TestProgram`
+note: required by a bound in `icedwright::Harness`
+  --> src/harness/mod.rs
+   |
+   | pub struct Harness<P: TestProgram> {
+   |                       ^^^^^^^^^^^ required by this bound in `Harness`
+help: consider annotating `Message` with `#[derive(Clone)]`
+   |
+ 4 + #[derive(Clone)]
+ 5 | enum Message {
+   |

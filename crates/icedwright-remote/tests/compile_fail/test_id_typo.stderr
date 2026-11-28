@@ -1,0 +1,13 @@
+error[E0599]: no variant, associated function, or constant named `Sav` found for enum `Ids` in the current scope
+  --> tests/compile_fail/test_id_typo.rs:10:37
+   |
+ 4 | enum Ids {
+   | -------- variant, associated function, or constant `Sav` not found for this enum
+...
+10 |     let _ = app.get_by_test_id(Ids::Sav).click()?;
+   |                                     ^^^ variant, associated function, or constant not found in `Ids`
+   |
+help: there is a variant with a similar name
+   |
+10 |     let _ = app.get_by_test_id(Ids::Save).click()?;
+   |                                        +

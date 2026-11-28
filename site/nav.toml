@@ -1,0 +1,327 @@
+# The site's navigation, in reading order. Each page is tagged with the milestone of the earliest
+# feature it documents (site/milestones.toml). `cargo xtask gen-docs nav` writes the built part
+# into zensical.toml, and `cargo xtask docs-check` fails on a page missing from this list.
+
+[[page]]
+group = "Start here"
+title = "Introduction"
+file = "index.md"
+milestone = "Core"
+
+[[page]]
+group = "Start here"
+title = "How it works"
+file = "how-it-works.md"
+milestone = "Core"
+
+[[page]]
+group = "Start here"
+title = "Your first test"
+file = "first-test.md"
+milestone = "Core"
+
+[[page]]
+group = "Guides"
+title = "Finding widgets"
+file = "guides/finding-widgets.md"
+milestone = "Core"
+
+[[page]]
+group = "Guides"
+title = "Clicking and typing"
+file = "guides/clicking-and-typing.md"
+milestone = "Core"
+
+[[page]]
+group = "Guides"
+title = "Assertions"
+file = "guides/assertions.md"
+milestone = "Core"
+
+[[page]]
+group = "Guides"
+title = "Time"
+file = "guides/time.md"
+milestone = "Core"
+
+[[page]]
+group = "Guides"
+title = "Annotating your app"
+file = "guides/annotating-your-app.md"
+milestone = "Core"
+
+[[page]]
+group = "Guides"
+title = "Adopting icedwright in an existing app"
+file = "guides/adopting-icedwright-in-an-existing-app.md"
+milestone = "Core"
+
+[[page]]
+group = "Guides"
+title = "What the compiler checks"
+file = "guides/what-the-compiler-checks.md"
+milestone = "Core"
+
+[[page]]
+group = "Guides"
+title = "Running in CI"
+file = "guides/running-in-ci.md"
+milestone = "Core"
+
+[[page]]
+group = "Guides"
+title = "Troubleshooting"
+file = "guides/troubleshooting.md"
+milestone = "Core"
+
+[[page]]
+group = "Guides"
+title = "Coming from iced_test"
+file = "guides/coming-from-iced-test.md"
+milestone = "Core"
+
+[[page]]
+group = "Guides"
+title = "Tasks and side effects"
+file = "guides/tasks-and-side-effects.md"
+milestone = "Core"
+
+[[page]]
+group = "Guides"
+title = "Multiple windows"
+file = "guides/multiple-windows.md"
+milestone = "Tasks, fakes and iced-cube"
+
+[[page]]
+group = "Guides"
+title = "Snapshots"
+file = "guides/snapshots.md"
+milestone = "Visual snapshots and the matrix"
+
+[[page]]
+group = "Guides"
+title = "Sizes, scale factors and themes"
+file = "guides/sizes-scale-factors-and-themes.md"
+milestone = "Visual snapshots and the matrix"
+
+[[page]]
+group = "Guides"
+title = "Debugging a failure"
+file = "guides/debugging-a-failure.md"
+milestone = "Traces and studio"
+
+[[page]]
+group = "Guides"
+title = "Recording a test"
+file = "guides/recording-a-test.md"
+milestone = "Traces and studio"
+
+[[page]]
+group = "Guides"
+title = "Accessibility audits"
+file = "guides/accessibility-audits.md"
+milestone = "Audits and exploration"
+
+[[page]]
+group = "Guides"
+title = "Exploring and coverage"
+file = "guides/exploring-and-coverage.md"
+milestone = "Audits and exploration"
+
+[[page]]
+group = "Guides"
+title = "Component tests"
+file = "guides/component-tests.md"
+milestone = "Audits and exploration"
+
+[[page]]
+group = "Guides"
+title = "Driving a running app"
+file = "guides/driving-a-running-app.md"
+milestone = "Remote and MCP"
+
+[[page]]
+group = "Guides"
+title = "Agents and MCP"
+file = "guides/agents-and-mcp.md"
+milestone = "Remote and MCP"
+
+[[page]]
+group = "Reference"
+title = "Harness"
+file = "reference/harness.md"
+milestone = "Core"
+
+[[page]]
+group = "Reference"
+title = "Locator"
+file = "reference/locator.md"
+milestone = "Core"
+
+[[page]]
+group = "Reference"
+title = "Selectors"
+file = "reference/selectors.md"
+milestone = "Core"
+
+[[page]]
+group = "Reference"
+title = "Roles and states"
+file = "reference/roles-and-states.md"
+milestone = "Core"
+
+[[page]]
+group = "Reference"
+title = "Expect"
+file = "reference/expect.md"
+milestone = "Core"
+
+[[page]]
+group = "Reference"
+title = "Environment variables"
+file = "reference/environment-variables.md"
+milestone = "Core"
+
+[[page]]
+group = "Reference"
+title = "Errors"
+file = "reference/errors.md"
+milestone = "Core"
+
+[[page]]
+group = "Reference"
+title = "Compile errors"
+file = "reference/compile-errors.md"
+milestone = "Core"
+
+[[page]]
+group = "Reference"
+title = "Tasks"
+file = "reference/tasks.md"
+milestone = "Core"
+
+[[page]]
+group = "Reference"
+title = "Fakes"
+file = "reference/fakes.md"
+milestone = "Tasks, fakes and iced-cube"
+
+[[page]]
+group = "Reference"
+title = "Test macro"
+file = "reference/test-macro.md"
+milestone = "Tasks, fakes and iced-cube"
+
+[[page]]
+group = "Reference"
+title = "Snapshots"
+file = "reference/snapshots.md"
+milestone = "Visual snapshots and the matrix"
+
+[[page]]
+group = "Reference"
+title = "Command line"
+file = "reference/command-line.md"
+milestone = "Visual snapshots and the matrix"
+
+[[page]]
+group = "Reference"
+title = "Trace format"
+file = "reference/trace-format.md"
+milestone = "Core"
+
+[[page]]
+group = "Reference"
+title = "Remote protocol"
+file = "reference/remote-protocol.md"
+milestone = "Remote and MCP"
+
+[[page]]
+group = "Reference"
+title = "MCP tools"
+file = "reference/mcp-tools.md"
+milestone = "Remote and MCP"
+
+[[page]]
+group = "Examples"
+title = "counter"
+file = "examples/counter.md"
+milestone = "Core"
+
+[[page]]
+group = "Examples"
+title = "widget-zoo"
+file = "examples/widget-zoo.md"
+milestone = "Core"
+
+[[page]]
+group = "Examples"
+title = "todo"
+file = "examples/todo.md"
+milestone = "Core"
+
+[[page]]
+group = "Examples"
+title = "notes"
+file = "examples/notes.md"
+milestone = "Core"
+
+[[page]]
+group = "Examples"
+title = "motion"
+file = "examples/motion.md"
+milestone = "Core"
+
+[[page]]
+group = "Examples"
+title = "blocking"
+file = "examples/blocking.md"
+milestone = "Core"
+
+[[page]]
+group = "Examples"
+title = "leaky"
+file = "examples/leaky.md"
+milestone = "Core"
+
+[[page]]
+group = "Examples"
+title = "windows"
+file = "examples/windows.md"
+milestone = "Tasks, fakes and iced-cube"
+
+[[page]]
+group = "Examples"
+title = "cube"
+file = "examples/cube.md"
+milestone = "Tasks, fakes and iced-cube"
+
+[[page]]
+group = "Examples"
+title = "faults"
+file = "examples/faults.md"
+milestone = "Audits and exploration"
+
+[[page]]
+group = "Examples"
+title = "remote-demo"
+file = "examples/remote-demo.md"
+milestone = "Remote and MCP"
+
+[[page]]
+group = "Project"
+title = "Status"
+file = "status.md"
+milestone = "Core"
+
+[[page]]
+group = "Project"
+title = "Changelog"
+url = "https://github.com/sam-ruff/icedwright/blob/main/CHANGELOG.md"
+milestone = "Core"
+
+[[page]]
+group = "Project"
+title = "Contributing"
+file = "contributing.md"
+milestone = "Core"

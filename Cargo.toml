@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "examples/*", "xtask"]
+exclude = ["examples/leaky"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.98.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/sam-ruff/icedwright"
+
+[workspace.dependencies]
+icedwright-types = { path = "crates/icedwright-types", version = "0.1.0" }
+icedwright-probe-macros = { path = "crates/icedwright-probe-macros", version = "=0.1.0" }
+icedwright-probe = { path = "crates/icedwright-probe", version = "0.1.0" }
+icedwright-protocol = { path = "crates/icedwright-protocol", version = "0.1.0" }
+icedwright-semantics = { path = "crates/icedwright-semantics", version = "=0.0.1" }
+icedwright-locator = { path = "crates/icedwright-locator", version = "=0.0.1" }
+icedwright-trace = { path = "crates/icedwright-trace", version = "=0.0.1" }
+icedwright-check = { path = "crates/icedwright-check", version = "=0.0.1" }
+icedwright-macros = { path = "crates/icedwright-macros", version = "=0.0.1" }
+icedwright = { path = "crates/icedwright", version = "=0.0.1" }
+icedwright-remote = { path = "crates/icedwright-remote", version = "=0.0.1" }
+icedwright-audit = { path = "crates/icedwright-audit", version = "=0.0.1" }
+icedwright-explore = { path = "crates/icedwright-explore", version = "=0.0.1" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(docsrs)"] }
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+unreachable = "warn"
+
+[patch.crates-io]
+icedwright-types = { path = "crates/icedwright-types" }
+icedwright-probe-macros = { path = "crates/icedwright-probe-macros" }
+icedwright-probe = { path = "crates/icedwright-probe" }
+icedwright-protocol = { path = "crates/icedwright-protocol" }

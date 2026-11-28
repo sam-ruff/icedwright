@@ -1,0 +1,26 @@
+[package]
+name = "icedwright-protocol"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Wire types for icedwright: the raw semantic tree a live app records and the typed remote protocol"
+
+[dependencies]
+icedwright-types = { workspace = true, features = ["serde"] }
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"
+
+[dev-dependencies]
+proptest = "1.12.0"
+serde_json = "1.0.154"
+trybuild = "1.0.125"
+
+[[test]]
+name = "compile_fail"
+path = "tests/compile_fail.rs"
+test = false
+
+[lints]
+workspace = true

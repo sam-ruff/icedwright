@@ -1,0 +1,10 @@
+error[E0308]: mismatched types
+ --> tests/compile_fail/text_is_not_a_button.rs:4:36
+  |
+4 |     let _: Locator<role::Button> = get_by_text("x");
+  |            ---------------------   ^^^^^^^^^^^^^^^^ expected `Locator<Button>`, found `Locator`
+  |            |
+  |            expected due to this
+  |
+  = note: expected struct `Locator<icedwright_locator::role::Button>`
+             found struct `Locator<AnyRole>`

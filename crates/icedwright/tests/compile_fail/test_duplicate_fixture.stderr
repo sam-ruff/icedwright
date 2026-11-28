@@ -1,0 +1,5 @@
+error: `TempDir` is already a parameter of this test; each fixture is built once per test, so take it once
+ --> tests/compile_fail/test_duplicate_fixture.rs:6:45
+  |
+6 | fn twice(dir: &TempDir, seed: Seed, again: &TempDir) {
+  |                                             ^^^^^^^

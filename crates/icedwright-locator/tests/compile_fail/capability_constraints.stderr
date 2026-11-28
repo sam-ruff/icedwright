@@ -1,0 +1,115 @@
+error[E0277]: `icedwright_locator::role::Link` cannot be expanded
+ --> tests/compile_fail/capability_constraints.rs:4:37
+  |
+4 |     let _ = get_by_role(role::Link).expanded(true);
+  |                                     ^^^^^^^^ this role has no expanded state
+  |
+  = help: the trait `Expandable` is not implemented for `icedwright_locator::role::Link`
+  = note: narrow an untyped handle with `.into_role::<role::TreeItem>()`, or use a role that implements `Expandable`
+  = help: the following other types implement trait `Expandable`:
+            icedwright_locator::role::Button
+            icedwright_locator::role::ComboBox
+            icedwright_locator::role::MenuItem
+            icedwright_locator::role::Row
+            icedwright_locator::role::TreeItem
+note: required by a bound in `expanded`
+ --> src/locator.rs
+  |
+  |     fn expanded(self, on: bool) -> Self::With<Self::Role>
+  |        -------- required by a bound in this associated function
+  |     where
+  |         Self::Role: role::Expandable,
+  |                     ^^^^^^^^^^^^^^^^ required by this bound in `Scope::expanded`
+
+error[E0277]: `icedwright_locator::role::CheckBox` has no pressed state
+ --> tests/compile_fail/capability_constraints.rs:5:41
+  |
+5 |     let _ = get_by_role(role::CheckBox).pressed(true);
+  |                                         ^^^^^^^ only toggle buttons are pressed or not
+  |
+  = help: the trait `Pressable` is not implemented for `icedwright_locator::role::CheckBox`
+  = note: narrow an untyped handle with `.into_role::<role::ToggleButton>()`, or use a role that implements `Pressable`
+help: the trait `Pressable` is implemented for `icedwright_locator::role::ToggleButton`
+ --> $WORKSPACE/crates/icedwright-types/src/role.rs
+  |
+  |               $(impl $capability for $variant {})*
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  | / roles! {
+  | |     /// A top-level window. Every tree has one per window as its root.
+  | |     Window { selector: "window", aria: None, accesskit: "Window", click_target: false, capabilities: [] }
+  | |     /// A container with no meaning of its own.
+... |
+  | |     Unknown { selector: "unknown", aria: None, accesskit: "Unknown", click_target: false, capabilities: [] }
+  | | }
+  | |_- in this macro invocation
+note: required by a bound in `pressed`
+ --> src/locator.rs
+  |
+  |     fn pressed(self, on: bool) -> Self::With<Self::Role>
+  |        ------- required by a bound in this associated function
+  |     where
+  |         Self::Role: role::Pressable,
+  |                     ^^^^^^^^^^^^^^^ required by this bound in `Scope::pressed`
+  = note: this error originates in the macro `roles` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `icedwright_locator::role::Button` cannot be selected
+ --> tests/compile_fail/capability_constraints.rs:6:39
+  |
+6 |     let _ = get_by_role(role::Button).selected(true);
+  |                                       ^^^^^^^^ this role is not a selectable item
+  |
+  = help: the trait `SelectableItem` is not implemented for `icedwright_locator::role::Button`
+  = note: narrow an untyped handle with `.into_role::<role::ListOption>()`, or use a role that implements `SelectableItem`
+  = help: the following other types implement trait `SelectableItem`:
+            icedwright_locator::role::Cell
+            icedwright_locator::role::ListItem
+            icedwright_locator::role::ListOption
+            icedwright_locator::role::Row
+            icedwright_locator::role::Tab
+            icedwright_locator::role::TreeItem
+note: required by a bound in `selected`
+ --> src/locator.rs
+  |
+  |     fn selected(self, on: bool) -> Self::With<Self::Role>
+  |        -------- required by a bound in this associated function
+  |     where
+  |         Self::Role: role::SelectableItem,
+  |                     ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Scope::selected`
+
+error[E0277]: `icedwright_locator::role::Link` has no level
+ --> tests/compile_fail/capability_constraints.rs:7:37
+  |
+7 |     let _ = get_by_role(role::Link).level(2);
+  |                                     ^^^^^ this role has no nesting level
+  |
+  = help: the trait `Leveled` is not implemented for `icedwright_locator::role::Link`
+  = note: narrow an untyped handle with `.into_role::<role::Heading>()`, or use a role that implements `Leveled`
+help: the following other types implement trait `Leveled`
+ --> $WORKSPACE/crates/icedwright-types/src/role.rs
+  |
+  |               $(impl $capability for $variant {})*
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                 |
+  |                 `icedwright_locator::role::Heading`
+  |                 `icedwright_locator::role::ListItem`
+  |                 `icedwright_locator::role::Row`
+  |                 `icedwright_locator::role::TreeItem`
+...
+  | / roles! {
+  | |     /// A top-level window. Every tree has one per window as its root.
+  | |     Window { selector: "window", aria: None, accesskit: "Window", click_target: false, capabilities: [] }
+  | |     /// A container with no meaning of its own.
+... |
+  | |     Unknown { selector: "unknown", aria: None, accesskit: "Unknown", click_target: false, capabilities: [] }
+  | | }
+  | |_- in this macro invocation
+note: required by a bound in `level`
+ --> src/locator.rs
+  |
+  |     fn level(self, level: u16) -> Self::With<Self::Role>
+  |        ----- required by a bound in this associated function
+  |     where
+  |         Self::Role: role::Leveled,
+  |                     ^^^^^^^^^^^^^ required by this bound in `Scope::level`
+  = note: this error originates in the macro `roles` (in Nightly builds, run with -Z macro-backtrace for more info)

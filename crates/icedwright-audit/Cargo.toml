@@ -1,0 +1,33 @@
+[package]
+name = "icedwright-audit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Accessibility audits for iced apps: WCAG 2.2 rules over the icedwright semantic tree and the rendered frame"
+
+[dependencies]
+iced_core = { version = "0.14.0", default-features = false }
+icedwright.workspace = true
+icedwright-check.workspace = true
+icedwright-locator.workspace = true
+icedwright-semantics.workspace = true
+icedwright-types.workspace = true
+strsim = "0.11.1"
+thiserror = "2.0.21"
+
+[[test]]
+name = "compile_fail"
+path = "tests/compile_fail.rs"
+test = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+examples-faults = { path = "../../examples/faults" }
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11"] }
+icedwright-probe.workspace = true
+icedwright-protocol.workspace = true
+trybuild = "1.0.125"

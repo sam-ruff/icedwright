@@ -1,0 +1,18 @@
+---
+source: examples/notes/tests/boot.rs
+expression: window_yaml(&mut narrow)?
+---
+- generic "Drag area":
+  - text: Notes
+- toolbar "Notes":
+  - button "Refresh":
+    - text: Refresh
+  - button "Save" [disabled]:
+    - text: Save
+  - button "Import":
+    - text: Import
+  - button "About":
+    - text: About
+- button "Show notes":
+  - text: Show notes
+- text: Pick a note to read it.

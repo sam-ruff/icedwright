@@ -1,0 +1,9 @@
+---
+source: examples/widget-zoo/tests/errors.rs
+expression: error.to_string()
+---
+click on get_by_role(role::TextBox) was not sent
+
+  An earlier press in this test was at 512,70, less than 6 px away in window coordinates. iced counts two presses on one widget under 6 px apart as a double click if they are less than 300 ms apart in real time (iced_core/src/mouse/click.rs:80), so this click could select a word on one run and place the caret on another. icedwright does not move presses in a text box, because the position sets the caret.
+
+  To focus the field, use focus(). To place the caret, use press(chord!(End)) or select_text_range(..), which use the keyboard.

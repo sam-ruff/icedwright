@@ -1,0 +1,33 @@
+error: unused `TraceConfig` that must be used
+  --> tests/compile_fail/unused_builders.rs:10:5
+   |
+10 |     config.clone().mode(TraceMode::Always);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+note: the lint level is defined here
+  --> tests/compile_fail/unused_builders.rs:1:9
+   |
+ 1 | #![deny(unused_must_use)]
+   |         ^^^^^^^^^^^^^^^
+help: use `let _ = ...` to ignore the resulting value
+   |
+10 |     let _ = config.clone().mode(TraceMode::Always);
+   |     +++++++
+
+error: unused `StepBuilder` that must be used
+  --> tests/compile_fail/unused_builders.rs:25:5
+   |
+25 | /     writer.begin_step(
+26 | |         StepKind::Advance {
+27 | |             by: VirtualDuration::ZERO,
+28 | |         },
+29 | |         location,
+30 | |         VirtualDuration::ZERO,
+31 | |     );
+   | |_____^
+   |
+   = note: a step is only recorded when `end` is called
+help: use `let _ = ...` to ignore the resulting value
+   |
+25 |     let _ = writer.begin_step(
+   |     +++++++

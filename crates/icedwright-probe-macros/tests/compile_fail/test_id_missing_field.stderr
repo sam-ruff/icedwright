@@ -1,0 +1,11 @@
+error: `{1}` names no field of `Delete`
+ --> tests/compile_fail/test_id_missing_field.rs:3:15
+  |
+3 |     #[test_id("delete-{1}")]
+  |               ^^^^^^^^^^^^
+
+error: `{column}` names no field of `Cell`
+ --> tests/compile_fail/test_id_missing_field.rs:5:15
+  |
+5 |     #[test_id("cell-{row}.{column}")]
+  |               ^^^^^^^^^^^^^^^^^^^^^

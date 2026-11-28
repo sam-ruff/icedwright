@@ -1,0 +1,59 @@
+[package]
+name = "icedwright-probe"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "What an iced app links for icedwright: semantic annotations, typed test ids and named tasks, all pass-through unless a feature turns them on"
+
+[features]
+# Annotations travel to the recorder. Turn on from dev-dependencies only.
+semantics = ["dep:icedwright-protocol"]
+# Named tasks report to a controller the harness installs.
+control = ["dep:pin-project-lite"]
+# The endpoint that lets another process drive the running app.
+remote = [
+    "semantics",
+    "control",
+    "dep:iced_program",
+    "dep:iced_winit",
+    "dep:serde_json",
+    "dep:futures",
+    "dep:serde",
+    "dep:rustix",
+]
+# Lets the endpoint open in a release build. Never turn on for a build you ship.
+remote-in-release = ["remote"]
+# Sends a client's keys through the OS keyboard (XTest on X11) when the client asks, so key
+# subscriptions hear them. Pure Rust, no D-Bus.
+os-keyboard = ["remote", "dep:x11rb"]
+
+[dependencies]
+icedwright-protocol = { workspace = true, optional = true }
+icedwright-types = { workspace = true, features = ["iced"] }
+icedwright-probe-macros = { workspace = true }
+iced_core = { version = "0.14", default-features = false }
+iced_program = { version = "0.14", default-features = false, optional = true }
+# Its default features are iced's: the X11 and Wayland backends.
+iced_winit = { version = "0.14", optional = true }
+serde_json = { version = "1.0.154", optional = true }
+futures = { version = "0.3.34", optional = true }
+serde = { version = "1.0.229", optional = true }
+rustix = { version = "1.1.6", default-features = false, features = ["std", "net", "process", "fs"], optional = true }
+x11rb = { version = "0.14.0", default-features = false, features = ["xtest"], optional = true }
+pin-project-lite = { version = "0.2.18", optional = true }
+
+[[test]]
+name = "compile_fail"
+path = "tests/compile_fail.rs"
+test = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+icedwright-protocol = { workspace = true }
+icedwright-types = { workspace = true }
+mockall = "0.15.0"
+trybuild = "1.0.125"

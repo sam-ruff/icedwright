@@ -1,0 +1,19 @@
+# nextest runs every test in its own process, which visual snapshots rely on: the font system is
+# process-wide, so one test per process keeps a snapshot independent of test order.
+#
+# No profile retries. A test that flakes fails the first time, and the race gets fixed.
+# The trybuild targets run only in the compile_fail job, with `cargo test --test compile_fail`.
+
+[profile.default]
+retries = 0
+default-filter = "not binary(compile_fail)"
+fail-fast = false
+
+# Tests marked #[ignore = "display: ..."], run under scripts/with-display.sh with
+# `--profile display --run-ignored only`. They open real windows on one display server and
+# wait on real time for conditions, so they run one at a time.
+[profile.display]
+retries = 0
+default-filter = "not binary(compile_fail)"
+fail-fast = false
+test-threads = 1

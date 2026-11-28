@@ -1,0 +1,22 @@
+error[E0277]: `icedwright_remote::role::Button` cannot be edited
+ --> tests/compile_fail/fill_on_button.rs:4:56
+  |
+4 |     let _ = app.get_by_role(role::Button).name("Save").fill("x")?;
+  |                                                        ^^^^ this role takes no typed text
+  |
+  = help: the trait `icedwright_remote::role::Editable` is not implemented for `icedwright_remote::role::Button`
+  = note: narrow an untyped handle with `.into_role::<role::TextBox>()`, or use a role that implements `Editable`
+  = help: the following other types implement trait `icedwright_remote::role::Editable`:
+            icedwright_remote::role::ComboBox
+            icedwright_remote::role::PasswordInput
+            icedwright_remote::role::SearchBox
+            icedwright_remote::role::SpinButton
+            icedwright_remote::role::TextBox
+note: required by a bound in `RemoteHandle::<'c, R>::fill`
+ --> src/handle.rs
+  |
+  |     pub fn fill(&mut self, text: &str) -> Result<ActionReport>
+  |            ---- required by a bound in this associated function
+  |     where
+  |         R: Editable,
+  |            ^^^^^^^^ required by this bound in `RemoteHandle::<'c, R>::fill`

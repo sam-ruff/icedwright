@@ -1,0 +1,39 @@
+error: unused `RemoteHandle` that must be used
+ --> tests/compile_fail/unused_must_use.rs:8:5
+  |
+8 |     app.get_by_role(role::Button).name("Save");
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a handle does nothing until it is acted on or passed to expect
+note: the lint level is defined here
+ --> tests/compile_fail/unused_must_use.rs:1:9
+  |
+1 | #![deny(unused_must_use)]
+  |         ^^^^^^^^^^^^^^^
+help: use `let _ = ...` to ignore the resulting value
+  |
+8 |     let _ = app.get_by_role(role::Button).name("Save");
+  |     +++++++
+
+error: unused `icedwright_remote::RemoteConfig` that must be used
+ --> tests/compile_fail/unused_must_use.rs:9:5
+  |
+9 |     RemoteConfig::default().timeout(Duration::from_secs(5));
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: use `let _ = ...` to ignore the resulting value
+  |
+9 |     let _ = RemoteConfig::default().timeout(Duration::from_secs(5));
+  |     +++++++
+
+error: unused `RemoteExpect` that must be used
+  --> tests/compile_fail/unused_must_use.rs:10:5
+   |
+10 |     expect(app.get_by_text("Saved"));
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: an expectation does nothing until a matcher is called
+help: use `let _ = ...` to ignore the resulting value
+   |
+10 |     let _ = expect(app.get_by_text("Saved"));
+   |     +++++++

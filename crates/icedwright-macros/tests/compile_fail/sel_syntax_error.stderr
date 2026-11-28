@@ -1,0 +1,7 @@
+error: expected `]`
+       role=button[name="Save"
+                              ^
+  --> tests/compile_fail/sel_syntax_error.rs:15:18
+   |
+15 |     let _ = sel!("role=button[name=\"Save\"");
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^

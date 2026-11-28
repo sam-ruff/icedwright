@@ -1,0 +1,207 @@
+error[E0277]: `icedwright_types::role::TextBox` has no options to select
+  --> tests/compile_fail/capabilities_missing.rs:14:19
+   |
+14 |     select_option(role::TextBox);
+   |     ------------- ^^^^^^^^^^^^^ this role owns no options
+   |     |
+   |     required by a bound introduced by this call
+   |
+   = help: the trait `Selectable` is not implemented for `icedwright_types::role::TextBox`
+   = note: narrow an untyped handle with `.into_role::<role::ComboBox>()`, or use a role that implements `Selectable`
+help: the following other types implement trait `Selectable`
+  --> src/role.rs
+   |
+   |               $(impl $capability for $variant {})*
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                 |
+   |                 `icedwright_types::role::ComboBox`
+   |                 `icedwright_types::role::ListBox`
+   |                 `icedwright_types::role::RadioGroup`
+   |                 `icedwright_types::role::TabList`
+...
+   | / roles! {
+   | |     /// A top-level window. Every tree has one per window as its root.
+   | |     Window { selector: "window", aria: None, accesskit: "Window", click_target: false, capabilities: [] }
+   | |     /// A container with no meaning of its own.
+...  |
+   | |     Unknown { selector: "unknown", aria: None, accesskit: "Unknown", click_target: false, capabilities: [] }
+   | | }
+   | |_- in this macro invocation
+note: required by a bound in `select_option`
+  --> tests/compile_fail/capabilities_missing.rs:5:21
+   |
+ 5 | fn select_option<R: Selectable>(_: R) {}
+   |                     ^^^^^^^^^^ required by this bound in `select_option`
+   = note: this error originates in the macro `roles` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `icedwright_types::role::Link` cannot be expanded
+  --> tests/compile_fail/capabilities_missing.rs:15:12
+   |
+15 |     expand(role::Link);
+   |     ------ ^^^^^^^^^^ this role has no expanded state
+   |     |
+   |     required by a bound introduced by this call
+   |
+   = help: the trait `Expandable` is not implemented for `icedwright_types::role::Link`
+   = note: narrow an untyped handle with `.into_role::<role::TreeItem>()`, or use a role that implements `Expandable`
+   = help: the following other types implement trait `Expandable`:
+             icedwright_types::role::Button
+             icedwright_types::role::ComboBox
+             icedwright_types::role::MenuItem
+             icedwright_types::role::Row
+             icedwright_types::role::TreeItem
+note: required by a bound in `expand`
+  --> tests/compile_fail/capabilities_missing.rs:6:14
+   |
+ 6 | fn expand<R: Expandable>(_: R) {}
+   |              ^^^^^^^^^^ required by this bound in `expand`
+
+error[E0277]: `icedwright_types::role::CheckBox` has no value range to set
+  --> tests/compile_fail/capabilities_missing.rs:16:15
+   |
+16 |     set_value(role::CheckBox);
+   |     --------- ^^^^^^^^^^^^^^ this role has no numeric range
+   |     |
+   |     required by a bound introduced by this call
+   |
+   = help: the trait `RangeValue` is not implemented for `icedwright_types::role::CheckBox`
+   = note: narrow an untyped handle with `.into_role::<role::Slider>()`, or use a role that implements `RangeValue`
+help: the following other types implement trait `RangeValue`
+  --> src/role.rs
+   |
+   |               $(impl $capability for $variant {})*
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                 |
+   |                 `icedwright_types::role::Slider`
+   |                 `icedwright_types::role::SpinButton`
+   |                 `icedwright_types::role::Splitter`
+...
+   | / roles! {
+   | |     /// A top-level window. Every tree has one per window as its root.
+   | |     Window { selector: "window", aria: None, accesskit: "Window", click_target: false, capabilities: [] }
+   | |     /// A container with no meaning of its own.
+...  |
+   | |     Unknown { selector: "unknown", aria: None, accesskit: "Unknown", click_target: false, capabilities: [] }
+   | | }
+   | |_- in this macro invocation
+note: required by a bound in `set_value`
+  --> tests/compile_fail/capabilities_missing.rs:7:17
+   |
+ 7 | fn set_value<R: RangeValue>(_: R) {}
+   |                 ^^^^^^^^^^ required by this bound in `set_value`
+   = note: this error originates in the macro `roles` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `icedwright_types::role::CheckBox` has no pressed state
+  --> tests/compile_fail/capabilities_missing.rs:17:19
+   |
+17 |     to_be_pressed(role::CheckBox);
+   |     ------------- ^^^^^^^^^^^^^^ only toggle buttons are pressed or not
+   |     |
+   |     required by a bound introduced by this call
+   |
+   = help: the trait `Pressable` is not implemented for `icedwright_types::role::CheckBox`
+   = note: narrow an untyped handle with `.into_role::<role::ToggleButton>()`, or use a role that implements `Pressable`
+help: the trait `Pressable` is implemented for `icedwright_types::role::ToggleButton`
+  --> src/role.rs
+   |
+   |               $(impl $capability for $variant {})*
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   | / roles! {
+   | |     /// A top-level window. Every tree has one per window as its root.
+   | |     Window { selector: "window", aria: None, accesskit: "Window", click_target: false, capabilities: [] }
+   | |     /// A container with no meaning of its own.
+...  |
+   | |     Unknown { selector: "unknown", aria: None, accesskit: "Unknown", click_target: false, capabilities: [] }
+   | | }
+   | |_- in this macro invocation
+note: required by a bound in `to_be_pressed`
+  --> tests/compile_fail/capabilities_missing.rs:8:21
+   |
+ 8 | fn to_be_pressed<R: Pressable>(_: R) {}
+   |                     ^^^^^^^^^ required by this bound in `to_be_pressed`
+   = note: this error originates in the macro `roles` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `icedwright_types::role::Button` has no value
+  --> tests/compile_fail/capabilities_missing.rs:18:19
+   |
+18 |     to_have_value(role::Button);
+   |     ------------- ^^^^^^^^^^^^ this role reports no value
+   |     |
+   |     required by a bound introduced by this call
+   |
+   = help: the trait `HasValue` is not implemented for `icedwright_types::role::Button`
+   = note: narrow an untyped handle with `.into_role::<role::TextBox>()`, or use a role that implements `HasValue`
+   = help: the following other types implement trait `HasValue`:
+             icedwright_types::role::ComboBox
+             icedwright_types::role::PasswordInput
+             icedwright_types::role::ProgressIndicator
+             icedwright_types::role::SearchBox
+             icedwright_types::role::Slider
+             icedwright_types::role::SpinButton
+             icedwright_types::role::Splitter
+             icedwright_types::role::TextBox
+note: required by a bound in `to_have_value`
+  --> tests/compile_fail/capabilities_missing.rs:9:21
+   |
+ 9 | fn to_have_value<R: HasValue>(_: R) {}
+   |                     ^^^^^^^^ required by this bound in `to_have_value`
+
+error[E0277]: `icedwright_types::role::Button` cannot be selected
+  --> tests/compile_fail/capabilities_missing.rs:19:12
+   |
+19 |     select(role::Button);
+   |     ------ ^^^^^^^^^^^^ this role is not a selectable item
+   |     |
+   |     required by a bound introduced by this call
+   |
+   = help: the trait `SelectableItem` is not implemented for `icedwright_types::role::Button`
+   = note: narrow an untyped handle with `.into_role::<role::ListOption>()`, or use a role that implements `SelectableItem`
+   = help: the following other types implement trait `SelectableItem`:
+             icedwright_types::role::Cell
+             icedwright_types::role::ListItem
+             icedwright_types::role::ListOption
+             icedwright_types::role::Row
+             icedwright_types::role::Tab
+             icedwright_types::role::TreeItem
+note: required by a bound in `select`
+  --> tests/compile_fail/capabilities_missing.rs:10:14
+   |
+10 | fn select<R: SelectableItem>(_: R) {}
+   |              ^^^^^^^^^^^^^^ required by this bound in `select`
+
+error[E0277]: `icedwright_types::role::Tab` has no level
+  --> tests/compile_fail/capabilities_missing.rs:20:19
+   |
+20 |     to_have_level(role::Tab);
+   |     ------------- ^^^^^^^^^ this role has no nesting level
+   |     |
+   |     required by a bound introduced by this call
+   |
+   = help: the trait `Leveled` is not implemented for `icedwright_types::role::Tab`
+   = note: narrow an untyped handle with `.into_role::<role::Heading>()`, or use a role that implements `Leveled`
+help: the following other types implement trait `Leveled`
+  --> src/role.rs
+   |
+   |               $(impl $capability for $variant {})*
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                 |
+   |                 `icedwright_types::role::Heading`
+   |                 `icedwright_types::role::ListItem`
+   |                 `icedwright_types::role::Row`
+   |                 `icedwright_types::role::TreeItem`
+...
+   | / roles! {
+   | |     /// A top-level window. Every tree has one per window as its root.
+   | |     Window { selector: "window", aria: None, accesskit: "Window", click_target: false, capabilities: [] }
+   | |     /// A container with no meaning of its own.
+...  |
+   | |     Unknown { selector: "unknown", aria: None, accesskit: "Unknown", click_target: false, capabilities: [] }
+   | | }
+   | |_- in this macro invocation
+note: required by a bound in `to_have_level`
+  --> tests/compile_fail/capabilities_missing.rs:11:21
+   |
+11 | fn to_have_level<R: Leveled>(_: R) {}
+   |                     ^^^^^^^ required by this bound in `to_have_level`
+   = note: this error originates in the macro `roles` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -1,0 +1,26 @@
+# Milestones by their roadmap.md headings, in order. `cargo xtask gen-docs nav` builds the
+# pages of shipped milestones; a milestone's last change adds it to `shipped`.
+#
+# `preview` builds a milestone's pages that exist before it ships, so they can be checked with
+# `zensical build --strict`. Nothing has been released yet, so every milestone whose features
+# are built is previewed; each moves to `shipped` when it ships. Upstream catch-up and
+# AccessKit add no pages of their own.
+order = [
+  "Core",
+  "Tasks, fakes and iced-cube",
+  "Visual snapshots and the matrix",
+  "Traces and studio",
+  "Audits and exploration",
+  "Remote and MCP",
+  "Upstream catch-up",
+  "AccessKit",
+]
+shipped = []
+preview = [
+  "Core",
+  "Tasks, fakes and iced-cube",
+  "Visual snapshots and the matrix",
+  "Traces and studio",
+  "Audits and exploration",
+  "Remote and MCP",
+]

@@ -1,0 +1,15 @@
+error[E0061]: this method takes 2 arguments but 1 argument was supplied
+ --> tests/compile_fail/allow_without_reason.rs:5:37
+  |
+5 |     let _audit = Audit::wcag22_aa().allow(Rule::TargetSize);
+  |                                     ^^^^^------------------ argument #2 of type `&'static str` is missing
+  |
+note: method defined here
+ --> src/audit.rs
+  |
+  |     pub fn allow(mut self, rule: Rule, reason: &'static str) -> Self {
+  |            ^^^^^
+help: provide the argument
+  |
+5 |     let _audit = Audit::wcag22_aa().allow(Rule::TargetSize, /* &'static str */);
+  |                                                           ++++++++++++++++++++

@@ -1,0 +1,7 @@
+---
+source: crates/icedwright-locator/tests/selectors.rs
+expression: "message(\"first\")"
+---
+a selector starts with a scope step such as `role=button`
+first
+^^^^^

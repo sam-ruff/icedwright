@@ -1,0 +1,31 @@
+[package]
+name = "icedwright-trace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The icedwright trace format: a deterministic .iwtrace archive of every step a test took, with its writer, reader and comparison"
+
+[dependencies]
+blake3 = { version = "1.8.8", features = ["pure"] }
+icedwright-types = { workspace = true, features = ["serde"] }
+png = "0.18.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+similar = "3.2.1"
+thiserror = "2.0.21"
+zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+proptest = "1.12.0"
+tempfile = "3.27.0"
+trybuild = "1.0.125"
+
+[[test]]
+name = "compile_fail"
+path = "tests/compile_fail.rs"
+test = false
+
+[lints]
+workspace = true

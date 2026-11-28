@@ -1,0 +1,7 @@
+---
+source: crates/icedwright-locator/tests/selectors.rs
+expression: "prettyplease::unparse(&file)"
+---
+fn f() {
+    ui.get_by_role(role::Dialog).name("Move").get_by_role(role::Button).name("Move");
+}

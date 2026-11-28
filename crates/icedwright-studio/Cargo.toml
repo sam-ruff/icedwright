@@ -1,0 +1,46 @@
+[package]
+name = "icedwright-studio"
+description = "The icedwright trace viewer, inspector, recorder and headed view, built with iced and iced-cube"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "icedwright_studio"
+path = "src/lib.rs"
+
+[[bin]]
+name = "icedwright-studio"
+path = "src/main.rs"
+
+[dependencies]
+futures = "0.3.34"
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland", "advanced", "image-without-codecs", "crisp"] }
+iced-cube = { version = "0.0.18", default-features = false, features = ["full", "tokio"] }
+icedwright.workspace = true
+icedwright-locator.workspace = true
+icedwright-probe.workspace = true
+icedwright-protocol.workspace = true
+icedwright-remote.workspace = true
+icedwright-semantics.workspace = true
+icedwright-trace.workspace = true
+icedwright-types.workspace = true
+png = "0.18.1"
+prettyplease = "0.3.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+syn = { version = "3.0.10", default-features = false, features = ["full", "parsing", "printing"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt", "net", "io-util", "sync", "macros", "fs"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+examples-todo = { path = "../../examples/todo" }
+icedwright-probe = { workspace = true, features = ["semantics"] }
+insta = "1.49.0"
+mockall = "0.15.0"
+zip = { version = "9.8.2", default-features = false, features = ["deflate"] }

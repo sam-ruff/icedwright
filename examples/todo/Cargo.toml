@@ -1,0 +1,36 @@
+[package]
+name = "examples-todo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "todo"
+
+[[bin]]
+name = "todo"
+path = "src/main.rs"
+
+[dependencies]
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland"] }
+icedwright-probe.workspace = true
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+icedwright.workspace = true
+icedwright-audit = { path = "../../crates/icedwright-audit" }
+icedwright-explore = { path = "../../crates/icedwright-explore" }
+icedwright-locator.workspace = true
+icedwright-semantics.workspace = true
+insta = { version = "1.49.0", features = ["filters"] }
+mockall = "0.15.0"
+proptest = "1.12.0"
+tempfile = "3.27.0"

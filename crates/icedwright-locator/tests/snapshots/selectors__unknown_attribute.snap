@@ -1,0 +1,7 @@
+---
+source: crates/icedwright-locator/tests/selectors.rs
+expression: "message(r#\"role=button[nmae=\"x\"]\"#)"
+---
+unknown attribute "nmae". Did you mean "name"?
+role=button[nmae="x"]
+            ^^^^

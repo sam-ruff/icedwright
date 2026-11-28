@@ -1,0 +1,13 @@
+error: unknown key or modifier `Nope`
+ --> tests/compile_fail/macros_check_literals.rs:5:46
+  |
+5 |     let _ = icedwright_remote::chord!(Ctrl + Nope);
+  |                                              ^^^^
+
+error: unknown role "buton". Did you mean "button"?
+       role=buton
+            ^^^^^
+ --> tests/compile_fail/macros_check_literals.rs:6:37
+  |
+6 |     let _ = icedwright_remote::sel!("role=buton");
+  |                                     ^^^^^^^^^^^^

@@ -1,0 +1,563 @@
+---
+source: crates/icedwright-mcp/src/tools.rs
+expression: list()
+---
+{
+  "tools": [
+    {
+      "description": "Start an app from the server's allowlist with the remote endpoint on.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Starts an app from the allowlist with the remote endpoint on.",
+        "properties": {
+          "args": {
+            "default": [],
+            "description": "Its arguments.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "command": {
+            "description": "The program, which must be on the server's allowlist.",
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "Extra environment variables.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "title": "AppLaunch",
+        "type": "object"
+      },
+      "name": "app_launch"
+    },
+    {
+      "description": "Connect to an app already listening, by socket path or app name.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Connects to an app that is already listening.",
+        "properties": {
+          "app": {
+            "default": null,
+            "description": "Or the app's name, looked up in `$XDG_RUNTIME_DIR/icedwright/`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "socket": {
+            "default": null,
+            "description": "The socket path.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "AppAttach",
+        "type": "object"
+      },
+      "name": "app_attach"
+    },
+    {
+      "description": "Close an app; a launched app exits.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Closes an app the server launched or attached.",
+        "properties": {
+          "app": {
+            "default": null,
+            "description": "The app id, or the latest app.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "title": "AppClose",
+        "type": "object"
+      },
+      "name": "app_close"
+    },
+    {
+      "description": "The app's semantic tree as YAML. Nodes an agent can act on carry [ref=eN].",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "The semantic tree as YAML, with a ref on every node that can be acted on.",
+        "properties": {
+          "app": {
+            "default": null,
+            "description": "The app id, or the latest app.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "window": {
+            "default": null,
+            "description": "Only this window.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "title": "SnapshotArgs",
+        "type": "object"
+      },
+      "name": "snapshot"
+    },
+    {
+      "description": "Click an element by its ref from the latest snapshot. Returns the next snapshot.",
+      "inputSchema": {
+        "$defs": {
+          "ButtonArg": {
+            "description": "A mouse button.",
+            "oneOf": [
+              {
+                "const": "left",
+                "description": "The primary button.",
+                "type": "string"
+              },
+              {
+                "const": "right",
+                "description": "The secondary button.",
+                "type": "string"
+              },
+              {
+                "const": "middle",
+                "description": "The wheel button.",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Clicks an element from the latest snapshot.",
+        "properties": {
+          "app": {
+            "default": null,
+            "description": "The app id, or the latest app.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "button": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ButtonArg"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The button, left by default."
+          },
+          "element": {
+            "description": "What the element is, in words, for the session log.",
+            "type": "string"
+          },
+          "modifiers": {
+            "default": [],
+            "description": "Modifiers held, such as `Control`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ref": {
+            "description": "The element's ref from the latest snapshot, such as `e5`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "element",
+          "ref"
+        ],
+        "title": "Click",
+        "type": "object"
+      },
+      "name": "click"
+    },
+    {
+      "description": "Replace a text box's text. Returns the next snapshot.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Replaces a text box's text.",
+        "properties": {
+          "app": {
+            "default": null,
+            "description": "The app id, or the latest app.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "element": {
+            "description": "What the element is, in words.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The element's ref.",
+            "type": "string"
+          },
+          "submit": {
+            "default": false,
+            "description": "Press Enter afterwards.",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "The new text.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "element",
+          "ref",
+          "text"
+        ],
+        "title": "Fill",
+        "type": "object"
+      },
+      "name": "fill"
+    },
+    {
+      "description": "Press a key chord such as Control+S. Returns the next snapshot.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Presses a key chord.",
+        "properties": {
+          "app": {
+            "default": null,
+            "description": "The app id, or the latest app.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "A chord such as `Control+S` or `Enter`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "Press",
+        "type": "object"
+      },
+      "name": "press"
+    },
+    {
+      "description": "Move the pointer over an element. Returns the next snapshot.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Moves the pointer over an element.",
+        "properties": {
+          "app": {
+            "default": null,
+            "description": "The app id, or the latest app.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "element": {
+            "description": "What the element is, in words.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The element's ref.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "element",
+          "ref"
+        ],
+        "title": "Hover",
+        "type": "object"
+      },
+      "name": "hover"
+    },
+    {
+      "description": "Drag one element onto another. Returns the next snapshot.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Drags one element onto another.",
+        "properties": {
+          "app": {
+            "default": null,
+            "description": "The app id, or the latest app.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "element": {
+            "description": "What the element is, in words.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The dragged element's ref.",
+            "type": "string"
+          },
+          "target_ref": {
+            "description": "The ref of the element it is dropped on.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "element",
+          "ref",
+          "target_ref"
+        ],
+        "title": "Drag",
+        "type": "object"
+      },
+      "name": "drag"
+    },
+    {
+      "description": "A PNG of the window, or cropped to one element.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "A PNG of the window, or of one element.",
+        "properties": {
+          "app": {
+            "default": null,
+            "description": "The app id, or the latest app.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ref": {
+            "default": null,
+            "description": "Crop to this element.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "ScreenshotArgs",
+        "type": "object"
+      },
+      "name": "screenshot"
+    },
+    {
+      "description": "Retry an assertion until it holds; the failure names the nearest match.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Retries an assertion until it holds or times out.",
+        "properties": {
+          "app": {
+            "default": null,
+            "description": "The app id, or the latest app.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "assertion": {
+            "description": "A matcher name, such as `to_be_visible` or `to_have_text`.",
+            "type": "string"
+          },
+          "locator": {
+            "default": null,
+            "description": "A selector, such as `role=button[name=\"Save\"]`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "not": {
+            "default": false,
+            "description": "Reverse the matcher.",
+            "type": "boolean"
+          },
+          "ref": {
+            "default": null,
+            "description": "Or an element's ref.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timeout_ms": {
+            "default": null,
+            "description": "How long to retry, 30 seconds by default.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "value": {
+            "default": null,
+            "description": "The matcher's value, for those that take one."
+          }
+        },
+        "required": [
+          "assertion"
+        ],
+        "title": "Expect",
+        "type": "object"
+      },
+      "name": "expect"
+    },
+    {
+      "description": "Wait for text to appear or go, or a locator to reach a state. Returns the snapshot.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Waits for text to appear or go, or for an element to reach a state.",
+        "properties": {
+          "app": {
+            "default": null,
+            "description": "The app id, or the latest app.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "locator": {
+            "default": null,
+            "description": "A selector, with `state`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "default": null,
+            "description": "`visible`, `hidden`, `attached` or `detached`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "default": null,
+            "description": "Text that should appear.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text_gone": {
+            "default": null,
+            "description": "Text that should go.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timeout_ms": {
+            "default": null,
+            "description": "How long to wait, 30 seconds by default.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "title": "WaitFor",
+        "type": "object"
+      },
+      "name": "wait_for"
+    },
+    {
+      "description": "Rust code that replays the session so far.",
+      "inputSchema": {
+        "$defs": {
+          "Style": {
+            "description": "The code `generate_test` writes.",
+            "oneOf": [
+              {
+                "const": "harness",
+                "description": "A test against the in-process harness.",
+                "type": "string"
+              },
+              {
+                "const": "remote",
+                "description": "A test that launches the real binary through `icedwright-remote`.",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Rust code for the session so far.",
+        "properties": {
+          "app": {
+            "default": null,
+            "description": "The app id, or the latest app.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "style": {
+            "$ref": "#/$defs/Style",
+            "description": "Which kind of test."
+          }
+        },
+        "required": [
+          "style"
+        ],
+        "title": "GenerateTest",
+        "type": "object"
+      },
+      "name": "generate_test"
+    }
+  ]
+}

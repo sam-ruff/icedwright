@@ -1,0 +1,13 @@
+{
+  "name": "icedwright-site-tests",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests for the built docs site in site-build/",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.1"
+  }
+}

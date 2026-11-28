@@ -1,0 +1,5 @@
+error: an icedwright test is a plain synchronous function: the harness blocks on its own runtime, so remove `async` and call harness methods without `.await`
+ --> tests/compile_fail/test_async_body.rs:4:1
+  |
+4 | async fn waits() {}
+  | ^^^^^

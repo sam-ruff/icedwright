@@ -1,0 +1,54 @@
+error[E0271]: type mismatch resolving `<Load as TaskName>::Output == Result<_, _>`
+  --> tests/compile_fail/fail_task_types.rs:10:17
+   |
+10 |     app.tasks().fail_task(load, "no".to_owned())?;
+   |                 ^^^^^^^^^ type mismatch resolving `<Load as TaskName>::Output == Result<_, _>`
+   |
+note: expected this to be `std::result::Result<_, _>`
+  --> tests/compile_fail/fail_task_types.rs:4:15
+   |
+ 4 |     pub Load: String;
+   |               ^^^^^^
+   = note: expected enum `std::result::Result<_, _>`
+            found struct `String`
+   = note: required for `Load` to implement `Fallible`
+
+error[E0271]: type mismatch resolving `<Load as TaskName>::Output == Result<_, _>`
+  --> tests/compile_fail/fail_task_types.rs:10:27
+   |
+10 |     app.tasks().fail_task(load, "no".to_owned())?;
+   |                 --------- ^^^^ type mismatch resolving `<Load as TaskName>::Output == Result<_, _>`
+   |                 |
+   |                 required by a bound introduced by this call
+   |
+note: expected this to be `std::result::Result<_, _>`
+  --> tests/compile_fail/fail_task_types.rs:4:15
+   |
+ 4 |     pub Load: String;
+   |               ^^^^^^
+   = note: expected enum `std::result::Result<_, _>`
+            found struct `String`
+   = note: required for `Load` to implement `Fallible`
+note: required by a bound in `RemoteTasks::<'c>::fail_task`
+  --> src/handle.rs
+   |
+   |     pub fn fail_task<N: Fallible>(&mut self, id: TaskId<N>, error: N::Err) -> Result
+   |                         ^^^^^^^^ required by this bound in `RemoteTasks::<'c>::fail_task`
+
+error[E0308]: mismatched types
+  --> tests/compile_fail/fail_task_types.rs:12:33
+   |
+12 |     app.tasks().fail_task(save, 404_u16)?;
+   |                 ---------       ^^^^^^^ expected `String`, found `u16`
+   |                 |
+   |                 arguments to this method are incorrect
+   |
+note: method defined here
+  --> src/handle.rs
+   |
+   |     pub fn fail_task<N: Fallible>(&mut self, id: TaskId<N>, error: N::Err) -> Result
+   |            ^^^^^^^^^
+help: try using a conversion method
+   |
+12 |     app.tasks().fail_task(save, 404_u16.to_string())?;
+   |                                        ++++++++++++

@@ -1,0 +1,55 @@
+[package]
+name = "icedwright-remote"
+description = "Drive a running iced app through icedwright-probe's endpoint, with the harness's locators, actions and expect"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# `MockRemoteClient`, for crates that test code taking `&dyn RemoteClient`.
+mock = ["dep:mockall"]
+# `HarnessConnection`, which answers the protocol from an in-process harness. Dev-only: turn
+# it on from dev-dependencies, so the client never links the harness otherwise.
+harness = ["icedwright", "icedwright-probe/semantics"]
+# `From<RemoteError> for icedwright::Error`, so a test mixing the harness and a remote app uses
+# one `?`.
+icedwright = ["dep:icedwright"]
+
+[dependencies]
+futures = "0.3.34"
+iced_core = { version = "0.14", default-features = false }
+icedwright = { workspace = true, optional = true }
+icedwright-check.workspace = true
+icedwright-locator.workspace = true
+icedwright-macros.workspace = true
+icedwright-probe.workspace = true
+icedwright-protocol.workspace = true
+icedwright-semantics.workspace = true
+icedwright-types.workspace = true
+mockall = { version = "0.15.0", optional = true }
+rustix = { version = "1.1.6", default-features = false, features = ["std", "process"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt", "net", "io-util", "sync", "time", "macros", "rt-multi-thread"] }
+
+[[test]]
+name = "compile_fail"
+path = "tests/compile_fail.rs"
+test = false
+
+[[test]]
+name = "harness_demo"
+path = "tests/harness_demo.rs"
+required-features = ["harness"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+examples-remote-demo = { path = "../../examples/remote-demo" }
+mockall = "0.15.0"
+tokio = { version = "1.54.1", features = ["rt", "net", "io-util", "sync", "time", "macros", "test-util", "rt-multi-thread"] }
+trybuild = "1.0.125"

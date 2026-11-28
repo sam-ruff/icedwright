@@ -1,0 +1,11 @@
+error[E0080]: evaluation panicked: scale 0.2 is outside 0.5 to 4.0
+ --> tests/compile_fail/scale_factor_const_out_of_range.rs:5:15
+  |
+5 |     Err(_) => panic!("scale 0.2 is outside 0.5 to 4.0"),
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `TINY` failed here
+
+note: erroneous constant encountered
+ --> tests/compile_fail/scale_factor_const_out_of_range.rs:9:13
+  |
+9 |     let _ = TINY;
+  |             ^^^^

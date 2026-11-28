@@ -1,0 +1,47 @@
+error[E0277]: `icedwright_locator::role::Button` cannot be checked
+ --> tests/compile_fail/button_not_checkable.rs:4:39
+  |
+4 |     let _ = get_by_role(role::Button).checked(true);
+  |                                       ^^^^^^^ this role has no checked state
+  |
+  = help: the trait `Checkable` is not implemented for `icedwright_locator::role::Button`
+  = note: narrow an untyped handle with `.into_role::<role::CheckBox>()`, or use a role that implements `Checkable`
+  = help: the following other types implement trait `Checkable`:
+            icedwright_locator::role::CheckBox
+            icedwright_locator::role::MenuItemCheckBox
+            icedwright_locator::role::MenuItemRadio
+            icedwright_locator::role::RadioButton
+            icedwright_locator::role::Switch
+            icedwright_locator::role::TreeItem
+note: required by a bound in `checked`
+ --> src/locator.rs
+  |
+  |     fn checked(self, state: impl Into<Checked>) -> Self::With<Self::Role>
+  |        ------- required by a bound in this associated function
+  |     where
+  |         Self::Role: role::Checkable,
+  |                     ^^^^^^^^^^^^^^^ required by this bound in `Scope::checked`
+
+error[E0277]: `AnyRole` cannot be checked
+ --> tests/compile_fail/button_not_checkable.rs:5:30
+  |
+5 |     let _ = get_by_text("x").checked(true);
+  |                              ^^^^^^^ this role has no checked state
+  |
+  = help: the trait `Checkable` is not implemented for `AnyRole`
+  = note: narrow an untyped handle with `.into_role::<role::CheckBox>()`, or use a role that implements `Checkable`
+  = help: the following other types implement trait `Checkable`:
+            icedwright_locator::role::CheckBox
+            icedwright_locator::role::MenuItemCheckBox
+            icedwright_locator::role::MenuItemRadio
+            icedwright_locator::role::RadioButton
+            icedwright_locator::role::Switch
+            icedwright_locator::role::TreeItem
+note: required by a bound in `checked`
+ --> src/locator.rs
+  |
+  |     fn checked(self, state: impl Into<Checked>) -> Self::With<Self::Role>
+  |        ------- required by a bound in this associated function
+  |     where
+  |         Self::Role: role::Checkable,
+  |                     ^^^^^^^^^^^^^^^ required by this bound in `Scope::checked`

@@ -1,0 +1,33 @@
+error[E0277]: `AnyRole` cannot be checked
+ --> tests/compile_fail/checked_before_role.rs:7:64
+  |
+7 |     let _: Element<'static, (), Theme, ()> = semantic(content).checked(true).into();
+  |                                                                ^^^^^^^ this role has no checked state
+  |
+  = help: the trait `Checkable` is not implemented for `AnyRole`
+  = note: narrow an untyped handle with `.into_role::<role::CheckBox>()`, or use a role that implements `Checkable`
+  = help: the following other types implement trait `Checkable`:
+            icedwright_probe::role::CheckBox
+            icedwright_probe::role::MenuItemCheckBox
+            icedwright_probe::role::MenuItemRadio
+            icedwright_probe::role::RadioButton
+            icedwright_probe::role::Switch
+            icedwright_probe::role::TreeItem
+note: required by a bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::checked`
+ --> src/annotation.rs
+  |
+  |                   pub fn $name(self, $($arg: $ty),*) -> Self $(where R: $bound)? {
+  |                                                                         ^^^^^^ required by this bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::checked`
+...
+  | / setters! {
+  | |     /// The accessible name.
+  | |     fn name(name: impl IntoFragment<'a>) => |f| f.name = Some(name.into_fragment());
+  | |     /// A longer description.
+... |
+  | |     fn checked(state: impl Into<Checked>) where R: Checkable => |f| f.set_state(StateName::Checked, state.into().into());
+  | |        ------- required by a bound in this associated function
+... |
+  | |     fn multiline(on: bool) where R: Editable => |f| f.set_state(StateName::Multiline, StateValue::Bool(on));
+  | | }
+  | |_- in this macro invocation
+  = note: this error originates in the macro `setters` (in Nightly builds, run with -Z macro-backtrace for more info)

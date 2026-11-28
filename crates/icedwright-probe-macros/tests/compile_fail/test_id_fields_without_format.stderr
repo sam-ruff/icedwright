@@ -1,0 +1,5 @@
+error: variant `Delete` has fields, so it needs a format string such as `#[test_id("delete-{0}")]`
+ --> tests/compile_fail/test_id_fields_without_format.rs:3:5
+  |
+3 |     Delete(u32),
+  |     ^^^^^^

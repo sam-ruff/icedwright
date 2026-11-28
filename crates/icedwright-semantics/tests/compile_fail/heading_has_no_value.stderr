@@ -1,0 +1,25 @@
+error[E0277]: `icedwright_types::role::Heading` has no value
+ --> tests/compile_fail/heading_has_no_value.rs:6:46
+  |
+6 |         .child(role::Heading, "Title", |h| h.value("x"))
+  |                                              ^^^^^ this role reports no value
+  |
+  = help: the trait `HasValue` is not implemented for `icedwright_types::role::Heading`
+  = note: narrow an untyped handle with `.into_role::<role::TextBox>()`, or use a role that implements `HasValue`
+  = help: the following other types implement trait `HasValue`:
+            icedwright_types::role::ComboBox
+            icedwright_types::role::PasswordInput
+            icedwright_types::role::ProgressIndicator
+            icedwright_types::role::SearchBox
+            icedwright_types::role::Slider
+            icedwright_types::role::SpinButton
+            icedwright_types::role::Splitter
+            icedwright_types::role::TextBox
+note: required by a bound in `NodeBuilder::<R>::value`
+ --> src/builder.rs
+  |
+  |     pub fn value(mut self, text: &str) -> Self
+  |            ----- required by a bound in this associated function
+  |     where
+  |         R: HasValue,
+  |            ^^^^^^^^ required by this bound in `NodeBuilder::<R>::value`

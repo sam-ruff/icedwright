@@ -1,0 +1,36 @@
+error[E0271]: type mismatch resolving `<PickFile as TaskName>::Output == Result<_, _>`
+ --> tests/compile_fail/fail_not_result.rs:6:11
+  |
+6 |     tasks.fail::<PickFile>("cancelled".to_owned())
+  |           ^^^^ type mismatch resolving `<PickFile as TaskName>::Output == Result<_, _>`
+  |
+note: expected this to be `Result<_, _>`
+ --> tests/compile_fail/fail_not_result.rs:3:38
+  |
+3 | icedwright::task_name!(pub PickFile: Option<std::path::PathBuf>);
+  |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: expected enum `Result<_, _>`
+             found enum `Option<PathBuf>`
+  = note: required for `PickFile` to implement `Fallible`
+
+error[E0271]: type mismatch resolving `<PickFile as TaskName>::Output == Result<_, _>`
+ --> tests/compile_fail/fail_not_result.rs:6:18
+  |
+6 |     tasks.fail::<PickFile>("cancelled".to_owned())
+  |           ----   ^^^^^^^^ type mismatch resolving `<PickFile as TaskName>::Output == Result<_, _>`
+  |           |
+  |           required by a bound introduced by this call
+  |
+note: expected this to be `Result<_, _>`
+ --> tests/compile_fail/fail_not_result.rs:3:38
+  |
+3 | icedwright::task_name!(pub PickFile: Option<std::path::PathBuf>);
+  |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: expected enum `Result<_, _>`
+             found enum `Option<PathBuf>`
+  = note: required for `PickFile` to implement `Fallible`
+note: required by a bound in `Tasks::<'h, P>::fail`
+ --> src/effects.rs
+  |
+  |     pub fn fail<N: Fallible>(&mut self, error: N::Err) -> Result {
+  |                    ^^^^^^^^ required by this bound in `Tasks::<'h, P>::fail`

@@ -1,0 +1,5 @@
+error: icedwright never retries a test: one that passes on a second attempt is flaky, and the race behind it needs fixing. See "Running in CI" in the icedwright docs
+ --> tests/compile_fail/test_retries.rs:3:20
+  |
+3 | #[icedwright::test(retries = 2)]
+  |                    ^^^^^^^

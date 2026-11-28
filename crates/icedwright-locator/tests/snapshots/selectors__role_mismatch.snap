@@ -1,0 +1,5 @@
+---
+source: crates/icedwright-locator/tests/selectors.rs
+expression: "text(resolve(&tree,\n&get_by_test_id(\"todo-list\").into_role::<role::CheckBox>()))"
+---
+test-id="todo-list" >> as-role=checkbox expected role checkbox at window "Todo" / #todo-list, found list

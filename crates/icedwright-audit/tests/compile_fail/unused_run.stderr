@@ -1,0 +1,15 @@
+error: unused `AuditReport` that must be used
+ --> tests/compile_fail/unused_run.rs:8:5
+  |
+8 |     Audit::wcag22_aa().run(ui)?;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+note: the lint level is defined here
+ --> tests/compile_fail/unused_run.rs:2:9
+  |
+2 | #![deny(unused_must_use)]
+  |         ^^^^^^^^^^^^^^^
+help: use `let _ = ...` to ignore the resulting value
+  |
+8 |     let _ = Audit::wcag22_aa().run(ui)?;
+  |     +++++++

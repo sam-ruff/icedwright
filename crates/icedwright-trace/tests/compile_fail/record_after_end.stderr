@@ -1,0 +1,16 @@
+error[E0382]: borrow of moved value: `step`
+  --> tests/compile_fail/record_after_end.rs:36:5
+   |
+24 |     let mut step = writer.begin_step(
+   |         -------- move occurs because `step` has type `StepBuilder<'_>`, which does not implement the `Copy` trait
+...
+35 |     step.end(StepOutcome::Passed, VirtualDuration::ZERO, real);
+   |          ----------------------------------------------------- `step` moved due to this method call
+36 |     step.tree(String::new());
+   |     ^^^^ value borrowed here after move
+   |
+note: `StepBuilder::<'_>::end` takes ownership of the receiver `self`, which moves `step`
+  --> src/writer.rs
+   |
+   |     pub fn end(self, outcome: StepOutcome, at: VirtualDuration, real: RealSpan) -> StepIndex {
+   |                ^^^^

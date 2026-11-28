@@ -1,0 +1,24 @@
+error[E0277]: `AnyRole` is not a concrete role
+ --> tests/compile_fail/into_role_any_role.rs:4:42
+  |
+4 |     let _ = get_by_text("x").into_role::<AnyRole>();
+  |                              ---------   ^^^^^^^ the trait `RoleType` is not implemented for `AnyRole`
+  |                              |
+  |                              required by a bound introduced by this call
+  |
+  = note: use a role type such as `role::Button`
+  = help: the following other types implement trait `RoleType`:
+            icedwright_locator::role::Alert
+            icedwright_locator::role::AlertDialog
+            icedwright_locator::role::Button
+            icedwright_locator::role::Canvas
+            icedwright_locator::role::Cell
+            icedwright_locator::role::CheckBox
+            icedwright_locator::role::ColumnHeader
+            icedwright_locator::role::ComboBox
+          and $N others
+note: required by a bound in `into_role`
+ --> src/locator.rs
+  |
+  |     fn into_role<R2: RoleType>(self) -> Self::With<R2>
+  |                      ^^^^^^^^ required by this bound in `Scope::into_role`

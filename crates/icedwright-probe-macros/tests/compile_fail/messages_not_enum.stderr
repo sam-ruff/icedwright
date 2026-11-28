@@ -1,0 +1,11 @@
+error: `Messages` can only be derived for an enum of messages
+ --> tests/compile_fail/messages_not_enum.rs:2:1
+  |
+2 | struct Message {
+  | ^^^^^^
+
+error: `Messages` can only be derived for an enum of messages
+ --> tests/compile_fail/messages_not_enum.rs:7:1
+  |
+7 | union Either {
+  | ^^^^^

@@ -1,0 +1,7 @@
+---
+source: crates/icedwright-locator/tests/selectors.rs
+expression: "message(r#\"text=\"x\"s\"#)"
+---
+the `s` flag is not needed: quoted strings are already exact
+text="x"s
+        ^

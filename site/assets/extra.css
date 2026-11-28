@@ -1,0 +1,8 @@
+/* The theme's default accent falls just short of 4.5:1 on the active nav item in both schemes. */
+[data-md-color-scheme="default"] {
+  --md-accent-fg-color: #3949ab;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-accent-fg-color: #8c9eff;
+}

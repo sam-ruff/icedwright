@@ -1,0 +1,120 @@
+# One entry per change icedwright asks of iced or iced-cube, with the ids docs/plan/upstream.md
+# gives them. `state` is proposed, open, merged or released. After editing, run
+# `cargo xtask gen-docs status` to refresh the Status page.
+
+[[change]]
+id = "cube-feature"
+title = "The icedwright feature and clock injection"
+repository = "iced-cube"
+upstream = ""
+state = "proposed"
+before = "iced-cube components are inferred like plain iced widgets, and their real-clock reads are warned about."
+after = "iced-cube components report roles and states, and read the virtual clock."
+
+[[change]]
+id = "cube-click-clock"
+title = "A click counter fed by the app clock"
+repository = "iced-cube"
+upstream = ""
+state = "proposed"
+before = "Double and triple clicks on iced-cube tabs, rows, column grips and the rich text editor are refused."
+after = "They work on the virtual clock."
+
+[[change]]
+id = "clock"
+title = "A replaceable clock behind iced_core::time::now()"
+repository = "iced"
+upstream = ""
+state = "proposed"
+before = "Separate clicks are moved apart, double clicks on iced widgets and delayed tooltips are refused, and the caret is hidden in snapshots."
+after = "All iced timing follows the virtual clock."
+
+[[change]]
+id = "track-caller"
+title = "#[track_caller] on Task constructors"
+repository = "iced"
+upstream = ""
+state = "proposed"
+before = "Unnamed tasks are identified by the message that started them."
+after = "Every task shows the file and line that created it."
+
+[[change]]
+id = "widget-id-as-str"
+title = "widget::Id::as_str"
+repository = "iced"
+upstream = ""
+state = "proposed"
+before = "Widget ids are read from their Debug text."
+after = "Widget ids are read directly."
+
+[[change]]
+id = "overlay-operate"
+title = "Overlay::operate for iced's overlays"
+repository = "iced"
+upstream = ""
+state = "proposed"
+before = "Pick list options, tooltips and floated content are not in the tree."
+after = "They are in the tree."
+
+[[change]]
+id = "operation-transform"
+title = "Transformations in Operation::container"
+repository = "iced"
+upstream = ""
+state = "proposed"
+before = "Click nudges inside scaled floats assume max_widget_scale."
+after = "Click nudges use each widget's real scale."
+
+[[change]]
+id = "role-reports"
+title = "Role, state and value reports in built-in operate"
+repository = "iced"
+upstream = ""
+state = "proposed"
+before = "Plain buttons, checkboxes, togglers, radios and sliders need annotations for their role and state."
+after = "Their role and state are inferred."
+
+[[change]]
+id = "window-simulate"
+title = "window::simulate"
+repository = "iced"
+upstream = ""
+state = "proposed"
+before = "Remote sessions cannot send keys that only a subscription handles, except in iced-cube apps or through the OS keyboard."
+after = "Remote sessions send any key."
+
+[[change]]
+id = "cube-keys"
+title = "Keys bridge for remote sessions"
+repository = "iced-cube"
+upstream = ""
+state = "proposed"
+before = "Remote sessions refuse iced-cube shortcuts."
+after = "iced-cube shortcuts work in remote sessions."
+
+[[change]]
+id = "cube-timeline"
+title = "timeline and image_compare components"
+repository = "iced-cube"
+upstream = ""
+state = "proposed"
+before = "The studio uses simple stand-ins for its timeline and image compare."
+after = "The studio uses iced-cube's components."
+
+[[change]]
+id = "button-focus"
+title = "Keyboard focus for buttons, checkboxes and togglers"
+repository = "iced"
+upstream = ""
+state = "proposed"
+before = "Plain iced buttons, checkboxes and togglers cannot be reached with Tab."
+after = "They take keyboard focus."
+
+[[change]]
+id = "accesskit"
+title = "AccessKit"
+repository = "iced"
+upstream = ""
+state = "proposed"
+before = "The tree comes from annotations and inference."
+after = "AccessKit nodes are a further source."

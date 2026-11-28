@@ -1,0 +1,287 @@
+//! Everything studio does outside its own window, behind traits that are injected through
+//! [`Services`], so studio's tests swap them for fakes and mocks.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
+use futures::stream::BoxStream;
+use futures::{FutureExt as _, StreamExt as _};
+use icedwright_protocol::WireEvent;
+use icedwright_remote::{AsyncRemoteApp, RemoteConfig};
+use icedwright_semantics::SemanticTree;
+use icedwright_types::Frame;
+use tokio::sync::Mutex;
+
+use crate::coverage::{CoverageSource, FsCoverage};
+use crate::error::StudioError;
+use crate::headed::{ConnectionId, HeadedListener};
+use crate::headed::{HeadedEvent, HeadedReply, SocketHeadedListener};
+use crate::review::{FsSnapshots, PendingSnapshots};
+
+/// Reads trace files.
+#[cfg_attr(test, mockall::automock)]
+pub trait TraceSource: Send + Sync {
+    /// The bytes of the trace at `path`.
+    fn read(&self, path: &Path) -> BoxFuture<'static, Result<Vec<u8>, StudioError>>;
+}
+
+/// Reaches a running app for the inspector and the recorder.
+#[cfg_attr(test, mockall::automock)]
+pub trait RemoteConnector: Send + Sync {
+    /// Connects to the app listening at `socket`, or the only running app when `None`.
+    fn connect(
+        &self,
+        socket: Option<PathBuf>,
+    ) -> BoxFuture<'static, Result<LiveHandle, StudioError>>;
+}
+
+/// What the inspector sees of a running app at one moment.
+#[derive(Debug, Clone)]
+pub struct LiveSnapshot {
+    /// The tree of every window.
+    pub tree: SemanticTree,
+    /// The focused window as it is drawn.
+    pub frame: Option<Frame>,
+}
+
+/// One real input event the app saw while recording, with the tree it was delivered against.
+#[derive(Debug, Clone)]
+pub struct Observed {
+    /// The tree generation the event arrived at.
+    pub generation: u64,
+    /// The event.
+    pub event: WireEvent,
+    /// The tree of that generation.
+    pub tree: Arc<SemanticTree>,
+}
+
+/// A connected app.
+#[cfg_attr(test, mockall::automock)]
+pub trait LiveApp: Send + Sync {
+    /// A fresh tree and frame.
+    fn snapshot(&self) -> BoxFuture<'static, Result<LiveSnapshot, StudioError>>;
+    /// Turns recording on and yields every real input event until the app stops.
+    fn record(&self) -> BoxFuture<'static, Result<BoxStream<'static, Observed>, StudioError>>;
+}
+
+/// A connected app, shared between messages.
+#[must_use]
+#[derive(Clone)]
+pub struct LiveHandle(pub Arc<dyn LiveApp>);
+
+impl fmt::Debug for LiveHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("LiveHandle")
+    }
+}
+
+/// Everything studio reaches outside its window. Clipboard writes go through iced's own
+/// clipboard task, which the harness fakes.
+#[derive(Clone)]
+pub struct Services {
+    /// Trace files.
+    pub traces: Arc<dyn TraceSource>,
+    /// Running apps.
+    pub remote: Arc<dyn RemoteConnector>,
+    /// Headed tests.
+    pub headed: Arc<dyn HeadedListener>,
+    /// Pending snapshots for review mode.
+    pub snapshots: Arc<dyn PendingSnapshots>,
+    /// Coverage files.
+    pub coverage: Arc<dyn CoverageSource>,
+}
+
+impl fmt::Debug for Services {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Services").finish_non_exhaustive()
+    }
+}
+
+impl Services {
+    /// The real file system, the probe's socket endpoint, the headed socket under
+    /// `$XDG_RUNTIME_DIR/icedwright/`, and pending snapshots under the harness's output
+    /// directory.
+    #[must_use]
+    pub fn real(runtime_dir: Option<PathBuf>) -> Self {
+        let dir = runtime_dir.map(|d| d.join("icedwright"));
+        Self {
+            traces: Arc::new(FsTraces),
+            remote: Arc::new(SocketConnector {
+                dir: dir.clone(),
+                config: RemoteConfig::from_env(),
+            }),
+            headed: Arc::new(SocketHeadedListener::new(
+                dir.map(|d| d.join(crate::headed::SOCKET)),
+            )),
+            snapshots: Arc::new(FsSnapshots::from_env()),
+            coverage: Arc::new(FsCoverage),
+        }
+    }
+}
+
+/// Reads traces from disk.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FsTraces;
+
+impl TraceSource for FsTraces {
+    fn read(&self, path: &Path) -> BoxFuture<'static, Result<Vec<u8>, StudioError>> {
+        let path = path.to_path_buf();
+        async move {
+            tokio::fs::read(&path).await.map_err(|e| StudioError::Io {
+                path: path.display().to_string(),
+                reason: e.to_string(),
+            })
+        }
+        .boxed()
+    }
+}
+
+/// The one socket in `candidates` that belongs to a running app. Studio's own headed socket
+/// is not one.
+pub fn pick_socket(candidates: Vec<PathBuf>) -> Result<PathBuf, StudioError> {
+    let mut sockets: Vec<PathBuf> = candidates
+        .into_iter()
+        .filter(|path| path.extension().is_some_and(|e| e == "sock"))
+        .filter(|path| path.file_name().is_none_or(|n| n != crate::headed::SOCKET))
+        .collect();
+    sockets.sort();
+    match sockets.len() {
+        0 => Err(StudioError::Remote(
+            "no running app has a remote endpoint open; start one with the probe's remote feature"
+                .to_owned(),
+        )),
+        1 => sockets
+            .pop()
+            .ok_or_else(|| StudioError::Remote("no socket".to_owned())),
+        _ => Err(StudioError::Remote(format!(
+            "several apps are running; pass --socket with one of {}",
+            sockets
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))),
+    }
+}
+
+/// Connects through `icedwright-remote`'s socket client. Recording needs the probe's `record`
+/// request, which it refuses until studio's recorder is wired to it.
+#[derive(Debug, Clone)]
+pub struct SocketConnector {
+    dir: Option<PathBuf>,
+    config: RemoteConfig,
+}
+
+impl RemoteConnector for SocketConnector {
+    fn connect(
+        &self,
+        socket: Option<PathBuf>,
+    ) -> BoxFuture<'static, Result<LiveHandle, StudioError>> {
+        let dir = self.dir.clone();
+        let config = self.config.clone();
+        async move {
+            let socket = match socket {
+                Some(socket) => socket,
+                None => {
+                    let dir = dir.ok_or_else(|| {
+                        StudioError::Remote("XDG_RUNTIME_DIR is not set; pass --socket".to_owned())
+                    })?;
+                    let mut entries =
+                        tokio::fs::read_dir(&dir)
+                            .await
+                            .map_err(|e| StudioError::Io {
+                                path: dir.display().to_string(),
+                                reason: e.to_string(),
+                            })?;
+                    let mut found = Vec::new();
+                    while let Ok(Some(entry)) = entries.next_entry().await {
+                        found.push(entry.path());
+                    }
+                    pick_socket(found)?
+                }
+            };
+            let app = AsyncRemoteApp::connect(&socket, config).await?;
+            let live: Arc<dyn LiveApp> = Arc::new(SocketApp {
+                app: Arc::new(Mutex::new(app)),
+            });
+            Ok(LiveHandle(live))
+        }
+        .boxed()
+    }
+}
+
+struct SocketApp {
+    app: Arc<Mutex<AsyncRemoteApp>>,
+}
+
+impl LiveApp for SocketApp {
+    fn snapshot(&self) -> BoxFuture<'static, Result<LiveSnapshot, StudioError>> {
+        let app = Arc::clone(&self.app);
+        async move {
+            let mut app = app.lock().await;
+            let tree = app.snapshot().await?.clone();
+            let frame = app.render(None).await.ok();
+            Ok(LiveSnapshot { tree, frame })
+        }
+        .boxed()
+    }
+
+    fn record(&self) -> BoxFuture<'static, Result<BoxStream<'static, Observed>, StudioError>> {
+        async {
+            Err(StudioError::NotBuilt(
+                "the probe refuses `record` until it pushes observed input; record against a harnessed app instead",
+            ))
+        }
+        .boxed()
+    }
+}
+
+/// A headed listener that never hears from a test, for studio started in another mode.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoHeaded;
+
+impl HeadedListener for NoHeaded {
+    fn listen(&self) -> BoxStream<'static, HeadedEvent> {
+        futures::stream::empty().boxed()
+    }
+
+    fn reply(
+        &self,
+        _: ConnectionId,
+        _: HeadedReply,
+    ) -> BoxFuture<'static, Result<(), StudioError>> {
+        async { Ok(()) }.boxed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_only_app_socket_is_picked() -> Result<(), StudioError> {
+        let picked = pick_socket(vec![
+            PathBuf::from("/run/user/1/icedwright/studio.sock"),
+            PathBuf::from("/run/user/1/icedwright/todo-42.sock"),
+            PathBuf::from("/run/user/1/icedwright/notes.txt"),
+        ])?;
+        assert_eq!(picked, PathBuf::from("/run/user/1/icedwright/todo-42.sock"));
+        Ok(())
+    }
+
+    #[test]
+    fn no_app_or_several_apps_are_explained() {
+        let none = pick_socket(vec![PathBuf::from("/run/icedwright/studio.sock")]);
+        assert!(none.is_err_and(|e| e.to_string().contains("no running app")));
+        let several = pick_socket(vec![
+            PathBuf::from("/r/a-1.sock"),
+            PathBuf::from("/r/b-2.sock"),
+        ]);
+        assert!(several.is_err_and(|e| {
+            e.to_string()
+                .contains("--socket with one of /r/a-1.sock, /r/b-2.sock")
+        }));
+    }
+}

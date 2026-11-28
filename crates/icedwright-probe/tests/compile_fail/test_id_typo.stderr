@@ -1,0 +1,13 @@
+error[E0599]: no variant, associated function, or constant named `Sve` found for enum `Ids` in the current scope
+  --> tests/compile_fail/test_id_typo.rs:12:77
+   |
+ 6 | enum Ids {
+   | -------- variant, associated function, or constant `Sve` not found for this enum
+...
+12 |     let _: Element<'static, (), Theme, ()> = semantic(content).test_id(Ids::Sve).into();
+   |                                                                             ^^^ variant, associated function, or constant not found in `Ids`
+   |
+help: there is a variant with a similar name
+   |
+12 |     let _: Element<'static, (), Theme, ()> = semantic(content).test_id(Ids::Save).into();
+   |                                                                              +

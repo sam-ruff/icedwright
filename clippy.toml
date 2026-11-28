@@ -1,0 +1,14 @@
+disallowed-methods = [
+    { path = "std::thread::sleep", reason = "wait for a condition; see docs/plan/testing.md" },
+    { path = "std::thread::park_timeout", reason = "wait for a condition" },
+    { path = "tokio::time::sleep", reason = "only on the harness's paused clock" },
+    { path = "tokio::time::sleep_until", reason = "only on the harness's paused clock" },
+    { path = "std::time::Instant::now", reason = "read the harness clock" },
+    { path = "std::time::SystemTime::now", reason = "read the harness clock" },
+    { path = "web_time::Instant::now", reason = "read the harness clock" },
+    { path = "web_time::SystemTime::now", reason = "read the harness clock" },
+]
+
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true

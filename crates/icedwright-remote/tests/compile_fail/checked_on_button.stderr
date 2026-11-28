@@ -1,0 +1,23 @@
+error[E0277]: `icedwright_remote::role::Button` cannot be checked
+ --> tests/compile_fail/checked_on_button.rs:4:56
+  |
+4 |     expect(app.get_by_role(role::Button).name("Save")).to_be_checked()
+  |                                                        ^^^^^^^^^^^^^ this role has no checked state
+  |
+  = help: the trait `Checkable` is not implemented for `icedwright_remote::role::Button`
+  = note: narrow an untyped handle with `.into_role::<role::CheckBox>()`, or use a role that implements `Checkable`
+  = help: the following other types implement trait `Checkable`:
+            icedwright_remote::role::CheckBox
+            icedwright_remote::role::MenuItemCheckBox
+            icedwright_remote::role::MenuItemRadio
+            icedwright_remote::role::RadioButton
+            icedwright_remote::role::Switch
+            icedwright_remote::role::TreeItem
+note: required by a bound in `RemoteExpect::<'_, R>::to_be_checked`
+ --> src/expect.rs
+  |
+  |     pub fn to_be_checked(self) -> Result
+  |            ------------- required by a bound in this associated function
+  |     where
+  |         R: Checkable,
+  |            ^^^^^^^^^ required by this bound in `RemoteExpect::<'_, R>::to_be_checked`

@@ -1,0 +1,27 @@
+error[E0277]: this already has role `icedwright_remote::role::Button`
+ --> tests/compile_fail/into_role_on_typed.rs:4:43
+  |
+4 |     let _ = app.get_by_role(role::Button).into_role::<role::CheckBox>();
+  |                                           ^^^^^^^^^ the trait `Untyped` is not implemented for `icedwright_remote::role::Button`
+  |
+  = note: call `.any_role()` first if you really mean to change it
+help: the trait `Untyped` is implemented for `AnyRole`
+ --> $WORKSPACE/crates/icedwright-types/src/role.rs
+  |
+  | impl Untyped for AnyRole {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+note: the method call chain might not have had the expected associated types
+ --> tests/compile_fail/into_role_on_typed.rs:4:17
+  |
+4 |     let _ = app.get_by_role(role::Button).into_role::<role::CheckBox>();
+  |             --- ^^^^^^^^^^^^^^^^^^^^^^^^^ `Scope::Role` is `Button` here
+  |             |
+  |             this expression has type `&mut RemoteApp`
+note: required by a bound in `into_role`
+ --> $WORKSPACE/crates/icedwright-locator/src/locator.rs
+  |
+  |     fn into_role<R2: RoleType>(self) -> Self::With<R2>
+  |        --------- required by a bound in this associated function
+  |     where
+  |         Self::Role: Untyped,
+  |                     ^^^^^^^ required by this bound in `Scope::into_role`

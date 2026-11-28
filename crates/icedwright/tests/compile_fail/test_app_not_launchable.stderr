@@ -1,0 +1,17 @@
+error[E0277]: `for<'a> fn(&'a String) -> Application<impl Program<State = u32, Message = Message, Theme = iced::Theme>> {launch}` cannot be an icedwright `app` function
+  --> tests/compile_fail/test_app_not_launchable.rs:23:26
+   |
+23 | #[icedwright::test(app = launch)]
+   | -------------------------^^^^^^--
+   | |                        |
+   | |                        each parameter must be `&T` for a fixture `T`, and it must return `impl TestProgram`
+   | required by a bound introduced by this call
+   |
+   = help: the trait `icedwright::testing::support::Launch<_>` is not implemented for fn item `for<'a> fn(&'a String) -> Application<impl Program<State = u32, Message = Message, Theme = iced::Theme>> {launch}`
+   = note: built-in fixtures: `TempDir`, `Environment`, `Locale`, `Seed`, `fake::Calls<Req, Resp>`
+   = note: a returned `impl Trait` borrows every reference parameter unless it says `+ use<>`; write `impl iced::Program<..> + use<>` so the program owns what it keeps
+note: required by a bound in `icedwright::testing::support::assert_app`
+  --> src/testing/support.rs
+   |
+   | pub fn assert_app<Args, F: Launch<Args>>(app: F) {
+   |                            ^^^^^^^^^^^^ required by this bound in `assert_app`

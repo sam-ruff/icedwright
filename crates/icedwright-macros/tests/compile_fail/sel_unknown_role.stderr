@@ -1,0 +1,7 @@
+error: unknown role "buton". Did you mean "button"?
+       role=buton[name="Save"]
+            ^^^^^
+  --> tests/compile_fail/sel_unknown_role.rs:15:18
+   |
+15 |     let _ = sel!("role=buton[name=\"Save\"]");
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^

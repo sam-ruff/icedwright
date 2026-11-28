@@ -1,0 +1,5 @@
+error: unknown key or modifier `Entr`; did you mean `Enter`?
+  --> tests/compile_fail/chord_unknown_key.rs:15:35
+   |
+15 |     let _ = chord!(Ctrl + Shift + Entr);
+   |                                   ^^^^

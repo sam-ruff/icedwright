@@ -1,0 +1,274 @@
+# Maps each public module of a published crate to the reference page that documents it, or
+# excludes it with a reason. `cargo xtask docs-check` walks every crate whose `publish` is not
+# false and fails on a public module that is neither mapped nor excluded, or on a public item
+# of a mapped module that its page never mentions in backticks.
+
+# icedwright
+
+[[module]]
+path = "icedwright"
+page = "reference/harness.md"
+
+[[module]]
+path = "icedwright::prelude"
+page = "reference/harness.md"
+
+[[module]]
+path = "icedwright::units"
+page = "reference/harness.md"
+
+[[module]]
+path = "icedwright::time"
+page = "guides/time.md"
+
+[[module]]
+path = "icedwright::actions"
+page = "guides/clicking-and-typing.md"
+
+[[module]]
+path = "icedwright::expect"
+page = "reference/expect.md"
+
+[[module]]
+path = "icedwright::fake"
+page = "reference/fakes.md"
+
+[[module]]
+path = "icedwright::snapshot"
+page = "reference/snapshots.md"
+
+[[module]]
+path = "icedwright::snapshot::fonts"
+page = "reference/snapshots.md"
+
+[[module]]
+path = "icedwright::snapshot::themes"
+page = "reference/snapshots.md"
+
+[[module]]
+path = "icedwright::snapshot::review"
+page = "reference/command-line.md"
+
+[[module]]
+path = "icedwright::testing"
+page = "reference/test-macro.md"
+
+[[module]]
+path = "icedwright::testing::matrix"
+page = "guides/sizes-scale-factors-and-themes.md"
+
+# icedwright-macros
+
+[[module]]
+path = "icedwright_macros"
+page = "reference/test-macro.md"
+
+# icedwright-locator
+
+[[module]]
+path = "icedwright_locator"
+page = "reference/locator.md"
+
+[[module]]
+path = "icedwright_locator::selector"
+page = "reference/selectors.md"
+
+# icedwright-semantics
+
+[[module]]
+path = "icedwright_semantics"
+page = "reference/roles-and-states.md"
+
+[[module]]
+path = "icedwright_semantics::yaml"
+page = "reference/snapshots.md"
+
+# icedwright-types
+
+[[module]]
+path = "icedwright_types"
+page = "reference/harness.md"
+
+[[module]]
+path = "icedwright_types::role"
+page = "reference/roles-and-states.md"
+
+[[module]]
+path = "icedwright_types::state"
+page = "reference/roles-and-states.md"
+
+[[module]]
+path = "icedwright_types::units"
+page = "reference/harness.md"
+
+[[module]]
+path = "icedwright_types::geometry"
+page = "reference/harness.md"
+
+[[module]]
+path = "icedwright_types::time"
+page = "guides/time.md"
+
+[[module]]
+path = "icedwright_types::frame"
+page = "reference/snapshots.md"
+
+[[module]]
+path = "icedwright_types::input"
+page = "guides/clicking-and-typing.md"
+
+[[module]]
+path = "icedwright_types::input::grammar"
+page = "guides/clicking-and-typing.md"
+
+[[module]]
+path = "icedwright_types::messages"
+page = "reference/tasks.md"
+
+# icedwright-check
+
+[[module]]
+path = "icedwright_check"
+page = "reference/errors.md"
+
+[[module]]
+path = "icedwright_check::actionability"
+page = "guides/clicking-and-typing.md"
+
+[[module]]
+path = "icedwright_check::clicks"
+page = "guides/clicking-and-typing.md"
+
+[[module]]
+path = "icedwright_check::input"
+page = "guides/clicking-and-typing.md"
+
+[[module]]
+path = "icedwright_check::scroll"
+page = "guides/clicking-and-typing.md"
+
+[[module]]
+path = "icedwright_check::assertion"
+page = "reference/expect.md"
+
+[[module]]
+path = "icedwright_check::expectations"
+page = "reference/expect.md"
+
+[[module]]
+path = "icedwright_check::retry"
+page = "reference/expect.md"
+
+[[module]]
+path = "icedwright_check::report"
+page = "reference/errors.md"
+
+[[module]]
+path = "icedwright_check::snapshot"
+page = "reference/snapshots.md"
+
+[[module]]
+path = "icedwright_check::template"
+page = "reference/snapshots.md"
+
+# icedwright-probe
+
+[[module]]
+path = "icedwright_probe"
+page = "guides/annotating-your-app.md"
+
+[[module]]
+path = "icedwright_probe::time"
+page = "guides/time.md"
+
+[[module]]
+path = "icedwright_probe::remote"
+page = "guides/driving-a-running-app.md"
+
+[[module]]
+path = "icedwright_probe::wire"
+page = "guides/driving-a-running-app.md"
+
+[[module]]
+path = "icedwright_probe_macros"
+page = "guides/annotating-your-app.md"
+
+# icedwright-protocol
+
+[[module]]
+path = "icedwright_protocol"
+page = "reference/remote-protocol.md"
+
+[[module]]
+path = "icedwright_protocol::raw"
+page = "reference/remote-protocol.md"
+
+# icedwright-remote
+
+[[module]]
+path = "icedwright_remote"
+page = "guides/driving-a-running-app.md"
+
+[[module]]
+path = "icedwright_remote::prelude"
+page = "guides/driving-a-running-app.md"
+
+# icedwright-trace
+
+[[module]]
+path = "icedwright_trace"
+page = "reference/trace-format.md"
+
+# icedwright-audit
+
+[[module]]
+path = "icedwright_audit"
+page = "guides/accessibility-audits.md"
+
+# icedwright-explore
+
+[[module]]
+path = "icedwright_explore"
+page = "guides/exploring-and-coverage.md"
+
+# icedwright-studio
+
+[[module]]
+path = "icedwright_studio"
+page = "guides/debugging-a-failure.md"
+
+[[module]]
+path = "icedwright_studio::args"
+page = "guides/debugging-a-failure.md"
+
+[[module]]
+path = "icedwright_studio::coverage"
+page = "guides/debugging-a-failure.md"
+
+[[module]]
+path = "icedwright_studio::headed"
+page = "guides/debugging-a-failure.md"
+
+[[module]]
+path = "icedwright_studio::inspect"
+page = "guides/debugging-a-failure.md"
+
+[[module]]
+path = "icedwright_studio::model"
+page = "guides/debugging-a-failure.md"
+
+[[module]]
+path = "icedwright_studio::review"
+page = "guides/debugging-a-failure.md"
+
+[[module]]
+path = "icedwright_studio::recorder"
+page = "guides/recording-a-test.md"
+
+[[module]]
+path = "icedwright_studio::recorder::emit"
+page = "guides/recording-a-test.md"
+
+[[module]]
+path = "icedwright_studio::recorder::gesture"
+page = "guides/recording-a-test.md"

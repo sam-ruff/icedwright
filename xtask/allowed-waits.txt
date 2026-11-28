@@ -1,0 +1,10 @@
+# Code that may call a disallowed clock or sleep method, because it runs on the virtual clock
+# or is the hang detector. One `<file> <item path>` per line; a reviewer agrees to each.
+crates/icedwright-probe/src/time.rs now
+crates/icedwright-probe/src/time.rs system_now
+crates/icedwright/src/config.rs SystemClock::now
+crates/icedwright/src/harness/mod.rs virtual_system_now
+crates/icedwright/src/harness/turn.rs Harness::sleep_until
+crates/icedwright/src/harness/tests.rs after
+crates/icedwright/tests/debounce.rs debounce
+examples/notes/src/debounce.rs wait

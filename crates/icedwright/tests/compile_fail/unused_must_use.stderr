@@ -1,0 +1,72 @@
+error: unused `HarnessBuilder` that must be used
+ --> tests/compile_fail/unused_must_use.rs:7:5
+  |
+7 |     Harness::builder(program);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+note: the lint level is defined here
+ --> tests/compile_fail/unused_must_use.rs:2:9
+  |
+2 | #![deny(unused_must_use)]
+  |         ^^^^^^^^^^^^^^^
+help: use `let _ = ...` to ignore the resulting value
+  |
+7 |     let _ = Harness::builder(program);
+  |     +++++++
+
+error: unused `HarnessConfig` that must be used
+ --> tests/compile_fail/unused_must_use.rs:8:5
+  |
+8 |     HarnessConfig::<P>::default().size((800.0, 600.0));
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: use `let _ = ...` to ignore the resulting value
+  |
+8 |     let _ = HarnessConfig::<P>::default().size((800.0, 600.0));
+  |     +++++++
+
+error: unused `Result` that must be used
+ --> tests/compile_fail/unused_must_use.rs:9:5
+  |
+9 |     harness.main_window();
+  |     ^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this `Result` may be an `Err` variant, which should be handled
+help: use `let _ = ...` to ignore the resulting value
+  |
+9 |     let _ = harness.main_window();
+  |     +++++++
+
+error: unused `Tasks` that must be used
+  --> tests/compile_fail/unused_must_use.rs:10:5
+   |
+10 |     harness.tasks();
+   |     ^^^^^^^^^^^^^^^
+   |
+help: use `let _ = ...` to ignore the resulting value
+   |
+10 |     let _ = harness.tasks();
+   |     +++++++
+
+error: unused `Handle` that must be used
+  --> tests/compile_fail/unused_must_use.rs:11:5
+   |
+11 |     harness.get_by_text("Saved");
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: use `let _ = ...` to ignore the resulting value
+   |
+11 |     let _ = harness.get_by_text("Saved");
+   |     +++++++
+
+error: unused `Result` that must be used
+  --> tests/compile_fail/unused_must_use.rs:12:5
+   |
+12 |     harness.wait_for_external();
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this `Result` may be an `Err` variant, which should be handled
+help: use `let _ = ...` to ignore the resulting value
+   |
+12 |     let _ = harness.wait_for_external();
+   |     +++++++

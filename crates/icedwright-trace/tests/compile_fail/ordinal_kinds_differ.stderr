@@ -1,0 +1,21 @@
+error[E0308]: mismatched types
+  --> tests/compile_fail/ordinal_kinds_differ.rs:18:12
+   |
+18 |     resize(task);
+   |     ------ ^^^^ expected `WindowOrdinal`, found `TaskOrdinal`
+   |     |
+   |     arguments to this function are incorrect
+   |
+note: function defined here
+  --> tests/compile_fail/ordinal_kinds_differ.rs:5:4
+   |
+ 5 | fn resize(_: WindowOrdinal) {}
+   |    ^^^^^^ ----------------
+
+error[E0308]: mismatched types
+  --> tests/compile_fail/ordinal_kinds_differ.rs:19:28
+   |
+19 |     let _: WindowOrdinal = writer.ordinal(RawTaskId(4));
+   |            -------------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `WindowOrdinal`, found `TaskOrdinal`
+   |            |
+   |            expected due to this

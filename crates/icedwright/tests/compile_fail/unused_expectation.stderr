@@ -1,0 +1,52 @@
+error: unused `icedwright::Expect` that must be used
+ --> tests/compile_fail/unused_expectation.rs:8:5
+  |
+8 |     expect(ui.get_by_text("Saved"));
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: an expectation does nothing until a matcher is called and its result is used
+note: the lint level is defined here
+ --> tests/compile_fail/unused_expectation.rs:3:9
+  |
+3 | #![deny(unused_must_use)]
+  |         ^^^^^^^^^^^^^^^
+help: use `let _ = ...` to ignore the resulting value
+  |
+8 |     let _ = expect(ui.get_by_text("Saved"));
+  |     +++++++
+
+error: unused `Result` that must be used
+ --> tests/compile_fail/unused_expectation.rs:9:5
+  |
+9 |     expect(ui.get_by_text("Saved")).to_be_visible();
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this `Result` may be an `Err` variant, which should be handled
+help: use `let _ = ...` to ignore the resulting value
+  |
+9 |     let _ = expect(ui.get_by_text("Saved")).to_be_visible();
+  |     +++++++
+
+error: unused `MessagesExpect` that must be used
+  --> tests/compile_fail/unused_expectation.rs:11:5
+   |
+11 |     ui.expect_messages().since(mark);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: an expectation does nothing until a matcher is called and its result is used
+help: use `let _ = ...` to ignore the resulting value
+   |
+11 |     let _ = ui.expect_messages().since(mark);
+   |     +++++++
+
+error: unused `TasksExpect` that must be used
+  --> tests/compile_fail/unused_expectation.rs:12:5
+   |
+12 |     ui.expect_tasks();
+   |     ^^^^^^^^^^^^^^^^^
+   |
+   = note: an expectation does nothing until a matcher is called and its result is used
+help: use `let _ = ...` to ignore the resulting value
+   |
+12 |     let _ = ui.expect_tasks();
+   |     +++++++

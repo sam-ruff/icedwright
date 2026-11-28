@@ -1,0 +1,38 @@
+[package]
+name = "icedwright-semantics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The icedwright semantic tree: inference from recorded widget operations, stable node paths, hit testing, diffs and YAML"
+
+[features]
+# `collect`: running the probe's recorder over a live `UserInterface`. Off for tools that only
+# infer trees they receive, so they do not link iced's runtime.
+collect = ["dep:icedwright-probe", "icedwright-probe/semantics", "dep:iced_runtime", "dep:iced_core"]
+
+[dependencies]
+iced_core = { version = "0.14", default-features = false, optional = true }
+iced_runtime = { version = "0.14", optional = true }
+icedwright-probe = { workspace = true, optional = true }
+icedwright-protocol = { workspace = true }
+icedwright-types = { workspace = true, features = ["serde"] }
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"
+
+[dev-dependencies]
+insta = "1.49.0"
+proptest = "1.12.0"
+saphyr = "0.4.1"
+saphyr-parser = "0.4.1"
+serde_json = "1.0.154"
+trybuild = "1.0.125"
+
+[[test]]
+name = "compile_fail"
+path = "tests/compile_fail.rs"
+test = false
+
+[lints]
+workspace = true

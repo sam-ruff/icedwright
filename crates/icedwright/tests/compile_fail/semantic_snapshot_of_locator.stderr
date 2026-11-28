@@ -1,0 +1,17 @@
+error[E0308]: mismatched types
+ --> tests/compile_fail/semantic_snapshot_of_locator.rs:6:5
+  |
+6 |     assert_semantic_snapshot!(list);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |     |
+  |     expected `&mut Handle<'_, _, _>`, found `&mut Locator<List>`
+  |     arguments to this function are incorrect
+  |
+  = note: expected mutable reference `&mut Handle<'_, _, _>`
+             found mutable reference `&mut icedwright::Locator<icedwright::role::List>`
+note: function defined here
+ --> src/snapshot/semantic.rs
+  |
+  | pub fn prepare<P: TestProgram, R: RoleKind>(
+  |        ^^^^^^^
+  = note: this error originates in the macro `assert_semantic_snapshot` (in Nightly builds, run with -Z macro-backtrace for more info)

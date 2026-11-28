@@ -1,0 +1,43 @@
+[package]
+name = "examples-leaky"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.98.1"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "leaky"
+
+[[bin]]
+name = "leaky"
+path = "src/main.rs"
+
+[features]
+default = ["smol"]
+# The executor the leaks are planted on. With `tokio` as well, iced uses tokio.
+smol = ["iced/smol"]
+tokio = ["iced/tokio"]
+
+[dependencies]
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "x11", "wayland"] }
+icedwright-probe = { version = "0.1.0", path = "../../crates/icedwright-probe" }
+
+[lints]
+workspace = true
+
+# Its own workspace, so iced's `tokio` feature never unifies into the main one.
+[workspace]
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+unreachable = "warn"
+
+[dev-dependencies]
+icedwright = { path = "../../crates/icedwright" }

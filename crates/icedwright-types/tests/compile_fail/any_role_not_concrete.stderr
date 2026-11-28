@@ -1,0 +1,43 @@
+error[E0277]: `AnyRole` is not a concrete role
+ --> tests/compile_fail/any_role_not_concrete.rs:7:17
+  |
+7 |     into_role::<AnyRole>();
+  |                 ^^^^^^^ the trait `RoleType` is not implemented for `AnyRole`
+  |
+  = note: use a role type such as `role::Button`
+  = help: the following other types implement trait `RoleType`:
+            icedwright_types::role::Alert
+            icedwright_types::role::AlertDialog
+            icedwright_types::role::Button
+            icedwright_types::role::Canvas
+            icedwright_types::role::Cell
+            icedwright_types::role::CheckBox
+            icedwright_types::role::ColumnHeader
+            icedwright_types::role::ComboBox
+          and $N others
+note: required by a bound in `into_role`
+ --> tests/compile_fail/any_role_not_concrete.rs:3:17
+  |
+3 | fn into_role<R: RoleType>() {}
+  |                 ^^^^^^^^ required by this bound in `into_role`
+
+error[E0277]: `AnyRole` cannot be checked
+ --> tests/compile_fail/any_role_not_concrete.rs:8:13
+  |
+8 |     check::<AnyRole>();
+  |             ^^^^^^^ this role has no checked state
+  |
+  = help: the trait `Checkable` is not implemented for `AnyRole`
+  = note: narrow an untyped handle with `.into_role::<role::CheckBox>()`, or use a role that implements `Checkable`
+  = help: the following other types implement trait `Checkable`:
+            icedwright_types::role::CheckBox
+            icedwright_types::role::MenuItemCheckBox
+            icedwright_types::role::MenuItemRadio
+            icedwright_types::role::RadioButton
+            icedwright_types::role::Switch
+            icedwright_types::role::TreeItem
+note: required by a bound in `check`
+ --> tests/compile_fail/any_role_not_concrete.rs:4:13
+  |
+4 | fn check<R: Checkable>() {}
+  |             ^^^^^^^^^ required by this bound in `check`

@@ -1,0 +1,17 @@
+---
+source: examples/todo/tests/tree.rs
+expression: "yaml::write(&tree, list.id, &options)"
+---
+- list "Todos" [test-id="todo-list"]:
+  - listitem "Buy milk" [position=1] [set-size=3]:
+    - checkbox "Buy milk" [checked=false]
+    - button "Delete" [test-id="delete-1"]:
+      - text: Delete
+  - listitem "Water the beans" [position=2] [set-size=3]:
+    - checkbox "Water the beans" [checked]
+    - button "Delete" [test-id="delete-2"]:
+      - text: Delete
+  - listitem "Sow the leeks" [position=3] [set-size=3]:
+    - checkbox "Sow the leeks" [checked=false]
+    - button "Delete" [test-id="delete-3"]:
+      - text: Delete

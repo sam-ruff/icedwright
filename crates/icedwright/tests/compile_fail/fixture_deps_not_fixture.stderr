@@ -1,0 +1,38 @@
+error[E0277]: `String` is not an icedwright fixture
+ --> tests/compile_fail/fixture_deps_not_fixture.rs:8:17
+  |
+8 |     type Deps = (String,);
+  |                 ^^^^^^^^^ this parameter must implement `icedwright::Fixture`
+  |
+  = help: the trait `Fixture` is not implemented for `String`
+  = note: built-in fixtures: `&mut Harness<impl TestProgram>`, `TempDir`, `Environment`, `Locale`, `Seed`, `fake::Calls<Req, Resp>`
+  = help: the following other types implement trait `Fixture`:
+            Api
+            Calls<Req, Resp>
+            Environment
+            Locale
+            Seed
+            TempDir
+  = note: required for `(String,)` to implement `FixtureSet`
+note: required by a bound in `icedwright::Fixture::Deps`
+ --> src/testing/fixture.rs
+  |
+  |     type Deps: FixtureSet;
+  |                ^^^^^^^^^^ required by this bound in `Fixture::Deps`
+
+error[E0277]: `String` is not an icedwright fixture
+  --> tests/compile_fail/fixture_deps_not_fixture.rs:10:5
+   |
+10 |     fn setup(_: (&String,), _: &Environment) -> Result<Self, FixtureError> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this parameter must implement `icedwright::Fixture`
+   |
+   = help: the trait `Fixture` is not implemented for `String`
+   = note: built-in fixtures: `&mut Harness<impl TestProgram>`, `TempDir`, `Environment`, `Locale`, `Seed`, `fake::Calls<Req, Resp>`
+   = help: the following other types implement trait `Fixture`:
+             Api
+             Calls<Req, Resp>
+             Environment
+             Locale
+             Seed
+             TempDir
+   = note: required for `(String,)` to implement `FixtureSet`

@@ -1,0 +1,22 @@
+error[E0277]: `icedwright_remote::role::CheckBox` cannot be expanded
+ --> tests/compile_fail/expand_on_checkbox.rs:4:45
+  |
+4 |     let _ = app.get_by_role(role::CheckBox).expand()?;
+  |                                             ^^^^^^ this role has no expanded state
+  |
+  = help: the trait `Expandable` is not implemented for `icedwright_remote::role::CheckBox`
+  = note: narrow an untyped handle with `.into_role::<role::TreeItem>()`, or use a role that implements `Expandable`
+  = help: the following other types implement trait `Expandable`:
+            icedwright_remote::role::Button
+            icedwright_remote::role::ComboBox
+            icedwright_remote::role::MenuItem
+            icedwright_remote::role::Row
+            icedwright_remote::role::TreeItem
+note: required by a bound in `RemoteHandle::<'c, R>::expand`
+ --> src/handle.rs
+  |
+  |     pub fn expand(&mut self) -> Result<ActionReport>
+  |            ------ required by a bound in this associated function
+  |     where
+  |         R: Expandable,
+  |            ^^^^^^^^^^ required by this bound in `RemoteHandle::<'c, R>::expand`

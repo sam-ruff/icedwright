@@ -1,0 +1,19 @@
+error[E0277]: `String` is not an icedwright fixture
+ --> tests/compile_fail/test_not_a_fixture.rs:4:26
+  |
+4 | fn takes_a_string(name: &String) {
+  |                          ^^^^^^ this parameter must implement `icedwright::Fixture`
+  |
+  = help: the trait `Fixture` is not implemented for `String`
+  = note: built-in fixtures: `&mut Harness<impl TestProgram>`, `TempDir`, `Environment`, `Locale`, `Seed`, `fake::Calls<Req, Resp>`
+  = help: the following other types implement trait `Fixture`:
+            Calls<Req, Resp>
+            Environment
+            Locale
+            Seed
+            TempDir
+note: required by a bound in `icedwright::testing::support::assert_fixture`
+ --> src/testing/support.rs
+  |
+  | pub const fn assert_fixture<T: Fixture>() {}
+  |                                ^^^^^^^ required by this bound in `assert_fixture`

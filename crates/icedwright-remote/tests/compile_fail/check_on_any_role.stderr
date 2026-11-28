@@ -1,0 +1,23 @@
+error[E0277]: `AnyRole` cannot be checked
+ --> tests/compile_fail/check_on_any_role.rs:4:44
+  |
+4 |     let _ = app.get_by_text("Remember me").check()?;
+  |                                            ^^^^^ this role has no checked state
+  |
+  = help: the trait `Checkable` is not implemented for `AnyRole`
+  = note: narrow an untyped handle with `.into_role::<role::CheckBox>()`, or use a role that implements `Checkable`
+  = help: the following other types implement trait `Checkable`:
+            icedwright_remote::role::CheckBox
+            icedwright_remote::role::MenuItemCheckBox
+            icedwright_remote::role::MenuItemRadio
+            icedwright_remote::role::RadioButton
+            icedwright_remote::role::Switch
+            icedwright_remote::role::TreeItem
+note: required by a bound in `RemoteHandle::<'c, R>::check`
+ --> src/handle.rs
+  |
+  |     pub fn check(&mut self) -> Result<ActionReport>
+  |            ----- required by a bound in this associated function
+  |     where
+  |         R: Checkable,
+  |            ^^^^^^^^^ required by this bound in `RemoteHandle::<'c, R>::check`

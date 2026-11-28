@@ -1,0 +1,12 @@
+target/
+/site-build
+/.cache
+/test-results
+/traces
+node_modules/
+__pycache__/
+/site-tests/test-results
+/site-tests/playwright-report
+
+# Local-only notes for agents; see AGENTS.md. The pre-commit hook refuses to commit it.
+PRIVATE.md

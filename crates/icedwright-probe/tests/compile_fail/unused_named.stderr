@@ -1,0 +1,12 @@
+error: unused implementer of `Future` that must be used
+ --> tests/compile_fail/unused_named.rs:8:5
+  |
+8 |     PickFile::task(async { None });
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: futures do nothing unless you `.await` or poll them
+note: the lint level is defined here
+ --> tests/compile_fail/unused_named.rs:1:9
+  |
+1 | #![deny(unused_must_use)]
+  |         ^^^^^^^^^^^^^^^

@@ -1,0 +1,5 @@
+error: test id "search" is already used by `Search`
+ --> tests/compile_fail/test_id_duplicate.rs:5:5
+  |
+5 |     SearchBox,
+  |     ^^^^^^^^^

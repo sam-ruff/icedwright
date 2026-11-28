@@ -1,0 +1,11 @@
+error: `#[messages(nested)]` needs a variant with exactly one field, whose type derives `Messages`
+ --> tests/compile_fail/messages_nested_wrong_shape.rs:4:5
+  |
+4 |     Save,
+  |     ^^^^
+
+error: `#[messages(nested)]` needs a variant with exactly one field, whose type derives `Messages`
+  --> tests/compile_fail/messages_nested_wrong_shape.rs:10:5
+   |
+10 |     Both(Unit, Unit),
+   |     ^^^^

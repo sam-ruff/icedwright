@@ -1,0 +1,15 @@
+error: unused `AuditReport` that must be used
+ --> tests/compile_fail/unused_report.rs:9:5
+  |
+9 |     Audit::wcag22_aa().evaluate(&AuditInput::new(tree))?;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+note: the lint level is defined here
+ --> tests/compile_fail/unused_report.rs:3:9
+  |
+3 | #![deny(unused_must_use)]
+  |         ^^^^^^^^^^^^^^^
+help: use `let _ = ...` to ignore the resulting value
+  |
+9 |     let _ = Audit::wcag22_aa().evaluate(&AuditInput::new(tree))?;
+  |     +++++++

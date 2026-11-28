@@ -1,0 +1,94 @@
+error[E0277]: the trait bound `MyRole: role::sealed::Sealed` is not satisfied
+ --> tests/compile_fail/capability_is_sealed.rs:7:19
+  |
+7 | impl RoleKind for MyRole {
+  |                   ^^^^^^ unsatisfied trait bound
+  |
+help: the trait `role::sealed::Sealed` is not implemented for `MyRole`
+ --> tests/compile_fail/capability_is_sealed.rs:5:1
+  |
+5 | struct MyRole;
+  | ^^^^^^^^^^^^^
+  = help: the following other types implement trait `role::sealed::Sealed`:
+            AnyRole
+            icedwright_types::role::Alert
+            icedwright_types::role::AlertDialog
+            icedwright_types::role::Button
+            icedwright_types::role::Canvas
+            icedwright_types::role::Cell
+            icedwright_types::role::CheckBox
+            icedwright_types::role::ColumnHeader
+          and $N others
+note: required by a bound in `RoleKind`
+ --> src/role.rs
+  |
+  | pub trait RoleKind: sealed::Sealed + Copy + Default + fmt::Debug + Send + Sync + 'static {
+  |                     ^^^^^^^^^^^^^^ required by this bound in `RoleKind`
+  = note: `RoleKind` is a "sealed trait", because to implement it you also need to implement `icedwright_types::role::sealed::Sealed`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+  = help: the following types implement the trait:
+            icedwright_types::role::AnyRole
+            icedwright_types::role::Window
+            icedwright_types::role::Generic
+            icedwright_types::role::Group
+            icedwright_types::role::Region
+            icedwright_types::role::Navigation
+            icedwright_types::role::Toolbar
+            icedwright_types::role::Text
+          and $N others
+
+error[E0277]: the trait bound `MyRole: role::sealed::Sealed` is not satisfied
+  --> tests/compile_fail/capability_is_sealed.rs:11:19
+   |
+11 | impl RoleType for MyRole {
+   |                   ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `role::sealed::Sealed` is not implemented for `MyRole`
+  --> tests/compile_fail/capability_is_sealed.rs:5:1
+   |
+ 5 | struct MyRole;
+   | ^^^^^^^^^^^^^
+   = help: the following other types implement trait `role::sealed::Sealed`:
+             AnyRole
+             icedwright_types::role::Alert
+             icedwright_types::role::AlertDialog
+             icedwright_types::role::Button
+             icedwright_types::role::Canvas
+             icedwright_types::role::Cell
+             icedwright_types::role::CheckBox
+             icedwright_types::role::ColumnHeader
+           and $N others
+   = note: required for `MyRole` to implement `RoleKind`
+note: required by a bound in `RoleType`
+  --> src/role.rs
+   |
+   | pub trait RoleType: RoleKind {
+   |                     ^^^^^^^^ required by this bound in `RoleType`
+
+error[E0277]: the trait bound `MyRole: role::sealed::Sealed` is not satisfied
+  --> tests/compile_fail/capability_is_sealed.rs:15:20
+   |
+15 | impl Checkable for MyRole {}
+   |                    ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `role::sealed::Sealed` is not implemented for `MyRole`
+  --> tests/compile_fail/capability_is_sealed.rs:5:1
+   |
+ 5 | struct MyRole;
+   | ^^^^^^^^^^^^^
+   = help: the following other types implement trait `role::sealed::Sealed`:
+             AnyRole
+             icedwright_types::role::Alert
+             icedwright_types::role::AlertDialog
+             icedwright_types::role::Button
+             icedwright_types::role::Canvas
+             icedwright_types::role::Cell
+             icedwright_types::role::CheckBox
+             icedwright_types::role::ColumnHeader
+           and $N others
+   = note: required for `MyRole` to implement `RoleKind`
+   = note: required for `MyRole` to implement `RoleType`
+note: required by a bound in `Checkable`
+  --> src/role.rs
+   |
+   | pub trait Checkable: RoleType {}
+   |                      ^^^^^^^^ required by this bound in `Checkable`

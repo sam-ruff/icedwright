@@ -1,0 +1,23 @@
+---
+source: examples/todo/tests/first_test.rs
+expression: error.to_string()
+---
+expect(get_by_text("Buy bread")).to_be_visible() failed
+after 5.000 s of virtual time, 4 attempts
+  at examples/todo/tests/first_test.rs:28:57
+
+  Expected: visible
+  Received: not attached
+
+  Resolved to nothing:
+    Step 1 of 1 (text="Buy bread") found no nodes; 1 node matched before it.
+
+  Call log:
+    +0.000s  not attached
+    +5.000s  timeout
+
+  The app was idle from 3.000 s: no task, timer or redraw could change this.
+
+  Screenshot: [traces]/examples-todo/a_failing_expect_says_what_it_found.expect-1.png
+  Trace:      [traces]/examples-todo/a_failing_expect_says_what_it_found.iwtrace
+              cargo icedwright trace open [traces]/examples-todo/a_failing_expect_says_what_it_found.iwtrace

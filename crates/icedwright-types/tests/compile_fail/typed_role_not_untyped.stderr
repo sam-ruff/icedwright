@@ -1,0 +1,19 @@
+error[E0277]: this already has role `icedwright_types::role::Button`
+ --> tests/compile_fail/typed_role_not_untyped.rs:6:15
+  |
+6 |     into_role(role::Button);
+  |     --------- ^^^^^^^^^^^^ the trait `Untyped` is not implemented for `icedwright_types::role::Button`
+  |     |
+  |     required by a bound introduced by this call
+  |
+  = note: call `.any_role()` first if you really mean to change it
+help: the trait `Untyped` is implemented for `AnyRole`
+ --> src/role.rs
+  |
+  | impl Untyped for AnyRole {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `into_role`
+ --> tests/compile_fail/typed_role_not_untyped.rs:3:17
+  |
+3 | fn into_role<R: Untyped>(_: R) {}
+  |                 ^^^^^^^ required by this bound in `into_role`

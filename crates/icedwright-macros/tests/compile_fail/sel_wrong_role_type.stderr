@@ -1,0 +1,8 @@
+error[E0308]: mismatched types
+  --> tests/compile_fail/sel_wrong_role_type.rs:16:41
+   |
+16 |     let _: Locator<role::Button> = sel!("role=checkbox");
+   |                                         ^^^^^^^^^^^^^^^ expected `Locator<Button>`, found `Locator<CheckBox>`
+   |
+   = note: expected struct `Locator<icedwright_locator::role::Button>`
+              found struct `Locator<icedwright_locator::role::CheckBox>`

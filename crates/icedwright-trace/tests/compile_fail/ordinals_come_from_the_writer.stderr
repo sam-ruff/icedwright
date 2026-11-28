@@ -1,0 +1,34 @@
+error[E0423]: cannot initialize a tuple struct which contains private fields
+ --> tests/compile_fail/ordinals_come_from_the_writer.rs:4:13
+  |
+4 |     let _ = TaskOrdinal(3);
+  |             ^^^^^^^^^^^
+  |
+note: constructor is not visible here due to private fields
+ --> src/ids.rs
+  |
+  |           pub struct $name(u32);
+  |                            ^^^ private field
+...
+  | / ordinal!(
+  | |     /// A task, numbered in the order the trace first saw it.
+  | |     TaskOrdinal,
+  | |     "task "
+  | | );
+  | |_- in this macro invocation
+  = note: this error originates in the macro `ordinal` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: you might have meant to use the `from_index` associated function
+  |
+4 |     let _ = TaskOrdinal::from_index(3);
+  |                        ++++++++++++
+
+error[E0624]: associated function `from_index` is private
+ --> tests/compile_fail/ordinals_come_from_the_writer.rs:5:24
+  |
+5 |     let _ = StepIndex::from_index(0);
+  |                        ^^^^^^^^^^ private associated function
+  |
+ ::: src/ids.rs
+  |
+  |             pub(crate) const fn from_index(index: u32) -> Self {
+  |             -------------------------------------------------- private associated function defined here

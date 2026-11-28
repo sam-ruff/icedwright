@@ -1,0 +1,7 @@
+---
+source: examples/widget-zoo/tests/errors.rs
+expression: error.to_string()
+---
+select_option on get_by_test_id(Ids::Annotated).get_by_role(role::ComboBox).name("Fruit") was not sent
+
+  No option matching the option named "Banana" appeared for window "Widget zoo" / #annotated / combobox "Fruit". No options reached the semantic tree at all. iced's own pick_list menu has no operate (iced_widget/src/overlay/menu.rs), so its options are invisible to icedwright; annotate the options with semantic(..).role(role::ListOption), or use iced-cube's select.

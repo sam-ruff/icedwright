@@ -1,0 +1,91 @@
+error[E0277]: `icedwright_types::role::Link` has no level
+ --> tests/compile_fail/link_has_no_level.rs:6:42
+  |
+6 |         .child(role::Link, "Home", |l| l.level(2))
+  |                                          ^^^^^ this role has no nesting level
+  |
+  = help: the trait `Leveled` is not implemented for `icedwright_types::role::Link`
+  = note: narrow an untyped handle with `.into_role::<role::Heading>()`, or use a role that implements `Leveled`
+help: the following other types implement trait `Leveled`
+ --> $WORKSPACE/crates/icedwright-types/src/role.rs
+  |
+  |               $(impl $capability for $variant {})*
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                 |
+  |                 `icedwright_types::role::Heading`
+  |                 `icedwright_types::role::ListItem`
+  |                 `icedwright_types::role::Row`
+  |                 `icedwright_types::role::TreeItem`
+...
+  | / roles! {
+  | |     /// A top-level window. Every tree has one per window as its root.
+  | |     Window { selector: "window", aria: None, accesskit: "Window", click_target: false, capabilities: [] }
+  | |     /// A container with no meaning of its own.
+... |
+  | |     Unknown { selector: "unknown", aria: None, accesskit: "Unknown", click_target: false, capabilities: [] }
+  | | }
+  | |_- in this macro invocation
+note: required by a bound in `NodeBuilder::<R>::level`
+ --> src/builder.rs
+  |
+  |     pub fn level(mut self, level: u16) -> Self
+  |            ----- required by a bound in this associated function
+  |     where
+  |         R: Leveled,
+  |            ^^^^^^^ required by this bound in `NodeBuilder::<R>::level`
+  = note: this error originates in the macro `roles` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `icedwright_types::role::Button` cannot be edited
+ --> tests/compile_fail/link_has_no_level.rs:7:44
+  |
+7 |         .child(role::Button, "Save", |b| b.placeholder("x"))
+  |                                            ^^^^^^^^^^^ this role takes no typed text
+  |
+  = help: the trait `Editable` is not implemented for `icedwright_types::role::Button`
+  = note: narrow an untyped handle with `.into_role::<role::TextBox>()`, or use a role that implements `Editable`
+  = help: the following other types implement trait `Editable`:
+            icedwright_types::role::ComboBox
+            icedwright_types::role::PasswordInput
+            icedwright_types::role::SearchBox
+            icedwright_types::role::SpinButton
+            icedwright_types::role::TextBox
+note: required by a bound in `NodeBuilder::<R>::placeholder`
+ --> src/builder.rs
+  |
+  |     pub fn placeholder(mut self, text: &str) -> Self
+  |            ----------- required by a bound in this associated function
+  |     where
+  |         R: Editable,
+  |            ^^^^^^^^ required by this bound in `NodeBuilder::<R>::placeholder`
+
+error[E0277]: `icedwright_types::role::CheckBox` has no pressed state
+ --> tests/compile_fail/link_has_no_level.rs:8:46
+  |
+8 |         .child(role::CheckBox, "Done", |c| c.pressed(true))
+  |                                              ^^^^^^^ only toggle buttons are pressed or not
+  |
+  = help: the trait `Pressable` is not implemented for `icedwright_types::role::CheckBox`
+  = note: narrow an untyped handle with `.into_role::<role::ToggleButton>()`, or use a role that implements `Pressable`
+help: the trait `Pressable` is implemented for `icedwright_types::role::ToggleButton`
+ --> $WORKSPACE/crates/icedwright-types/src/role.rs
+  |
+  |               $(impl $capability for $variant {})*
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  | / roles! {
+  | |     /// A top-level window. Every tree has one per window as its root.
+  | |     Window { selector: "window", aria: None, accesskit: "Window", click_target: false, capabilities: [] }
+  | |     /// A container with no meaning of its own.
+... |
+  | |     Unknown { selector: "unknown", aria: None, accesskit: "Unknown", click_target: false, capabilities: [] }
+  | | }
+  | |_- in this macro invocation
+note: required by a bound in `NodeBuilder::<R>::pressed`
+ --> src/builder.rs
+  |
+  |     pub fn pressed(self, on: bool) -> Self
+  |            ------- required by a bound in this associated function
+  |     where
+  |         R: Pressable,
+  |            ^^^^^^^^^ required by this bound in `NodeBuilder::<R>::pressed`
+  = note: this error originates in the macro `roles` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "test": "merged",
+  "messages": {
+    "known": [
+      "Add",
+      "ClearDone",
+      "Delete",
+      "InputChanged",
+      "Toggle"
+    ],
+    "seen": {
+      "Add": 4,
+      "InputChanged": 32,
+      "Toggle": 2
+    }
+  },
+  "nodes": [
+    {
+      "path": "window \"Todo\" / button \"Add\"",
+      "seen": true,
+      "acted": [
+        "click"
+      ]
+    },
+    {
+      "path": "window \"Todo\" / button \"Clear done\"",
+      "seen": true,
+      "acted": []
+    },
+    {
+      "path": "window \"Todo\" / list / listitem \"Buy milk\" / checkbox \"Buy milk\"",
+      "seen": true,
+      "acted": [
+        "check"
+      ]
+    },
+    {
+      "path": "window \"Todo\" / list / listitem \"Buy milk\" / button \"Delete\"",
+      "seen": true,
+      "acted": []
+    },
+    {
+      "path": "window \"Todo\" / text \"2 items left\"",
+      "seen": true,
+      "acted": []
+    },
+    {
+      "path": "window \"Todo\" / textbox \"New todo\"",
+      "seen": true,
+      "acted": [
+        "fill"
+      ]
+    }
+  ]
+}

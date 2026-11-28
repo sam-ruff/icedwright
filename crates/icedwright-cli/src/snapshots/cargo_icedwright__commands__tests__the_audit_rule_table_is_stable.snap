@@ -1,0 +1,17 @@
+---
+source: crates/icedwright-cli/src/commands.rs
+expression: audit_rules()
+---
+unlabelled-control      error    4.1.2   an interactive node with an empty accessible name, such as an icon-only button
+unannotated-control     warning  4.1.2   a node with no interactive role that sets a pointer cursor on hover, which is how a plain iced button looks to the audit
+placeholder-only-label  warning  3.3.2   an editable node whose only name comes from its placeholder
+text-contrast           error    1.4.3   text below 4.5:1, or 3:1 for large text (24px)
+control-contrast        warning  1.4.11  a control's boundary or fill against its surroundings below 3:1
+contrast-indeterminate  warning  1.4.3   text over a background the audit cannot resolve to one colour, such as an image or gradient
+keyboard-reachable      error    2.1.1   an interactive node with no entry in the focus chain
+tab-moves-focus         error    2.1.1   pressing Tab does not move focus while the chain has entries
+focus-order             warning  2.4.3   the focus chain runs against reading order among siblings of one container
+focus-visible           error    2.4.7   focusing a node changes no pixels in or around it
+focus-not-obscured      error    2.4.11  the focused node is entirely covered by another layer
+target-size             error    2.5.8   an interactive node under 24 by 24 logical pixels that fails the spacing exception
+duplicate-name          error    2.4.6   two interactive nodes with the same role and name in one scope

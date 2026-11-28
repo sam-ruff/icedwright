@@ -1,0 +1,22 @@
+error[E0631]: type mismatch in closure arguments
+  --> tests/compile_fail/invariant_over_another_state.rs:24:10
+   |
+24 |         .invariant("one editor", |count: &u32, _| match *count {
+   |          ^^^^^^^^^               ---------------- found signature defined here
+   |          |
+   |          expected due to this
+   |
+   = note: expected closure signature `for<'a, 'b> fn(&'a Notes, &'b SemanticTree) -> _`
+              found closure signature `fn(&u32, _) -> _`
+note: required by a bound in `Explore::<P>::invariant`
+  --> src/explore.rs
+   |
+   |     pub fn invariant<F>(mut self, name: &'static str, check: F) -> Self
+   |            --------- required by a bound in this associated function
+   |     where
+   |         F: Fn(&P::State, &SemanticTree) -> Result<(), String> + 'static,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Explore::<P>::invariant`
+help: consider adjusting the signature so it borrows its argument
+   |
+24 |         .invariant("one editor", |count: &u32, &_| match *count {
+   |                                                +

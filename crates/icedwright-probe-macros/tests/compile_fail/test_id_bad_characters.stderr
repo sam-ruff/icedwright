@@ -1,0 +1,17 @@
+error: test ids may contain only `a-z`, `0-9`, `.`, `_` and `-`; found 'S'
+ --> tests/compile_fail/test_id_bad_characters.rs:3:15
+  |
+3 |     #[test_id("Save")]
+  |               ^^^^^^
+
+error: test ids may contain only `a-z`, `0-9`, `.`, `_` and `-`; found ' '
+ --> tests/compile_fail/test_id_bad_characters.rs:9:15
+  |
+9 |     #[test_id("new item")]
+  |               ^^^^^^^^^^
+
+error: test ids may contain only `a-z`, `0-9`, `.`, `_` and `-`; found 'R'
+  --> tests/compile_fail/test_id_bad_characters.rs:15:15
+   |
+15 |     #[test_id("Row {0}")]
+   |               ^^^^^^^^^

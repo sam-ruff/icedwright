@@ -1,0 +1,16 @@
+---
+source: crates/icedwright-studio/src/recorder/emit.rs
+expression: "emit(&session(), &options)?"
+---
+use icedwright::prelude::*;
+
+mod common;
+
+#[icedwright::test]
+fn recorded() -> icedwright::Result {
+    let mut ui = common::harness()?;
+    ui.locate(&sel!("role=textbox[name=\"New todo\"]")).fill("Buy milk")?;
+    ui.keyboard().press(chord!(Enter))?;
+    ui.locate(&sel!("role=checkbox[name=\"Buy milk\"]")).check()?;
+    Ok(())
+}

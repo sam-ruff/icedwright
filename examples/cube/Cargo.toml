@@ -1,0 +1,34 @@
+[package]
+name = "examples-cube"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "cube"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cube"
+path = "src/main.rs"
+
+[dependencies]
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland"] }
+iced-cube = { version = "0.0.18", default-features = false, features = ["full", "tokio"] }
+icedwright-probe.workspace = true
+thiserror = "2.0.21"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+futures = "0.3.34"
+iced-cube = { version = "0.0.18", default-features = false, features = ["full", "tokio"] }
+icedwright.workspace = true
+icedwright-audit = { path = "../../crates/icedwright-audit" }
+icedwright-types.workspace = true
+insta = "1.49.0"
+mockall = "0.15.0"

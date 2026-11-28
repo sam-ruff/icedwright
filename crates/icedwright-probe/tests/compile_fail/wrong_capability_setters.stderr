@@ -1,0 +1,298 @@
+error[E0277]: `icedwright_probe::role::Button` cannot be edited
+  --> tests/compile_fail/wrong_capability_setters.rs:12:56
+   |
+12 |     let _: El = semantic(content()).role(role::Button).placeholder("x").into();
+   |                                                        ^^^^^^^^^^^ this role takes no typed text
+   |
+   = help: the trait `Editable` is not implemented for `icedwright_probe::role::Button`
+   = note: narrow an untyped handle with `.into_role::<role::TextBox>()`, or use a role that implements `Editable`
+   = help: the following other types implement trait `Editable`:
+             icedwright_probe::role::ComboBox
+             icedwright_probe::role::PasswordInput
+             icedwright_probe::role::SearchBox
+             icedwright_probe::role::SpinButton
+             icedwright_probe::role::TextBox
+note: required by a bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::placeholder`
+  --> src/annotation.rs
+   |
+   |                   pub fn $name(self, $($arg: $ty),*) -> Self $(where R: $bound)? {
+   |                                                                         ^^^^^^ required by this bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::placeholder`
+...
+   | / setters! {
+   | |     /// The accessible name.
+   | |     fn name(name: impl IntoFragment<'a>) => |f| f.name = Some(name.into_fragment());
+   | |     /// A longer description.
+...  |
+   | |     fn placeholder(text: impl IntoFragment<'a>) where R: Editable => |f| f.placeholder = Some(text.into_fragment());
+   | |        ----------- required by a bound in this associated function
+   | |     /// Whether the text box takes more than one line.
+   | |     fn multiline(on: bool) where R: Editable => |f| f.set_state(StateName::Multiline, StateValue::Bool(on));
+   | | }
+   | |_- in this macro invocation
+   = note: this error originates in the macro `setters` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `icedwright_probe::role::Button` cannot be edited
+  --> tests/compile_fail/wrong_capability_setters.rs:13:56
+   |
+13 |     let _: El = semantic(content()).role(role::Button).multiline(true).into();
+   |                                                        ^^^^^^^^^ this role takes no typed text
+   |
+   = help: the trait `Editable` is not implemented for `icedwright_probe::role::Button`
+   = note: narrow an untyped handle with `.into_role::<role::TextBox>()`, or use a role that implements `Editable`
+   = help: the following other types implement trait `Editable`:
+             icedwright_probe::role::ComboBox
+             icedwright_probe::role::PasswordInput
+             icedwright_probe::role::SearchBox
+             icedwright_probe::role::SpinButton
+             icedwright_probe::role::TextBox
+note: required by a bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::multiline`
+  --> src/annotation.rs
+   |
+   |                   pub fn $name(self, $($arg: $ty),*) -> Self $(where R: $bound)? {
+   |                                                                         ^^^^^^ required by this bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::multiline`
+...
+   | / setters! {
+   | |     /// The accessible name.
+   | |     fn name(name: impl IntoFragment<'a>) => |f| f.name = Some(name.into_fragment());
+   | |     /// A longer description.
+...  |
+   | |     fn multiline(on: bool) where R: Editable => |f| f.set_state(StateName::Multiline, StateValue::Bool(on));
+   | |        --------- required by a bound in this associated function
+   | | }
+   | |_- in this macro invocation
+   = note: this error originates in the macro `setters` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `icedwright_probe::role::TextBox` has no value range to set
+  --> tests/compile_fail/wrong_capability_setters.rs:14:57
+   |
+14 |     let _: El = semantic(content()).role(role::TextBox).range(1.0, 0.0..=2.0).into();
+   |                                                         ^^^^^ this role has no numeric range
+   |
+   = help: the trait `RangeValue` is not implemented for `icedwright_probe::role::TextBox`
+   = note: narrow an untyped handle with `.into_role::<role::Slider>()`, or use a role that implements `RangeValue`
+help: the following other types implement trait `RangeValue`
+  --> $WORKSPACE/crates/icedwright-types/src/role.rs
+   |
+   |               $(impl $capability for $variant {})*
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                 |
+   |                 `icedwright_probe::role::Slider`
+   |                 `icedwright_probe::role::SpinButton`
+   |                 `icedwright_probe::role::Splitter`
+...
+   | / roles! {
+   | |     /// A top-level window. Every tree has one per window as its root.
+   | |     Window { selector: "window", aria: None, accesskit: "Window", click_target: false, capabilities: [] }
+   | |     /// A container with no meaning of its own.
+...  |
+   | |     Unknown { selector: "unknown", aria: None, accesskit: "Unknown", click_target: false, capabilities: [] }
+   | | }
+   | |_- in this macro invocation
+note: required by a bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::range`
+  --> src/annotation.rs
+   |
+   |                   pub fn $name(self, $($arg: $ty),*) -> Self $(where R: $bound)? {
+   |                                                                         ^^^^^^ required by this bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::range`
+...
+   | / setters! {
+   | |     /// The accessible name.
+   | |     fn name(name: impl IntoFragment<'a>) => |f| f.name = Some(name.into_fragment());
+   | |     /// A longer description.
+...  |
+   | |     fn range(now: f64, range: RangeInclusive<f64>) where R: RangeValue => |f| f.value = Some(fields::ValueField::Number {
+   | |        ----- required by a bound in this associated function
+...  |
+   | |     fn multiline(on: bool) where R: Editable => |f| f.set_state(StateName::Multiline, StateValue::Bool(on));
+   | | }
+   | |_- in this macro invocation
+   = note: this error originates in the macro `roles` which comes from the expansion of the macro `setters` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `icedwright_probe::role::CheckBox` has no pressed state
+  --> tests/compile_fail/wrong_capability_setters.rs:15:58
+   |
+15 |     let _: El = semantic(content()).role(role::CheckBox).pressed(true).into();
+   |                                                          ^^^^^^^ only toggle buttons are pressed or not
+   |
+   = help: the trait `Pressable` is not implemented for `icedwright_probe::role::CheckBox`
+   = note: narrow an untyped handle with `.into_role::<role::ToggleButton>()`, or use a role that implements `Pressable`
+help: the trait `Pressable` is implemented for `icedwright_probe::role::ToggleButton`
+  --> $WORKSPACE/crates/icedwright-types/src/role.rs
+   |
+   |               $(impl $capability for $variant {})*
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   | / roles! {
+   | |     /// A top-level window. Every tree has one per window as its root.
+   | |     Window { selector: "window", aria: None, accesskit: "Window", click_target: false, capabilities: [] }
+   | |     /// A container with no meaning of its own.
+...  |
+   | |     Unknown { selector: "unknown", aria: None, accesskit: "Unknown", click_target: false, capabilities: [] }
+   | | }
+   | |_- in this macro invocation
+note: required by a bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::pressed`
+  --> src/annotation.rs
+   |
+   |                   pub fn $name(self, $($arg: $ty),*) -> Self $(where R: $bound)? {
+   |                                                                         ^^^^^^ required by this bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::pressed`
+...
+   | / setters! {
+   | |     /// The accessible name.
+   | |     fn name(name: impl IntoFragment<'a>) => |f| f.name = Some(name.into_fragment());
+   | |     /// A longer description.
+...  |
+   | |     fn pressed(on: bool) where R: Pressable => |f| f.set_state(StateName::Pressed, StateValue::Bool(on));
+   | |        ------- required by a bound in this associated function
+...  |
+   | |     fn multiline(on: bool) where R: Editable => |f| f.set_state(StateName::Multiline, StateValue::Bool(on));
+   | | }
+   | |_- in this macro invocation
+   = note: this error originates in the macro `roles` which comes from the expansion of the macro `setters` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `icedwright_probe::role::Link` cannot be expanded
+  --> tests/compile_fail/wrong_capability_setters.rs:16:54
+   |
+16 |     let _: El = semantic(content()).role(role::Link).expanded(true).into();
+   |                                                      ^^^^^^^^ this role has no expanded state
+   |
+   = help: the trait `Expandable` is not implemented for `icedwright_probe::role::Link`
+   = note: narrow an untyped handle with `.into_role::<role::TreeItem>()`, or use a role that implements `Expandable`
+   = help: the following other types implement trait `Expandable`:
+             icedwright_probe::role::Button
+             icedwright_probe::role::ComboBox
+             icedwright_probe::role::MenuItem
+             icedwright_probe::role::Row
+             icedwright_probe::role::TreeItem
+note: required by a bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::expanded`
+  --> src/annotation.rs
+   |
+   |                   pub fn $name(self, $($arg: $ty),*) -> Self $(where R: $bound)? {
+   |                                                                         ^^^^^^ required by this bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::expanded`
+...
+   | / setters! {
+   | |     /// The accessible name.
+   | |     fn name(name: impl IntoFragment<'a>) => |f| f.name = Some(name.into_fragment());
+   | |     /// A longer description.
+...  |
+   | |     fn expanded(on: bool) where R: Expandable => |f| f.set_state(StateName::Expanded, StateValue::Bool(on));
+   | |        -------- required by a bound in this associated function
+...  |
+   | |     fn multiline(on: bool) where R: Editable => |f| f.set_state(StateName::Multiline, StateValue::Bool(on));
+   | | }
+   | |_- in this macro invocation
+   = note: this error originates in the macro `setters` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `icedwright_probe::role::Heading` has no value
+  --> tests/compile_fail/wrong_capability_setters.rs:17:57
+   |
+17 |     let _: El = semantic(content()).role(role::Heading).value("x").into();
+   |                                                         ^^^^^ this role reports no value
+   |
+   = help: the trait `HasValue` is not implemented for `icedwright_probe::role::Heading`
+   = note: narrow an untyped handle with `.into_role::<role::TextBox>()`, or use a role that implements `HasValue`
+   = help: the following other types implement trait `HasValue`:
+             icedwright_probe::role::ComboBox
+             icedwright_probe::role::PasswordInput
+             icedwright_probe::role::ProgressIndicator
+             icedwright_probe::role::SearchBox
+             icedwright_probe::role::Slider
+             icedwright_probe::role::SpinButton
+             icedwright_probe::role::Splitter
+             icedwright_probe::role::TextBox
+note: required by a bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::value`
+  --> src/annotation.rs
+   |
+   |                   pub fn $name(self, $($arg: $ty),*) -> Self $(where R: $bound)? {
+   |                                                                         ^^^^^^ required by this bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::value`
+...
+   | / setters! {
+   | |     /// The accessible name.
+   | |     fn name(name: impl IntoFragment<'a>) => |f| f.name = Some(name.into_fragment());
+   | |     /// A longer description.
+...  |
+   | |     fn value(text: impl IntoFragment<'a>) where R: HasValue => |f| f.value = Some(fields::ValueField::Text(text.into_fragment()));
+   | |        ----- required by a bound in this associated function
+...  |
+   | |     fn multiline(on: bool) where R: Editable => |f| f.set_state(StateName::Multiline, StateValue::Bool(on));
+   | | }
+   | |_- in this macro invocation
+   = note: this error originates in the macro `setters` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `icedwright_probe::role::Button` cannot be selected
+  --> tests/compile_fail/wrong_capability_setters.rs:18:56
+   |
+18 |     let _: El = semantic(content()).role(role::Button).selected(true).into();
+   |                                                        ^^^^^^^^ this role is not a selectable item
+   |
+   = help: the trait `SelectableItem` is not implemented for `icedwright_probe::role::Button`
+   = note: narrow an untyped handle with `.into_role::<role::ListOption>()`, or use a role that implements `SelectableItem`
+   = help: the following other types implement trait `SelectableItem`:
+             icedwright_probe::role::Cell
+             icedwright_probe::role::ListItem
+             icedwright_probe::role::ListOption
+             icedwright_probe::role::Row
+             icedwright_probe::role::Tab
+             icedwright_probe::role::TreeItem
+note: required by a bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::selected`
+  --> src/annotation.rs
+   |
+   |                   pub fn $name(self, $($arg: $ty),*) -> Self $(where R: $bound)? {
+   |                                                                         ^^^^^^ required by this bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::selected`
+...
+   | / setters! {
+   | |     /// The accessible name.
+   | |     fn name(name: impl IntoFragment<'a>) => |f| f.name = Some(name.into_fragment());
+   | |     /// A longer description.
+...  |
+   | |     fn selected(on: bool) where R: SelectableItem => |f| f.set_state(StateName::Selected, StateValue::Bool(on));
+   | |        -------- required by a bound in this associated function
+...  |
+   | |     fn multiline(on: bool) where R: Editable => |f| f.set_state(StateName::Multiline, StateValue::Bool(on));
+   | | }
+   | |_- in this macro invocation
+   = note: this error originates in the macro `setters` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `icedwright_probe::role::Link` has no level
+  --> tests/compile_fail/wrong_capability_setters.rs:19:54
+   |
+19 |     let _: El = semantic(content()).role(role::Link).level(2).into();
+   |                                                      ^^^^^ this role has no nesting level
+   |
+   = help: the trait `Leveled` is not implemented for `icedwright_probe::role::Link`
+   = note: narrow an untyped handle with `.into_role::<role::Heading>()`, or use a role that implements `Leveled`
+help: the following other types implement trait `Leveled`
+  --> $WORKSPACE/crates/icedwright-types/src/role.rs
+   |
+   |               $(impl $capability for $variant {})*
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                 |
+   |                 `icedwright_probe::role::Heading`
+   |                 `icedwright_probe::role::ListItem`
+   |                 `icedwright_probe::role::Row`
+   |                 `icedwright_probe::role::TreeItem`
+...
+   | / roles! {
+   | |     /// A top-level window. Every tree has one per window as its root.
+   | |     Window { selector: "window", aria: None, accesskit: "Window", click_target: false, capabilities: [] }
+   | |     /// A container with no meaning of its own.
+...  |
+   | |     Unknown { selector: "unknown", aria: None, accesskit: "Unknown", click_target: false, capabilities: [] }
+   | | }
+   | |_- in this macro invocation
+note: required by a bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::level`
+  --> src/annotation.rs
+   |
+   |                   pub fn $name(self, $($arg: $ty),*) -> Self $(where R: $bound)? {
+   |                                                                         ^^^^^^ required by this bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::level`
+...
+   | / setters! {
+   | |     /// The accessible name.
+   | |     fn name(name: impl IntoFragment<'a>) => |f| f.name = Some(name.into_fragment());
+   | |     /// A longer description.
+...  |
+   | |     fn level(level: u16) where R: Leveled => |f| f.level = Some(level);
+   | |        ----- required by a bound in this associated function
+...  |
+   | |     fn multiline(on: bool) where R: Editable => |f| f.set_state(StateName::Multiline, StateValue::Bool(on));
+   | | }
+   | |_- in this macro invocation
+   = note: this error originates in the macro `roles` which comes from the expansion of the macro `setters` (in Nightly builds, run with -Z macro-backtrace for more info)

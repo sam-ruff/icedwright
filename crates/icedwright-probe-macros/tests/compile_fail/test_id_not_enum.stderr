@@ -1,0 +1,11 @@
+error: `TestId` can only be derived for an enum; give each id a variant
+ --> tests/compile_fail/test_id_not_enum.rs:2:1
+  |
+2 | struct Save;
+  | ^^^^^^
+
+error: `TestId` can only be derived for an enum; give each id a variant
+ --> tests/compile_fail/test_id_not_enum.rs:5:1
+  |
+5 | union Either {
+  | ^^^^^

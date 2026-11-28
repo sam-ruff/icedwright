@@ -1,0 +1,7 @@
+---
+source: crates/icedwright/tests/snapshots.rs
+description: "role=list[name=\"Items\"]"
+---
+- list "Items":
+  - listitem "Leeks"
+  - listitem "Beans"

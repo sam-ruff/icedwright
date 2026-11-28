@@ -1,0 +1,24 @@
+error[E0277]: `LightsDriver` does not drive the model `Volume`
+  --> tests/compile_fail/driver_for_another_model.rs:61:61
+   |
+61 |     let _ = Explore::new(launch).against(Volume::default(), LightsDriver).run();
+   |                                  -------                    ^^^^^^^^^^^^ this driver performs another model's actions
+   |                                  |
+   |                                  required by a bound introduced by this call
+   |
+   = note: a driver performs one model's actions; implement `ModelDriver<Volume, P>` for it
+help: the trait `ModelDriver<Volume, impl icedwright::TestProgram + Program<State = (), Message = Message>>` is not implemented for `LightsDriver`
+      but trait `ModelDriver<Lights, impl icedwright::TestProgram + Program<State = (), Message = Message>>` is implemented for it
+  --> tests/compile_fail/driver_for_another_model.rs:50:1
+   |
+50 | impl<P: TestProgram> ModelDriver<Lights, P> for LightsDriver {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `Lights`, found `Volume`
+note: required by a bound in `Explore::<P>::against`
+  --> src/explore.rs
+   |
+   |     pub fn against<M: Model>(
+   |            ------- required by a bound in this associated function
+...
+   |         driver: impl ModelDriver<M, P> + 'static,
+   |                      ^^^^^^^^^^^^^^^^^ required by this bound in `Explore::<P>::against`

@@ -1,0 +1,22 @@
+error[E0277]: `icedwright_types::role::Button` cannot be checked
+ --> tests/compile_fail/button_not_checkable.rs:6:11
+  |
+6 |     check(role::Button);
+  |     ----- ^^^^^^^^^^^^ this role has no checked state
+  |     |
+  |     required by a bound introduced by this call
+  |
+  = help: the trait `Checkable` is not implemented for `icedwright_types::role::Button`
+  = note: narrow an untyped handle with `.into_role::<role::CheckBox>()`, or use a role that implements `Checkable`
+  = help: the following other types implement trait `Checkable`:
+            icedwright_types::role::CheckBox
+            icedwright_types::role::MenuItemCheckBox
+            icedwright_types::role::MenuItemRadio
+            icedwright_types::role::RadioButton
+            icedwright_types::role::Switch
+            icedwright_types::role::TreeItem
+note: required by a bound in `check`
+ --> tests/compile_fail/button_not_checkable.rs:3:13
+  |
+3 | fn check<R: Checkable>(_: R) {}
+  |             ^^^^^^^^^ required by this bound in `check`

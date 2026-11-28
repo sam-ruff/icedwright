@@ -1,0 +1,24 @@
+---
+source: examples/todo/tests/layout.rs
+expression: tree_at(1024.0)?
+---
+- text @ 16,21 71x21: New item
+- textbox "New item" [focused=false] [focusable] [placeholder="What needs doing?"] @ 95,16 854x31: ""
+- button "Add" @ 957,16 51x31:
+  - text @ 967,21 31x21: Add
+- togglebutton "All" [pressed] @ 16,92 39x31:
+  - text @ 26,97 19x21: All
+- togglebutton "Active" [pressed=false] @ 63,92 68x31:
+  - text @ 73,97 48x21: Active
+- togglebutton "Completed" [pressed=false] @ 138,92 103x31:
+  - text @ 148,97 83x21: Completed
+- checkbox "Show completed" [checked] @ 249,97 151x21
+- combobox "Sort" @ 408,92 133x31: ""
+- button "Reload" [busy=false] @ 549,92 72x31:
+  - text @ 559,97 52x21: Reload
+- scrollview @ 16,135 992x489:
+  - list "Todos" @ 16,135 992x489:
+    - listitem "Buy milk" [position=1] [set-size=1] @ 28,135 968x31:
+      - checkbox "Buy milk" [checked=false] @ 28,140 891x21
+      - button "Delete" @ 927,135 69x31:
+        - text @ 937,140 49x21: Delete

@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/compile_fail/resolve_wrong_type.rs:6:31
+  |
+6 |     tasks.resolve::<SaveNote>(vec![1, 2, 3])
+  |           ------------------- ^^^^^^^^^^^^^ expected `Result<String, String>`, found `Vec<{integer}>`
+  |           |
+  |           arguments to this method are incorrect
+  |
+  = note: expected enum `Result<String, String>`
+           found struct `Vec<{integer}>`
+note: method defined here
+ --> src/effects.rs
+  |
+  |     pub fn resolve<N: TaskName>(&mut self, output: N::Output) -> Result {
+  |            ^^^^^^^

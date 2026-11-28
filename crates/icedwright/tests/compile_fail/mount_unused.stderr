@@ -1,0 +1,15 @@
+error: unused `Mount` that must be used
+  --> tests/compile_fail/mount_unused.rs:15:5
+   |
+15 |     mounted.on_message(|_: &mut u32, _: &Bump| {});
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+note: the lint level is defined here
+  --> tests/compile_fail/mount_unused.rs:2:9
+   |
+ 2 | #![deny(unused_must_use)]
+   |         ^^^^^^^^^^^^^^^
+help: use `let _ = ...` to ignore the resulting value
+   |
+15 |     let _ = mounted.on_message(|_: &mut u32, _: &Bump| {});
+   |     +++++++

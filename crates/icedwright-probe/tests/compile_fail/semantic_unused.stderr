@@ -1,0 +1,16 @@
+error: unused `Semantic` that must be used
+ --> tests/compile_fail/semantic_unused.rs:9:5
+  |
+9 |     semantic(content).role(role::Button).name("Save");
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: a Semantic does nothing until it is converted into an Element
+note: the lint level is defined here
+ --> tests/compile_fail/semantic_unused.rs:1:9
+  |
+1 | #![deny(unused_must_use)]
+  |         ^^^^^^^^^^^^^^^
+help: use `let _ = ...` to ignore the resulting value
+  |
+9 |     let _ = semantic(content).role(role::Button).name("Save");
+  |     +++++++

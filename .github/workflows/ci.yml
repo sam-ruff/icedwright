@@ -1,0 +1,331 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  lint:
+    name: Lint
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.12.21"
+      - name: Toolchain
+        run: rustup toolchain install
+      - name: Tools
+        run: scripts/ci/install-tools.sh cargo-hack cargo-deny
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Clippy for each feature of each published crate
+        run: |
+          mapfile -t crates < <(node scripts/publishable.mjs)
+          for crate in "${crates[@]}"; do
+            cargo hack clippy --locked --each-feature --no-dev-deps -p "$crate" -- -D warnings
+          done
+      - name: Rustdoc
+        run: cargo doc --locked --workspace --no-deps --all-features
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - name: Licences, advisories and duplicate crates
+        run: cargo deny --locked check
+      - name: Clock exceptions
+        run: cargo xtask lint-waits
+      - name: must_use placement
+        run: cargo xtask lint-must-use
+      - name: Proptest seeds
+        run: cargo xtask lint-seeds
+      - name: Milestone tags
+        run: cargo xtask lint-tags
+      - name: Docs check
+        run: cargo xtask docs-check
+      - name: Python hook
+        run: |
+          uvx ruff check
+          uvx ruff format --check
+          uvx pytest
+      - name: Release script tests
+        run: node --test scripts/*.test.mjs
+      - name: Workflows
+        run: node scripts/check-workflows.mjs
+      - name: Ignored tests
+        run: node scripts/check-ignores.mjs
+      - name: Workspace versions
+        run: node scripts/check-workspace.mjs
+
+  deps:
+    name: Probe line
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install
+      - name: Tools
+        run: scripts/ci/install-tools.sh cargo-semver-checks
+      - name: Probe dependencies
+        run: cargo xtask probe-deps
+      - name: One copy of each probe-line crate
+        run: |
+          status=0
+          for manifest in Cargo.toml examples/leaky/Cargo.toml; do
+            for crate in icedwright-types icedwright-probe-macros icedwright-probe icedwright-protocol; do
+              # cargo tree fails when the crate is not in that graph at all, which is fine.
+              if out="$(cargo tree --locked --manifest-path "$manifest" --workspace --duplicates --invert "$crate" 2>/dev/null)" && [ -n "$out" ]; then
+                echo "::error::$manifest resolves two copies of $crate"
+                echo "$out"
+                status=1
+              fi
+            done
+          done
+          exit "$status"
+      - name: No remote symbols in a release build
+        run: cargo xtask probe-symbols
+      - name: Probe-line version bump
+        run: cargo xtask probe-line-check
+
+  compile_fail:
+    name: Compile-fail (pinned toolchain)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install
+      - name: Check the pin
+        run: test "$(rustc --version | cut -d' ' -f2)" = "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
+      - name: Compile-fail tests
+        run: cargo test --locked --workspace --all-features --test compile_fail
+        env:
+          TRYBUILD: ""
+      - name: Upload actual compiler output
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compile-fail
+          path: target/tests/trybuild
+          if-no-files-found: ignore
+
+  test:
+    name: Test (Linux)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install
+      - name: Tools
+        run: scripts/ci/install-tools.sh cargo-nextest
+      - name: Test
+        run: cargo nextest run --locked --workspace --all-features
+      - name: Doc tests
+        run: |
+          cargo test --locked --workspace --all-features --lib
+          cargo test --locked --workspace --all-features --doc
+      - name: Leaky example
+        run: cargo nextest run --locked --manifest-path examples/leaky/Cargo.toml
+      - name: Upload icedwright output
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-failures
+          path: target/icedwright
+          if-no-files-found: ignore
+
+  determinism:
+    name: Determinism
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install
+      - name: Tools
+        run: scripts/ci/install-tools.sh cargo-nextest
+      - name: Determinism
+        run: cargo xtask determinism
+      - name: Upload both trace sets
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: determinism
+          path: target/icedwright/determinism
+          if-no-files-found: ignore
+
+  # Runs but does not gate releases until the owner confirms every sophie runner may install
+  # packages with apt (docs/plan/ci-release.md, "The display job").
+  display:
+    name: Display (${{ matrix.server }})
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [wayland, x11]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Display server
+        run: |
+          if ! { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends weston xvfb libxkbcommon0 libwayland-client0; }; then
+            echo "::error::display tests need weston and Xvfb; apt-get install failed on this runner, see ci-release.md"
+            exit 1
+          fi
+      - name: Toolchain
+        run: rustup toolchain install
+      - name: Tools
+        run: scripts/ci/install-tools.sh cargo-nextest
+      - name: Display tests
+        run: scripts/with-display.sh ${{ matrix.server }} cargo nextest run --locked --workspace --all-features --profile display --run-ignored only
+
+  package:
+    name: Package
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Toolchain
+        run: rustup toolchain install
+      - name: Package every published crate
+        run: |
+          mapfile -t crates < <(node scripts/publishable.mjs)
+          if [ "${#crates[@]}" -eq 0 ]; then
+            echo "No crate is publishable yet."
+            exit 0
+          fi
+          args=()
+          for crate in "${crates[@]}"; do args+=(-p "$crate"); done
+          cargo package --locked "${args[@]}"
+      - name: Packaged files
+        run: node scripts/publishable.mjs --check-lists
+
+  site:
+    name: Docs site
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.12.21"
+      - name: Toolchain
+        run: rustup toolchain install
+      - name: Tools
+        run: scripts/ci/install-tools.sh lychee
+      - name: Docs check
+        run: cargo xtask docs-check
+      - name: Build
+        run: uvx zensical@0.1.4 build --strict --clean
+      # The 404 page links root-relative under /icedwright/, which only resolves when served.
+      - name: Links in the built site
+        run: lychee --offline --no-progress --include-fragments --exclude-path 'site-build/404\.html' site-build
+      - name: Browser tests
+        working-directory: site-tests
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm test
+        env:
+          CI: "true"
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-tests
+          path: site-tests/test-results
+          if-no-files-found: ignore
+      - name: Upload site
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site-build
+
+  release:
+    name: Start release
+    needs: [lint, deps, compile_fail, test, determinism, package, site]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the release workflow
+        run: |
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/dispatches" \
+            -d "{\"ref\":\"main\",\"inputs\":{\"sha\":\"$GITHUB_SHA\"}}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  pages:
+    name: Deploy docs site
+    needs: [lint, deps, compile_fail, test, determinism, package, site]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, sophie]
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

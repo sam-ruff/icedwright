@@ -1,0 +1,16 @@
+error[E0631]: type mismatch in closure arguments
+  --> tests/compile_fail/control/replace_wrong_type.rs:11:13
+   |
+11 |     let _ = Replace::new::<SaveNote>(|count: u32| count + 1);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^------------^^^^^^^^^^^
+   |             |                        |
+   |             |                        found signature defined here
+   |             expected due to this
+   |
+   = note: expected closure signature `fn(Result<Note, ApiError>) -> _`
+              found closure signature `fn(u32) -> _`
+note: required by a bound in `icedwright_probe::control::Replace::new`
+  --> src/control.rs
+   |
+   |     pub fn new<N: TaskName>(map: impl FnOnce(N::Output) -> N::Output + 'static) -> Self {
+   |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Replace::new`

@@ -1,0 +1,41 @@
+[package]
+name = "examples-notes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "notes"
+path = "src/lib.rs"
+
+[[bin]]
+name = "notes"
+path = "src/main.rs"
+
+[features]
+# The endpoint that lets another process drive the running app. Unix only for now.
+remote = ["icedwright-probe/remote"]
+
+[dependencies]
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland"] }
+iced-cube = { version = "0.0.18", default-features = false, features = ["selectable-text"] }
+icedwright-probe.workspace = true
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["time", "fs", "process"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+icedwright.workspace = true
+icedwright-semantics.workspace = true
+insta = "1.49.0"
+mockall = "0.15.0"
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt", "macros", "time", "test-util"] }

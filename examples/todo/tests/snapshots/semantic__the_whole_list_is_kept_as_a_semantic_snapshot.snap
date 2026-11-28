@@ -1,0 +1,17 @@
+---
+source: examples/todo/tests/semantic.rs
+description: "test-id=\"todo-list\""
+---
+- list "Todos":
+  - listitem "Buy milk" [position=1] [set-size=3]:
+    - checkbox "Buy milk" [checked]
+    - button "Delete":
+      - text: Delete
+  - listitem "Water the beans" [position=2] [set-size=3]:
+    - checkbox "Water the beans" [checked=false]
+    - button "Delete":
+      - text: Delete
+  - listitem "Sow the leeks" [position=3] [set-size=3]:
+    - checkbox "Sow the leeks" [checked=false]
+    - button "Delete":
+      - text: Delete

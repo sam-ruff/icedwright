@@ -1,0 +1,11 @@
+---
+source: crates/icedwright-locator/tests/selectors.rs
+expression: "text(resolve(&tree,\n&get_by_role(role::Button).name(TextMatch::contains(\"Delete\"))))"
+---
+role=button[name="Delete"c] matched 2 nodes, but this needs exactly one.
+  - window "Todo" / #todo-list / listitem "Buy milk" / button "Delete"    at 16,48 768x48
+  - window "Todo" / #todo-list / listitem "Buy milk" / button "Delete all"    at 16,96 768x48
+The name is a contains or case-insensitive match. To match the whole name:
+  role=button[name="Delete"]
+Or scope it:
+  test-id="todo-list" >> role=button[name="Delete"]

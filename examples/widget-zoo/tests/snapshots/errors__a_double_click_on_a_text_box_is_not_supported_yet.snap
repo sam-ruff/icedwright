@@ -1,0 +1,11 @@
+---
+source: examples/widget-zoo/tests/errors.rs
+expression: error.to_string()
+---
+dblclick on get_by_role(role::TextBox) is not supported yet
+
+  iced 0.14 counts double and triple clicks with the real clock (iced_core/src/mouse/click.rs:48), so the result would depend on how fast this machine is. This target is an iced text_input, which counts clicks that way.
+
+  Works today: widgets annotated with .click_clock(ClickClock::Probe) whose click counter reads icedwright_probe::time::now().
+  Works everywhere once iced's replaceable clock lands (upstream.md, clock).
+  To select a word in a text field without a double click, use select_text_range(..).

@@ -1,0 +1,33 @@
+error[E0308]: mismatched types
+  --> tests/compile_fail/task_ids_by_name.rs:10:38
+   |
+10 |     app.tasks().release_task::<Load>(save)?;
+   |                 -------------------- ^^^^ expected `TaskId<Load>`, found `TaskId<Save>`
+   |                 |
+   |                 arguments to this method are incorrect
+   |
+   = note: expected struct `TaskId<Load>`
+              found struct `TaskId<Save>`
+note: method defined here
+  --> src/handle.rs
+   |
+   |     pub fn release_task<N: TaskName>(&mut self, id: TaskId<N>) -> Result {
+   |            ^^^^^^^^^^^^
+
+error[E0308]: mismatched types
+  --> tests/compile_fail/task_ids_by_name.rs:12:36
+   |
+12 |     app.tasks().resolve_task(load, 17_u32)?;
+   |                 ------------       ^^^^^^ expected `String`, found `u32`
+   |                 |
+   |                 arguments to this method are incorrect
+   |
+note: method defined here
+  --> src/handle.rs
+   |
+   |     pub fn resolve_task<N: TaskName>(&mut self, id: TaskId<N>, output: N::Output) -> Result
+   |            ^^^^^^^^^^^^
+help: try using a conversion method
+   |
+12 |     app.tasks().resolve_task(load, 17_u32.to_string())?;
+   |                                          ++++++++++++

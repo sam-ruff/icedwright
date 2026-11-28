@@ -1,0 +1,51 @@
+[package]
+name = "icedwright"
+description = "The icedwright test harness: run an iced 0.14 program headlessly on virtual time"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+iced_core = "0.14"
+iced_futures = "0.14"
+iced_graphics = "0.14"
+iced_program = "0.14"
+iced_renderer = { version = "0.14", default-features = false, features = ["tiny-skia", "x11"] }
+iced_runtime = "0.14"
+icedwright-check.workspace = true
+icedwright-locator = { workspace = true }
+icedwright-macros.workspace = true
+icedwright-probe = { workspace = true, features = ["semantics", "control"] }
+icedwright-protocol = { workspace = true }
+icedwright-semantics = { workspace = true, features = ["collect"] }
+icedwright-trace = { workspace = true }
+icedwright-types = { workspace = true, features = ["iced", "serde"] }
+insta = "1.49.0"
+png = "0.18.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt", "time", "test-util", "net", "macros"] }
+ttf-parser = "0.25.1"
+
+[features]
+default = ["bundled-fonts"]
+# Inter and JetBrains Mono, which replace the machine's fonts so pixels match on every machine.
+bundled-fonts = []
+
+[[test]]
+name = "compile_fail"
+path = "tests/compile_fail.rs"
+test = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "tokio", "x11", "advanced"] }
+icedwright-probe = { workspace = true, features = ["semantics"] }
+mockall = "0.15.0"
+tokio = { version = "1.54.1", features = ["rt", "time", "test-util", "fs", "sync"] }
+trybuild = "1.0.125"

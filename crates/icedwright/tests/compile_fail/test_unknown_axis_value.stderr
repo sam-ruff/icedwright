@@ -1,0 +1,41 @@
+error: unknown theme `Dim`, expected `Theme::Light` or `Theme::Dark`
+ --> tests/compile_fail/test_unknown_axis_value.rs:5:55
+  |
+5 | #[icedwright::test(matrix(themes(Theme::Light, Theme::Dim)))]
+  |                                                       ^^^
+
+error: this is a value of `sizes`, not `themes`
+ --> tests/compile_fail/test_unknown_axis_value.rs:8:34
+  |
+8 | #[icedwright::test(matrix(themes(Size::Phone)))]
+  |                                  ^^^^
+
+error: unknown matrix axis `colours`; expected `sizes`, `themes`, `scales`, `locales`, `exclude` or `pairwise`
+  --> tests/compile_fail/test_unknown_axis_value.rs:11:27
+   |
+11 | #[icedwright::test(matrix(colours(Theme::Dark)))]
+   |                           ^^^^^^^
+
+error: scale 0.2 is outside 0.5 to 4.0
+  --> tests/compile_fail/test_unknown_axis_value.rs:14:51
+   |
+14 | #[icedwright::test(matrix(scales(ScaleFactor::new(0.2))))]
+   |                                                   ^^^
+
+error: locale "en_GB" is not a BCP 47 tag; did you mean "en-GB"?
+  --> tests/compile_fail/test_unknown_axis_value.rs:17:50
+   |
+17 | #[icedwright::test(matrix(locales(Locale::EN_GB, "en_GB")))]
+   |                                                  ^^^^^^^
+
+error: Size::Custom: width must be at least 1
+  --> tests/compile_fail/test_unknown_axis_value.rs:20:46
+   |
+20 | #[icedwright::test(matrix(sizes(Size::Custom(0, 780))))]
+   |                                              ^
+
+error: two values of `locales` would both name tests `en_gb`
+  --> tests/compile_fail/test_unknown_axis_value.rs:23:44
+   |
+23 | #[icedwright::test(matrix(locales("en-gb", Locale::EN_GB)))]
+   |                                            ^^^^^^

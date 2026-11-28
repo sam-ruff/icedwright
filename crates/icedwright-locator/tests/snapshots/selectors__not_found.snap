@@ -1,0 +1,11 @@
+---
+source: crates/icedwright-locator/tests/selectors.rs
+expression: "text(resolve(&tree, &get_by_role(role::Button).name(\"Submit\")))"
+---
+role=button[name="Submit"] matched nothing.
+Step 1 of 1 (role=button[name="Submit"]) found no nodes.
+Closest:
+  - window "Todo" / text "Submit"
+    has the text but its node is text. Built-in iced buttons report as containers
+    (iced_widget 0.14.2 button.rs:264); annotate with semantic(...).role(role::Button)
+    or use iced-cube with its icedwright feature.

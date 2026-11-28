@@ -1,0 +1,20 @@
+error[E0277]: this already has role `icedwright_probe::role::Button`
+ --> tests/compile_fail/role_twice.rs:9:10
+  |
+9 |         .role(role::Link)
+  |          ^^^^ the trait `Untyped` is not implemented for `icedwright_probe::role::Button`
+  |
+  = note: call `.any_role()` first if you really mean to change it
+help: the trait `Untyped` is implemented for `AnyRole`
+ --> $WORKSPACE/crates/icedwright-types/src/role.rs
+  |
+  | impl Untyped for AnyRole {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `Semantic::<'a, Message, Theme, Renderer, R>::role`
+ --> src/semantic.rs
+  |
+  |     pub fn role<R2: RoleType>(self, role: R2) -> Semantic<'a, Message, Theme, Renderer, R2>
+  |            ---- required by a bound in this associated function
+  |     where
+  |         R: Untyped,
+  |            ^^^^^^^ required by this bound in `Semantic::<'a, Message, Theme, Renderer, R>::role`

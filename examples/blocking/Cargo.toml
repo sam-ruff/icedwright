@@ -1,0 +1,27 @@
+[package]
+name = "examples-blocking"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "blocking"
+
+[[bin]]
+name = "blocking"
+path = "src/main.rs"
+
+[dependencies]
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland"] }
+icedwright-probe.workspace = true
+tokio = { version = "1.54.1", features = ["fs", "rt"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+icedwright.workspace = true
+tempfile = "3.27.0"
