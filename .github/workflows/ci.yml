@@ -221,7 +221,10 @@ jobs:
         run: scripts/ci/install-tools.sh cargo-nextest
       # The display tests start the demo as a child process, and nextest builds only test targets.
       - name: Build the demo app
-        run: cargo build --locked --all-features -p examples-remote-demo
+        # The release build is the one the endpoint must refuse to open in.
+        run: |
+          cargo build --locked --all-features -p examples-remote-demo
+          cargo build --locked --release --features remote -p examples-remote-demo
       - name: Display tests
         run: scripts/with-display.sh ${{ matrix.server }} cargo nextest run --locked --workspace --all-features --profile display --run-ignored only
 

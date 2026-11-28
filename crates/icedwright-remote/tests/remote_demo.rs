@@ -192,7 +192,8 @@ fn a_release_build_refuses_to_open_the_endpoint() -> Result {
         .map(|target| target.join("release").join("remote-demo"));
     let Some(release) = release.filter(|path| path.exists()) else {
         return Err(RemoteError::Refused(
-            "build remote-demo with `cargo build --release -p examples-remote-demo` first".into(),
+            "build remote-demo with `cargo build --release --features remote -p examples-remote-demo` first"
+                .into(),
         ));
     };
     let config = RemoteConfig::default();

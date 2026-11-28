@@ -5,7 +5,8 @@
 #   scripts/with-display.sh x11 cargo nextest run --profile display --run-ignored only
 #
 # Wayland uses weston's headless backend with the pixman renderer on a private socket; X11
-# uses xvfb-run, which picks a free display number. Neither needs a GPU.
+# uses xvfb-run, which picks a free display number. Neither needs a GPU. Both run the command
+# with a private XDG_RUNTIME_DIR when the caller has none.
 set -euo pipefail
 
 usage() {
@@ -43,7 +44,15 @@ case "$server" in
     ;;
   x11)
     unset WAYLAND_DISPLAY
-    exec xvfb-run -a "$@"
+    # The remote endpoint's default socket lives in the runtime directory, which a CI runner
+    # without a login session lacks.
+    if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+      runtime="$(mktemp -d)"
+      chmod 700 "$runtime"
+      trap 'rm -rf "$runtime"' EXIT
+      export XDG_RUNTIME_DIR="$runtime"
+    fi
+    xvfb-run -a "$@"
     ;;
   *)
     usage

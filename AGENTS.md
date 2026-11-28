@@ -39,6 +39,7 @@ cargo xtask determinism                                      # runs the suite tw
 cargo xtask docs-check                                       # docs coverage, snippets, navigation
 cargo xtask gen-docs                                         # regenerates generated reference pages
 cargo build --all-features -p examples-remote-demo           # display tests start this binary
+cargo build --release --features remote -p examples-remote-demo  # and this one, which must refuse
 scripts/with-display.sh wayland cargo nextest run --profile display --run-ignored only   # or x11
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 uvx zensical serve                                           # docs site locally
