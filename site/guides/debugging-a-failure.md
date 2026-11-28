@@ -27,6 +27,13 @@ Each step records its call log as well: how many frames an action waited for its
 
 ## Opening a trace in studio
 
+To see studio with a trace that has every kind of step in it, run the `todo` example's demo, which types an item and clicks Add with the mouse, types another and presses Enter, and ticks the first; with `TODO_RUN_STUDIO_DEMO=1` it also fails:
+
+```sh
+TODO_RUN_STUDIO_DEMO=1 cargo test -p examples-todo --test studio_demo
+cargo icedwright trace open target/icedwright/traces/examples-todo/the_studio_demo.iwtrace
+```
+
 ```sh
 cargo install icedwright-studio icedwright-cli
 cargo icedwright trace open target/icedwright/traces/examples-todo/a_failing_expect_says_what_it_found.iwtrace
@@ -36,7 +43,7 @@ cargo icedwright trace open target/icedwright/traces/examples-todo/a_failing_exp
 
 The viewer opens at the first failing step. The failure runs across the top with its reason in one line, such as `Expected visible, received not attached; closest: listitem "Buy milk"`, and a button back to the step. Under that is a filmstrip of each step's frame, edge to edge, over a track with a tick per step, red for a failure. Click or drag along it to move between steps, and hover it to preview a step without selecting it. The scale under the track is virtual time, or step numbers when every step ran at the same instant. The actions list on the left gives each step's call, the locator it used, how long it took and whether it failed; a long call ends in an ellipsis and shows in full on hover, and a filter narrows the list.
 
-The snapshot fills the rest of the window at the app's own shape. It shows the selected step four ways. Action is the frame before the step with the node it acted on outlined in red and a dot where it pressed, as Playwright's action snapshot does; when a locator found nothing, the node the failure report names as closest is outlined in amber instead. Before and After are the frames either side, and Compare puts before left of a divider you can drag and after right of it. Keys 1 to 4 pick them. Fit to pane (0) and Actual size (=) set the zoom, Ctrl and the wheel zoom further, and the wheel pans a zoomed frame. The details beneath are a dock whose edge drags, and D folds it away to give the snapshot the whole height. Save PNG asks where to save, starting beside the trace, and the status bar then offers to open the folder or copy the path.
+The snapshot fills the rest of the window at the app's own shape. It opens on After, the window each step left, so stepping through shows each step's effect; a step that changed nothing says "No visual change in this step". Action is the moment the step acted: the frame before it, with the node it acted on outlined in red, and its input marked by kind. A mouse action has a red dot and ring where it pressed; a key press shows its chord, such as `Key Enter`, beside the focused node; a fill shows the text it typed; a key press is never drawn as a mouse dot. A small dark dot shows where the mouse rests between steps. When a locator found nothing, the node the failure report names as closest is outlined in amber. Before is the frame before the step, and Compare puts before left of a divider you can drag and after right of it. Keys 1 to 4 pick them. Fit to pane (0) and Actual size (=) set the zoom, Ctrl and the wheel zoom further, and the wheel pans a zoomed frame. The details beneath are a dock whose edge drags, and D folds it away to give the snapshot the whole height. Save PNG asks where to save, starting beside the trace, while the status bar says it is choosing; without a desktop portal it saves there without asking, closing the dialog says Not saved, and once saved the status bar offers to open the folder or copy the path.
 
 The tabs under the snapshot are:
 

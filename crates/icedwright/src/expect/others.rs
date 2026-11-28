@@ -147,6 +147,7 @@ fn run<P: TestProgram>(
         locator: None,
         resolved: None,
         point: None,
+        input: None,
     };
     let result = harness.step(
         || kind,

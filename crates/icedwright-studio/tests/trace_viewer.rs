@@ -353,13 +353,15 @@ fn the_filter_narrows_the_actions_list() -> icedwright::Result {
 #[test]
 fn hovering_the_filmstrip_previews_a_step_without_selecting_it() -> icedwright::Result {
     let mut ui = open("preview")?;
+    ui.get_by_role(role::Tab).name("Action").click()?;
     ui.dispatch(Message::Trace(ViewerMessage::Preview(Some(0))))?;
     expect(ui.get_by_role(role::Image).name("Snapshot"))
         .to_have_accessible_description("Preview: step 1, as it was acted on")?;
     assert_eq!(selected(&ui), 3, "the selection stays on the failing step");
     ui.dispatch(Message::Trace(ViewerMessage::Preview(None)))?;
-    expect(ui.get_by_role(role::Image).name("Snapshot"))
-        .to_have_accessible_description("Step 4, as it was acted on")?;
+    expect(ui.get_by_role(role::Image).name("Snapshot")).to_have_accessible_description(
+        "Step 4, as it was acted on  ·  No visual change in this step",
+    )?;
     Ok(())
 }
 

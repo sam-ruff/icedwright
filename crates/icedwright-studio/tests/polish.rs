@@ -114,6 +114,99 @@ fn a_narrow_headed_view_gives_the_tests_list_its_own_tab() -> icedwright::Result
     Ok(())
 }
 
+/// Types an item and clicks Add, types another and presses Enter, then presses Enter on the
+/// empty field, which changes nothing.
+fn typed_clicked_and_pressed(dir: &std::path::Path) -> icedwright::Result<()> {
+    let program = todo::program(
+        Box::new(todo::store::MemoryStore::new(Vec::new())),
+        todo::Annotations::On,
+    );
+    let mut ui = Harness::builder(program)
+        .size((640.0, 480.0))
+        .trace(
+            icedwright_trace::TraceConfig::new()
+                .mode(icedwright_trace::TraceMode::Always)
+                .out_dir(dir),
+        )
+        .build()?;
+    let field = || get_by_test_id(todo::Ids::NewItem).into_role::<role::TextBox>();
+    ui.locate(field()).fill("Buy milk")?;
+    ui.get_by_role(role::Button).name("Add").click()?;
+    ui.locate(field()).fill("Water the beans")?;
+    ui.locate(field()).press(chord!(Enter))?;
+    ui.locate(field()).press(chord!(Enter))?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn stepping_shows_each_steps_effect_with_the_mark_of_its_input() -> icedwright::Result {
+    use icedwright_studio::model::Marker;
+    use icedwright_studio::viewer::{NO_CHANGE, SnapshotTab};
+    let trace = common::record_trace("inputs", typed_clicked_and_pressed)?;
+    let mut ui = common::studio(
+        common::services(trace, common::no_app(), None),
+        icedwright_studio::StartMode::Trace(std::path::PathBuf::from("inputs.iwtrace")),
+        common::DESKTOP,
+    )?;
+    expect(ui.get_by_role(role::Tab).name("After")).to_be_selected()?;
+    ui.keyboard().press(chord!(Home))?;
+    let steps = ui.state().trace().steps().to_vec();
+    let kinds: Vec<Option<Marker>> = steps.iter().map(|s| s.marker()).collect();
+    assert!(matches!(&kinds[0], Some(Marker::Typed { text, .. }) if text == "Buy milk"));
+    assert!(
+        matches!(kinds[1], Some(Marker::Pointer(_))),
+        "a click marks its point"
+    );
+    assert!(matches!(&kinds[2], Some(Marker::Typed { text, .. }) if text == "Water the beans"));
+    assert!(matches!(&kinds[3], Some(Marker::Keys { chord, .. }) if chord == "Enter"));
+    assert!(
+        steps[3].action_point().is_none(),
+        "a key press is never a mouse dot"
+    );
+    let mut previous: Option<Vec<u8>> = None;
+    for (index, step) in steps.iter().enumerate() {
+        if index > 0 {
+            ui.keyboard().press(chord!(ArrowDown))?;
+        }
+        let viewer = ui.state().trace().viewer.clone();
+        let shown = viewer.shown(&steps);
+        let after = shown.after.and_then(|f| f.rgba()).map(<[u8]>::to_vec);
+        let changed = step.visual_change() == Some(true);
+        let caption = ui
+            .get_by_role(role::Image)
+            .name("Snapshot")
+            .resolve()?
+            .node()
+            .and_then(|n| n.description.clone())
+            .unwrap_or_default();
+        if changed {
+            assert_ne!(after, previous, "step {} shows its own effect", index + 1);
+            assert!(!caption.contains(NO_CHANGE), "{caption}");
+        } else {
+            assert!(caption.contains(NO_CHANGE), "step {}: {caption}", index + 1);
+        }
+        previous = after;
+    }
+    assert_eq!(
+        steps[4].visual_change(),
+        Some(false),
+        "Enter on an empty field changes nothing"
+    );
+    let mut viewer = ui.state().trace().viewer.clone();
+    viewer.snapshot = SnapshotTab::Action;
+    viewer.selected = 3;
+    let action = viewer.shown(&steps);
+    assert_eq!(action.point, None);
+    assert_eq!(action.badge.map(|b| b.1).as_deref(), Some("Key Enter"));
+    viewer.selected = 1;
+    assert!(
+        viewer.shown(&steps).point.is_some(),
+        "the click is marked where it landed"
+    );
+    Ok(())
+}
+
 // milestone: Traces and studio
 #[test]
 fn recent_traces_say_how_their_test_went_and_when() -> icedwright::Result {
@@ -121,17 +214,17 @@ fn recent_traces_say_how_their_test_went_and_when() -> icedwright::Result {
     let mut ui = opened(&scene, common::DESKTOP)?;
     expect(
         ui.get_by_role(role::ListItem)
-            .name("a_failing_expect_says_what_it_found failed just now"),
+            .name("a_failing_expect_says_what_it_found failed 28 Nov 2026 22:04 UTC"),
     )
     .to_be_visible()?;
     expect(
         ui.get_by_role(role::ListItem)
-            .name("adds_an_item passed 5 min ago"),
+            .name("adds_an_item passed 28 Nov 2026 22:00 UTC"),
     )
     .to_be_visible()?;
     expect(
         ui.get_by_role(role::ListItem)
-            .name("the_picker_shows_the_locator failed 2 days ago"),
+            .name("the_picker_shows_the_locator failed 26 Nov 2026 14:31 UTC"),
     )
     .to_be_visible()?;
     Ok(())

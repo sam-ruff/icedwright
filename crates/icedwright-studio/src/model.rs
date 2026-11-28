@@ -223,10 +223,68 @@ impl StepModel {
         let StepKind::Action { point, .. } = &self.step.kind else {
             return None;
         };
+        if !self.uses_pointer() {
+            return None;
+        }
         point.or_else(|| {
             self.target
                 .map(|t| Point::new(t.x + t.width / 2.0, t.y + t.height / 2.0))
         })
+    }
+
+    /// Whether the step is a mouse or touch action, which presses at a point, rather than a
+    /// keyboard one. An action studio does not know counts as one when it recorded a point.
+    #[must_use]
+    pub fn uses_pointer(&self) -> bool {
+        let StepKind::Action { action, point, .. } = &self.step.kind else {
+            return false;
+        };
+        let verb = action.split_whitespace().next().unwrap_or_default();
+        match verb {
+            "click" | "dblclick" | "triple_click" | "right_click" | "hover" | "drag_to"
+            | "drop_files" | "scroll" | "check" | "uncheck" | "tap" | "set_checked" => true,
+            "press" | "fill" | "press_sequentially" | "clear" | "focus" | "select_text"
+            | "select_text_range" | "scroll_into_view" | "settle" | "dispatch" => false,
+            _ => point.is_some(),
+        }
+    }
+
+    /// What the step did to the app, for its mark on the snapshot: a press at a point, a
+    /// chord on the focused node, or text typed into it.
+    #[must_use]
+    pub fn marker(&self) -> Option<Marker> {
+        let StepKind::Action { action, input, .. } = &self.step.kind else {
+            return None;
+        };
+        if self.uses_pointer() {
+            return self.action_point().map(Marker::Pointer);
+        }
+        let verb = action.split_whitespace().next().unwrap_or_default();
+        let on = self.target;
+        match verb {
+            "press" => Some(Marker::Keys {
+                on,
+                chord: input.clone().unwrap_or_else(|| "key".to_owned()),
+            }),
+            "fill" | "press_sequentially" => Some(Marker::Typed {
+                on,
+                text: input.clone().unwrap_or_default(),
+            }),
+            "clear" => Some(Marker::Typed {
+                on,
+                text: String::new(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// Whether the frame after the step differs from the frame before it; `None` when
+    /// either is missing.
+    #[must_use]
+    pub fn visual_change(&self) -> Option<bool> {
+        let before = self.frame_before.as_ref()?;
+        let after = self.frame_after.as_ref()?;
+        Some(before.pixels != after.pixels || before.rgba() != after.rgba())
     }
 
     /// The area to outline on the frame: the target, or a small square around the point an
@@ -312,6 +370,51 @@ impl Attachment {
             _ => format!("{:.1} MiB", bytes as f64 / 1_048_576.0),
         }
     }
+}
+
+/// How a step's input is marked on its snapshot.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Marker {
+    /// A mouse or touch press at this point.
+    Pointer(Point),
+    /// A chord pressed with this node focused, such as `Enter`.
+    Keys {
+        /// The focused node, when the trace knows it.
+        on: Option<Rect>,
+        /// The chord.
+        chord: String,
+    },
+    /// Text typed into this node; empty for a clear.
+    Typed {
+        /// The node typed into, when the trace knows it.
+        on: Option<Rect>,
+        /// The text.
+        text: String,
+    },
+}
+
+impl Marker {
+    /// The marker's words: the chord, or the text typed.
+    #[must_use]
+    pub fn label(&self) -> Option<String> {
+        match self {
+            Marker::Pointer(_) => None,
+            Marker::Keys { chord, .. } => Some(format!("Key {chord}")),
+            Marker::Typed { text, .. } if text.is_empty() => Some("Cleared".to_owned()),
+            Marker::Typed { text, .. } => Some(format!("Typed \"{text}\"")),
+        }
+    }
+}
+
+/// Where the mouse was when step `index` began: the point of the last pointer action before
+/// it, as Playwright keeps its cursor between snapshots.
+#[must_use]
+pub fn pointer_before(steps: &[StepModel], index: usize) -> Option<Point> {
+    steps
+        .get(..index)?
+        .iter()
+        .rev()
+        .find_map(StepModel::action_point)
 }
 
 /// What a failure report says in its first lines: the headline, what was expected and
@@ -734,6 +837,7 @@ mod tests {
             locator: Some(SelectorText::of(&Selector("role=button[name=\"Add\"]"))),
             resolved: None,
             point: None,
+            input: None,
         };
         assert_eq!(step_label(&action), "click role=button[name=\"Add\"]");
         let at_point = StepKind::Action {
@@ -741,6 +845,7 @@ mod tests {
             locator: None,
             resolved: None,
             point: Some(Point::new(4.0, 5.5)),
+            input: None,
         };
         assert_eq!(step_label(&at_point), "click at 4,5.5");
         let expect = StepKind::Expect {

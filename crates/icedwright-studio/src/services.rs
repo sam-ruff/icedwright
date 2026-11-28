@@ -452,10 +452,8 @@ impl TraceSource for FsTraces {
                     }
                 }
             }
-            let now = wall_clock();
             let mut listed = Vec::new();
-            for (modified, path) in newest_first(found).into_iter().take(RECENT) {
-                let age = modified.and_then(|m| now.duration_since(m).ok());
+            for (written, path) in newest_first(found).into_iter().take(RECENT) {
                 let reading = path.clone();
                 let failed = tokio::task::spawn_blocking(move || {
                     icedwright_trace::TraceReader::open(&reading)
@@ -465,21 +463,16 @@ impl TraceSource for FsTraces {
                 .await
                 .ok()
                 .flatten();
-                listed.push(FoundTrace { path, age, failed });
+                listed.push(FoundTrace {
+                    path,
+                    written,
+                    failed,
+                });
             }
             Ok(listed)
         }
         .boxed()
     }
-}
-
-/// The time now, to say how old a trace file is.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a file's age on disk is measured against the wall clock; studio runs no harness"
-)]
-fn wall_clock() -> std::time::SystemTime {
-    std::time::SystemTime::now()
 }
 
 /// How many traces the trace page lists.
@@ -490,8 +483,8 @@ pub const RECENT: usize = 12;
 pub struct FoundTrace {
     /// Where it is.
     pub path: PathBuf,
-    /// How long ago it was written, when the file system says.
-    pub age: Option<std::time::Duration>,
+    /// When it was written, when the file system says.
+    pub written: Option<std::time::SystemTime>,
     /// Whether its test failed, when the trace could be read.
     pub failed: Option<bool>,
 }

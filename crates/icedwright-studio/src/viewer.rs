@@ -47,6 +47,17 @@ impl SnapshotTab {
         }
     }
 
+    /// What the tab shows, in a few words beside the tabs.
+    #[must_use]
+    pub const fn meaning(self) -> &'static str {
+        match self {
+            SnapshotTab::Action => "The moment the step acted, with its input marked",
+            SnapshotTab::Before => "The window before the step ran",
+            SnapshotTab::After => "The window the step left",
+            SnapshotTab::Compare => "Before left of the divider, after right of it",
+        }
+    }
+
     /// The key that picks the tab.
     #[must_use]
     pub const fn key(self) -> &'static str {
@@ -241,7 +252,7 @@ impl Default for Viewer {
         Self {
             selected: 0,
             preview: None,
-            snapshot: SnapshotTab::Action,
+            snapshot: SnapshotTab::After,
             tab: DetailTab::Call,
             picking: false,
             locator: String::new(),
@@ -268,11 +279,20 @@ pub struct Shown<'a> {
     pub after: Option<&'a FrameImage>,
     /// The tree the frame shows, for hovering and picking.
     pub tree: Option<&'a Arc<SemanticTree>>,
-    /// The point the action used, on the action snapshot.
+    /// The point the action used, on the action snapshot: a mouse press, never a key.
     pub point: Option<Point>,
+    /// Where the mouse rests in the frame shown, from the last pointer action up to it.
+    pub cursor: Option<Point>,
+    /// The key chord or text a keyboard step entered, and the node it went to.
+    pub badge: Option<(Option<icedwright_types::Rect>, String)>,
+    /// Whether the step left the frame as it found it.
+    pub unchanged: bool,
     /// What it says the frame is.
     pub caption: String,
 }
+
+/// What the caption adds when a step drew nothing new.
+pub const NO_CHANGE: &str = "No visual change in this step";
 
 impl Viewer {
     /// The step the snapshot shows: the previewed one while the filmstrip is hovered.
@@ -324,17 +344,43 @@ impl Viewer {
                 "before and after",
             ),
         };
+        let unchanged = self.snapshot != SnapshotTab::Before && step.visual_change() == Some(false);
         let caption = match (after.is_none() && before.is_none(), previewing.is_empty()) {
             (true, true) => format!("No frame was kept for step {number}"),
             (true, false) => format!("{previewing}no frame was kept for step {number}"),
             (false, true) => format!("Step {number}, {what}"),
             (false, false) => format!("{previewing}step {number}, {what}"),
         };
+        let caption = if unchanged {
+            format!("{caption}  ·  {NO_CHANGE}")
+        } else {
+            caption
+        };
+        let before_step = crate::model::pointer_before(steps, index);
+        let cursor = match self.snapshot {
+            SnapshotTab::Before => before_step,
+            SnapshotTab::Action => None,
+            SnapshotTab::After | SnapshotTab::Compare => step.action_point().or(before_step),
+        };
+        let badge = (self.snapshot != SnapshotTab::Before)
+            .then(|| step.marker())
+            .flatten()
+            .and_then(|marker| {
+                let on = match &marker {
+                    crate::model::Marker::Keys { on, .. }
+                    | crate::model::Marker::Typed { on, .. } => *on,
+                    crate::model::Marker::Pointer(_) => None,
+                };
+                marker.label().map(|label| (on, label))
+            });
         Shown {
             before,
             after,
             tree,
             point,
+            cursor,
+            badge,
+            unchanged,
             caption,
         }
     }

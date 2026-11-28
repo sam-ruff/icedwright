@@ -38,12 +38,13 @@ impl CanonicalSelector for Canonical {
     }
 }
 
-fn kind_of(action: &str, subject: &Subject) -> StepKind {
+fn kind_of(action: &str, subject: &Subject, input: Option<String>) -> StepKind {
     StepKind::Action {
         action: action.to_owned(),
         locator: Some(SelectorText::of(&Canonical(subject.locator.to_string()))),
         resolved: None,
         point: None,
+        input,
     }
 }
 
@@ -58,8 +59,19 @@ impl<'h, P: TestProgram, R: RoleKind> Handle<'h, P, R> {
         action: &'static str,
         run: impl FnOnce(&mut crate::Harness<P>, &Subject) -> Result<ActionReport>,
     ) -> Result<Done> {
+        self.act_with(action, None, run)
+    }
+
+    /// [`act`](Self::act) for a keyboard action, recording what it entered in the trace.
+    #[track_caller]
+    fn act_with(
+        &mut self,
+        action: &'static str,
+        input: Option<String>,
+        run: impl FnOnce(&mut crate::Harness<P>, &Subject) -> Result<ActionReport>,
+    ) -> Result<Done> {
         let subject = self.subject();
-        let kind = kind_of(action, &subject);
+        let kind = kind_of(action, &subject, input);
         self.harness
             .step(
                 || kind,
@@ -136,7 +148,9 @@ impl<'h, P: TestProgram, R: RoleKind> Handle<'h, P, R> {
     /// Presses a chord with the node focused.
     #[track_caller]
     pub fn press(&mut self, chord: Chord) -> Result<Done> {
-        self.act("press", |h, subject| pointer::press(h, subject, chord))
+        self.act_with("press", Some(chord.to_string()), |h, subject| {
+            pointer::press(h, subject, chord)
+        })
     }
 
     /// Drags the node onto another, in five frames by default.
@@ -271,7 +285,9 @@ impl<'h, P: TestProgram, R: RoleKind> Handle<'h, P, R> {
     where
         R: Editable,
     {
-        self.act("fill", |h, subject| pointer::fill(h, subject, text))
+        self.act_with("fill", Some(text.to_owned()), |h, subject| {
+            pointer::fill(h, subject, text)
+        })
     }
 
     /// Empties the field.
@@ -298,7 +314,7 @@ impl<'h, P: TestProgram, R: RoleKind> Handle<'h, P, R> {
     where
         R: Editable,
     {
-        self.act("press_sequentially", |h, subject| {
+        self.act_with("press_sequentially", Some(text.to_owned()), |h, subject| {
             pointer::press_sequentially(h, subject, text, &options)
         })
     }

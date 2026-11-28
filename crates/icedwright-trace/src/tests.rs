@@ -39,6 +39,7 @@ fn action(name: &str) -> StepKind {
         locator: None,
         resolved: None,
         point: Some(Point::new(4.0, 8.5)),
+        input: None,
     }
 }
 

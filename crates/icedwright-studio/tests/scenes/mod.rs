@@ -203,7 +203,10 @@ fn services(start: &Start) -> icedwright::Result<(Services, StartMode)> {
                 ]
                 .map(|(name, secs, failed)| icedwright_studio::FoundTrace {
                     path: PathBuf::from(format!("target/icedwright/traces/{name}.iwtrace")),
-                    age: Some(std::time::Duration::from_secs(secs)),
+                    written: Some(
+                        std::time::UNIX_EPOCH
+                            + std::time::Duration::from_secs(1_795_903_500 - secs),
+                    ),
                     failed: Some(failed),
                 })
                 .to_vec(),

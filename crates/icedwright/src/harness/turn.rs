@@ -62,6 +62,7 @@ impl<P: TestProgram> Harness<P> {
                 locator: None,
                 resolved: None,
                 point: None,
+                input: None,
             },
             Self::run_until_settled,
         )
@@ -761,6 +762,7 @@ impl<P: TestProgram> Harness<P> {
                 locator: None,
                 resolved: None,
                 point: None,
+                input: None,
             },
             |h| {
                 h.check_live()?;
@@ -786,6 +788,7 @@ impl<P: TestProgram> Harness<P> {
                 locator: None,
                 resolved: None,
                 point: None,
+                input: None,
             },
             |h| {
                 h.check_live()?;

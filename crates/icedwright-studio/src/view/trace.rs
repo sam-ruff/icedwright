@@ -24,16 +24,38 @@ pub(crate) fn split_test(path: &str) -> (String, String) {
     }
 }
 
-/// How long ago, for people: seconds, minutes, hours or days.
+/// When a file was written, for people: the day and the minute, in UTC, since studio reads
+/// no clock of its own to say how long ago.
 #[must_use]
-pub(crate) fn age(ago: std::time::Duration) -> String {
-    let secs = ago.as_secs();
-    match secs {
-        0..60 => "just now".to_owned(),
-        60..3600 => format!("{} min ago", secs / 60),
-        3600..86_400 => format!("{} h ago", secs / 3600),
-        _ => format!("{} days ago", secs / 86_400),
-    }
+pub(crate) fn written(at: std::time::SystemTime) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let secs = at
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
+    let minute = secs % 86_400 / 60;
+    // Days since 1970 to a civil date, after Howard Hinnant's days_from_civil inverse.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    let name = usize::try_from(month - 1)
+        .ok()
+        .and_then(|m| MONTHS.get(m))
+        .copied()
+        .unwrap_or("");
+    format!(
+        "{day} {name} {year} {:02}:{:02} UTC",
+        minute / 60,
+        minute % 60
+    )
 }
 
 /// The step the status bar names: its number, the count and when it started.
@@ -231,7 +253,7 @@ impl Studio {
                     Some(false) => (lucide!(CircleCheck), Tone::Success, "passed"),
                     None => (lucide!(Film), Tone::Neutral, "unread"),
                 };
-                let age = found.age.map(age).unwrap_or_default();
+                let age = found.written.map(written).unwrap_or_default();
                 let room = width.clamp(240.0, 560.0) - 160.0;
                 let line = row![
                     parts::toned_icon(glyph, 14.0, tone),
@@ -311,4 +333,17 @@ fn trace_actions<'a>() -> Vec<Element<'a, Message>> {
 /// The header's actions over a run, shared with the headed view once a test ends.
 pub(crate) fn run_actions<'a>() -> Vec<Element<'a, Message>> {
     trace_actions().into_iter().skip(1).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_files_time_reads_as_a_utc_date() {
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_795_903_500);
+        assert_eq!(super::written(at), "28 Nov 2026 22:05 UTC");
+        assert_eq!(
+            super::written(std::time::UNIX_EPOCH),
+            "1 Jan 1970 00:00 UTC"
+        );
+    }
 }

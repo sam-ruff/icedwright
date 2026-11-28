@@ -44,6 +44,12 @@ The `viewer` module is the state the trace viewer and the headed view share. A `
 
 The filmstrip and the image compare are studio's own widgets until iced-cube releases its timeline and image compare; they are drawn from iced-cube's tokens so the swap changes no colours.
 
+## Second and third review rounds
+
+`TraceSource::discover` gives each recent trace as a `FoundTrace` (path, age and whether its test failed), at most `RECENT` of them. `Desktop::save_as` answers with a `SaveAnswer`: `Chosen`, `Cancelled`, or `NoDialog` when no desktop portal runs, when studio saves at the suggested path. Watch mode follows a `SourceWatcher`, the real one a `NotifyWatcher` over the workspace that reports changes `is_source` accepts: Rust sources and manifests outside `target`. The `runner` module's `OutputReader` reads each line nextest prints, giving it to the test whose `output_heading` came before it, so `RunEvent::Output` keeps each test's stdout and stderr and the run's own, compile errors included. `export::headed_trace` writes a `HeadedRun` as a trace file. The `highlight` module's `tokens` splits a line of Rust into tokens of each `Kind` for the code views, and `colour` gives each kind's colour. `OutputReader::read` turns one line of nextest's output into its events.
+
+A step's `marker` says how its input is drawn: a `Marker::Pointer` at the point a mouse action pressed, `Marker::Keys` with the chord a key press sent, or `Marker::Typed` with the text a fill typed; `uses_pointer` tells mouse actions from keyboard ones, so a key press is never a mouse dot. `pointer_before` is where the mouse rested before a step. `visual_change` says whether a step's frames differ; when they do not the snapshot's caption adds `NO_CHANGE`. The viewer opens on the After tab, and `SnapshotTab::meaning` is the line beside the tabs saying what each shows. `viewer::positions` places steps along the filmstrip by virtual time, keeping steps at one instant apart, and `ruler_marks` gives the ruler's labelled marks.
+
 ## Keys and exports
 
 The `keys` module holds one table, `BINDINGS`, of every `Binding` with its `Scope` (`Global`, `Steps` or `Headed`, each with a `label`), its keys and its action. `shortcut` resolves a key press in a mode to a `Shortcut`, and `hint` finds the keys printed beside a button by its action, so the hints and the keys cannot drift apart. A headed `Control` is `ResumeOrPause`, `StepOver`, `StepInto` or `RunToEnd`.

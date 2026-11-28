@@ -435,8 +435,22 @@ impl<'a> Steps<'a> {
         ]
         .spacing(space::XXS)
         .align_y(Alignment::Center);
+        let meaning_room = self.snapshot_width() - 300.0 - 4.0 * 36.0;
+        let meaning: Element<'a, Message> = if self.live.is_some() || meaning_room < 120.0 {
+            Space::new().width(Length::Fill).into()
+        } else {
+            container(parts::clipped(
+                self.viewer.snapshot.meaning(),
+                meaning_room,
+                size::CAPTION,
+                false,
+                Some(Tone::Neutral),
+            ))
+            .width(Length::Fill)
+            .into()
+        };
         let toolbar = parts::strip(
-            row![container(tabs).width(Length::Fill).clip(true), tools]
+            row![tabs, meaning, tools]
                 .spacing(space::SM)
                 .align_y(Alignment::Center),
         );
@@ -462,6 +476,8 @@ impl<'a> Steps<'a> {
                 let view = compare(shown.before, shown.after, self.viewer.divider)
                     .outlines(self.viewer.outlines(self.steps))
                     .point(shown.point)
+                    .cursor(shown.cursor)
+                    .badge(shown.badge)
                     .zoom(zoom)
                     .on_zoom(move |z| on(ViewerMessage::Zoom(z)))
                     .on_divider(move |d| on(ViewerMessage::Divider(d)))

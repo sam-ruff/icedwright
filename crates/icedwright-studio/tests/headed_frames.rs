@@ -336,6 +336,9 @@ fn every_headed_frame_is_kept_and_matches_the_tests_own_trace() -> icedwright::R
         .name(label.as_str())
         .click()?;
     assert_eq!(ui.state().headed().viewer.selected, 1);
+    ui.dispatch(Message::HeadedViewer(ViewerMessage::Snapshot(
+        SnapshotTab::Action,
+    )))?;
     expect(ui.get_by_role(role::Image).name("Snapshot"))
         .to_have_accessible_description("Step 2, as it was acted on")?;
     ui.get_by_role(role::Button).name("Back to live").click()?;

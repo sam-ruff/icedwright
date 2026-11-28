@@ -38,11 +38,13 @@ impl StepNotes {
                 locator,
                 resolved,
                 point: None,
+                input,
             } => StepKind::Action {
                 action,
                 locator,
                 resolved,
                 point: self.point,
+                input,
             },
             other => other,
         }
@@ -224,6 +226,7 @@ mod tests {
             locator: None,
             resolved: None,
             point: None,
+            input: None,
         };
         let StepKind::Action { point, .. } = notes.complete(kind) else {
             panic!("an action stays an action");

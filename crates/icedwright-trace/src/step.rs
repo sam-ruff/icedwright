@@ -65,6 +65,11 @@ pub enum StepKind {
         resolved: Option<String>,
         /// The point acted on, in logical pixels.
         point: Option<Point>,
+        /// What a keyboard action entered: the chord a `press` sent, such as `Enter`, or the
+        /// text a `fill` or `press_sequentially` typed. Absent for pointer actions and in
+        /// traces written before it was recorded.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        input: Option<String>,
     },
     /// An `expect`, with every attempt in [`Step::attempts`].
     Expect {

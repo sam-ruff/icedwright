@@ -181,6 +181,8 @@ pub struct Compare<'a, Message> {
     divider: f32,
     outlines: Vec<Outline>,
     point: Option<Point>,
+    cursor: Option<Point>,
+    badge: Option<(Option<Rect>, String)>,
     zoom: Option<f32>,
     top: bool,
     on_divider: Option<Box<dyn Fn(f32) -> Message + 'a>>,
@@ -213,6 +215,8 @@ pub fn compare<'a, Message>(
         divider: divider.clamp(0.0, 1.0),
         outlines: Vec::new(),
         point: None,
+        cursor: None,
+        badge: None,
         zoom: None,
         top: false,
         on_divider: None,
@@ -229,7 +233,19 @@ impl<'a, Message> Compare<'a, Message> {
         self
     }
 
-    /// The point an action used, in frame coordinates, marked with a dot.
+    /// Where the mouse rests in the frame, marked with a small dark dot.
+    pub fn cursor(mut self, cursor: Option<Point>) -> Self {
+        self.cursor = cursor;
+        self
+    }
+
+    /// Words pinned to a node, or to the frame's corner, such as the chord a key press sent.
+    pub fn badge(mut self, badge: Option<(Option<Rect>, String)>) -> Self {
+        self.badge = badge;
+        self
+    }
+
+    /// The point a mouse action pressed, in frame coordinates, marked with a dot and a ring.
     pub fn point(mut self, point: Option<Point>) -> Self {
         self.point = point;
         self
@@ -290,6 +306,66 @@ impl<'a, Message> Compare<'a, Message> {
         let size = self.reference()?.logical_size();
         Some(place(size, stage(bounds), self.zoom, state.pan, self.top))
     }
+}
+
+/// A dark pill with `label` in it, its right edge at `anchor` and its bottom just above it,
+/// kept inside `bounds`.
+fn draw_badge(
+    renderer: &mut iced::Renderer,
+    tokens: &Tokens,
+    anchor: iced::Point,
+    label: &str,
+    bounds: Rectangle,
+) {
+    use iced::advanced::text::Renderer as _;
+    const SIZE: f32 = 12.0;
+    let width = label.chars().count() as f32 * SIZE * 0.6 + 16.0;
+    let height = SIZE + 10.0;
+    let x = (anchor.x - width).clamp(bounds.x, (bounds.x + bounds.width - width).max(bounds.x));
+    let y = (anchor.y - height - 4.0)
+        .clamp(bounds.y, (bounds.y + bounds.height - height).max(bounds.y));
+    let pill = Rectangle {
+        x,
+        y,
+        width,
+        height,
+    };
+    let (fill, ink) = if tokens.is_dark {
+        (tokens.foreground, tokens.background)
+    } else {
+        (
+            mix(tokens.foreground, tokens.background, 0.1),
+            tokens.background,
+        )
+    };
+    renderer.fill_quad(
+        renderer::Quad {
+            bounds: pill,
+            border: Border {
+                color: fill,
+                width: 0.0,
+                radius: (height / 2.0).into(),
+            },
+            ..renderer::Quad::default()
+        },
+        fill,
+    );
+    renderer.fill_text(
+        iced::advanced::Text {
+            content: label.to_owned(),
+            bounds: Size::new(width, height),
+            size: iced::Pixels(SIZE),
+            line_height: iced::widget::text::LineHeight::default(),
+            font: crate::style::MONO,
+            align_x: iced::widget::text::Alignment::Center,
+            align_y: iced::alignment::Vertical::Center,
+            shaping: iced::widget::text::Shaping::Basic,
+            wrapping: iced::widget::text::Wrapping::None,
+        },
+        iced::Point::new(pill.x + width / 2.0, pill.y + height / 2.0),
+        ink,
+        bounds,
+    );
 }
 
 #[derive(Debug, Default)]
@@ -437,29 +513,70 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
                     Color { a: 0.12, ..colour },
                 );
             }
-            if let Some(point) = self.point {
-                let centre = from_frame(
+            let at = |point: Point| {
+                let spot = from_frame(
                     Rect::new(point, icedwright_types::Size::new(0.0, 0.0)),
                     fitted,
                     size,
                 );
+                iced::Point::new(spot.x, spot.y)
+            };
+            let circle = |renderer: &mut iced::Renderer,
+                          centre: iced::Point,
+                          radius: f32,
+                          fill: Color,
+                          edge: Color,
+                          width: f32| {
                 renderer.fill_quad(
                     renderer::Quad {
                         bounds: Rectangle {
-                            x: centre.x - MARKER,
-                            y: centre.y - MARKER,
-                            width: 2.0 * MARKER,
-                            height: 2.0 * MARKER,
+                            x: centre.x - radius,
+                            y: centre.y - radius,
+                            width: 2.0 * radius,
+                            height: 2.0 * radius,
                         },
                         border: Border {
-                            color: Color::WHITE,
-                            width: 2.0,
-                            radius: MARKER.into(),
+                            color: edge,
+                            width,
+                            radius: radius.into(),
                         },
                         ..renderer::Quad::default()
                     },
-                    tokens.destructive,
+                    fill,
                 );
+            };
+            if let Some(cursor) = self.cursor.filter(|c| Some(*c) != self.point) {
+                circle(renderer, at(cursor), 4.0, Color::BLACK, Color::WHITE, 1.5);
+            }
+            if let Some(point) = self.point {
+                let centre = at(point);
+                // The ripple of the press, then the press itself.
+                circle(
+                    renderer,
+                    centre,
+                    MARKER * 2.2,
+                    Color {
+                        a: 0.15,
+                        ..tokens.destructive
+                    },
+                    tokens.destructive,
+                    1.5,
+                );
+                circle(
+                    renderer,
+                    centre,
+                    MARKER,
+                    tokens.destructive,
+                    Color::WHITE,
+                    2.0,
+                );
+            }
+            if let Some((on, label)) = &self.badge {
+                let anchor = on.map_or(iced::Point::new(fitted.x + 8.0, fitted.y + 8.0), |rect| {
+                    let r = from_frame(rect, fitted, size);
+                    iced::Point::new(r.x + r.width, r.y)
+                });
+                draw_badge(renderer, &tokens, anchor, label, bounds);
             }
         });
     }

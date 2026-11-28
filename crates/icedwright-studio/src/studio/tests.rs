@@ -793,7 +793,7 @@ fn traces_open_from_the_dialog_a_drop_or_the_recent_list() {
     assert_eq!(studio.trace().path, Some(PathBuf::from("dropped.iwtrace")));
     let found = FoundTrace {
         path: PathBuf::from("recent.iwtrace"),
-        age: Some(Duration::from_secs(120)),
+        written: Some(std::time::UNIX_EPOCH + Duration::from_secs(120)),
         failed: Some(true),
     };
     let _ = studio.update(Message::TracesFound(Ok(vec![found.clone()])));

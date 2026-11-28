@@ -7,7 +7,7 @@ description: The .iwtrace layout, Step schema and normalisation rules.
 
 A trace is a `.iwtrace` file, a zip archive holding every step a test took, and two runs of the same test write the same bytes apart from one member, `real.json`. The format, `TraceWriter`, `TraceReader` and `compare` are in the `icedwright-trace` crate, which depends on nothing from iced's runtime, so studio, `cargo icedwright trace open` and the determinism check read traces without linking the harness. The current format is `FORMAT = 1`; a reader refuses a newer format with a message naming the icedwright version that wrote it.
 
-Two things the design calls for are not built yet. The harness records no state diff (the `state_diff` field stays empty), and a step for an action leaves `resolved` and `point` empty. Expectations that are not about a widget, such as `ui.expect_messages()`, are recorded as action steps named after the call.
+Two things the design calls for are not built yet. The harness records no state diff (the `state_diff` field stays empty), and a step for an action leaves `resolved` empty. Expectations that are not about a widget, such as `ui.expect_messages()`, are recorded as action steps named after the call.
 
 ## When a trace is written
 
@@ -39,7 +39,7 @@ A `Step` is one call the test made on the harness: an action, an `expect`, a clo
 | Field | What it holds |
 |---|---|
 | `index` | its `StepIndex` |
-| `kind` | a `StepKind`: `Action`, `Expect`, `Advance`, `Task` or `Window` |
+| `kind` | a `StepKind`: `Action`, `Expect`, `Advance`, `Task` or `Window`. An `Action` names the action, the locator it used, the `point` a mouse action pressed and, for a keyboard action, its `input`: the chord a `press` sent or the text a `fill` or `press_sequentially` typed. Traces written before `input` existed leave it out and still read |
 | `location` | the `SourceLocation` (file, line, column) of the test's call |
 | `virtual_start`, `virtual_end` | virtual time since boot |
 | `events` | each `TraceEvent` delivered, with its window and whether a widget `Captured` it |
