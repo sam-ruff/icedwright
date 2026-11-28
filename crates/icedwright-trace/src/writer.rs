@@ -476,7 +476,8 @@ impl StepBuilder<'_> {
         self.tree = Some(yaml);
     }
 
-    /// Sets the frame once the step settled.
+    /// Sets the frame once the step settled. Without one, the frame is unchanged from the step
+    /// before, and the step's frame after is that frame.
     pub fn frame(&mut self, png: Png) {
         self.frame = Some(png);
     }
@@ -509,11 +510,11 @@ impl StepBuilder<'_> {
         } else {
             (None, None)
         };
-        let has_frame = self.frame.is_some();
         if let Some(png) = self.frame {
             writer.latest_frame = Some((Producer::Step(index), png));
         }
-        let (frame_after, after_from) = if keeps_frames && has_frame {
+        // A step that drew nothing new shows the frame it started from.
+        let (frame_after, after_from) = if keeps_frames {
             writer.latest_stored()
         } else {
             (None, None)

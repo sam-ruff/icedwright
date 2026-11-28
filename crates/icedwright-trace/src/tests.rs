@@ -217,7 +217,7 @@ fn write_then_read_round_trips() -> TestResult {
     assert_eq!(expect.tree_before, click.tree_after);
     assert_eq!(expect.tree_after, click.tree_after);
     assert_eq!(expect.frame_before, click.frame_after);
-    assert_eq!(expect.frame_after, None);
+    assert_eq!(expect.frame_after, click.frame_after, "an unchanged frame");
     assert_eq!(expect.attempts[0].matched, 0);
     assert_eq!(
         expect.messages[0].origin,
@@ -372,6 +372,38 @@ fn frame_policy_decides_which_steps_keep_frames() -> TestResult {
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn every_step_keeps_a_frame_after_even_when_nothing_was_redrawn() -> TestResult {
+    let mut w = writer(&TraceConfig::new());
+    let frames = [Some(1), None, None, Some(2), None];
+    for (line, frame) in frames.into_iter().enumerate() {
+        let mut step = w.begin_step(action("click"), location(line as u32 + 1), ms(0));
+        if let Some(seed) = frame {
+            step.frame(png(seed, 64));
+        }
+        step.end(StepOutcome::Passed, ms(1), real(0));
+    }
+    let mut bytes = Vec::new();
+    let summary = w.write(&mut bytes)?;
+    let reader = TraceReader::from_bytes(bytes)?;
+    let shown: Vec<Png> = reader
+        .steps()
+        .iter()
+        .map(|step| step.frame_after.ok_or("a step lost its frame after"))
+        .map(|frame| Ok(reader.frame(&frame?)?))
+        .collect::<Result<_, Box<dyn std::error::Error>>>()?;
+    let expected = [1, 1, 1, 2, 2].map(|seed| png(seed, 64));
+    assert_eq!(shown, expected);
+    for pair in reader.steps().windows(2) {
+        assert_eq!(pair[1].frame_before, pair[0].frame_after);
+    }
+    assert_eq!(
+        summary.frames, 3,
+        "boot and two drawn frames, each stored once"
+    );
     Ok(())
 }
 
