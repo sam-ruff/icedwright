@@ -15,22 +15,32 @@ fn out(test: &str) -> std::path::PathBuf {
     dir
 }
 
+/// This test's trace: under `dir`, unless `ICEDWRIGHT_TRACE_DIR` or `ICEDWRIGHT_OUT_DIR` sent
+/// it elsewhere, named after the test's thread.
 fn trace_under(dir: &std::path::Path) -> icedwright::Result<TraceReader> {
-    let mut found = Vec::new();
+    let thread = std::thread::current();
+    let test = thread.name().unwrap_or("main");
+    let file = format!("{}.iwtrace", test.rsplit("::").next().unwrap_or(test));
+    let env = icedwright::EnvOverrides::from_env().ok();
     let mut dirs = vec![dir.to_path_buf()];
+    dirs.extend(env.as_ref().and_then(|e| e.trace_dir.clone()));
+    dirs.extend(env.as_ref().and_then(|e| e.out_dir.clone()));
+    let mut found = Vec::new();
     while let Some(dir) = dirs.pop() {
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let path = entry.path();
             if path.is_dir() {
                 dirs.push(path);
-            } else if path.extension().is_some_and(|e| e == "iwtrace") {
+            } else if path.file_name().is_some_and(|n| n == file.as_str()) {
                 found.push(path);
             }
         }
     }
+    found.sort();
+    found.dedup();
     let [path] = found.as_slice() else {
         return Err(icedwright::Error::other(std::io::Error::other(format!(
-            "expected one trace under {}, found {found:?}",
+            "expected one {file} under {}, found {found:?}",
             dir.display()
         ))));
     };
