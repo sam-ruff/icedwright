@@ -270,6 +270,10 @@ path = "icedwright_studio::review"
 page = "reference/studio.md"
 
 [[module]]
+path = "icedwright_studio::runner"
+page = "reference/studio.md"
+
+[[module]]
 path = "icedwright_studio::style"
 page = "reference/studio.md"
 

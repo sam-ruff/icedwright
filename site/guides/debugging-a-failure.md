@@ -32,17 +32,17 @@ cargo install icedwright-studio icedwright-cli
 cargo icedwright trace open target/icedwright/traces/examples-todo/a_failing_expect_says_what_it_found.iwtrace
 ```
 
-`cargo icedwright trace open` starts `icedwright-studio trace <file>`, from `ICEDWRIGHT_STUDIO` if it is set and from `PATH` otherwise. Started with no arguments, studio shows a field to type a trace's path into. `ICEDWRIGHT_STUDIO_THEME=dark` opens it dark, and Ctrl+Shift+D switches theme while it runs.
+`cargo icedwright trace open` starts `icedwright-studio trace <file>`, from `ICEDWRIGHT_STUDIO` if it is set and from `PATH` otherwise. Started with no arguments, studio lists the newest traces under `target/icedwright/traces`; Open a trace (Ctrl+O) uses the desktop's own file dialog, a trace dropped on the window opens too, and a path can be typed. A file that is not a trace says so, with the reader's reason beneath. `ICEDWRIGHT_STUDIO_THEME=dark` opens it dark, and Ctrl+Shift+D switches theme while it runs.
 
-The viewer opens at the first failing step, with the failure across the top and a button that goes back to it. Under that is a filmstrip: a thumbnail of each step's frame over a track with a tick per step, red for a failure. Click or drag along it to move between steps, and hover it to preview a step in the snapshot without selecting it. The actions list on the left gives each step's call, the locator it used, how long it took in virtual time and whether it passed, and a filter narrows the list to matching steps.
+The viewer opens at the first failing step. The failure runs across the top with its reason in one line, such as `Expected visible, received not attached; closest: listitem "Buy milk"`, and a button back to the step. Under that is a filmstrip of each step's frame, edge to edge, over a track with a tick per step, red for a failure. Click or drag along it to move between steps, and hover it to preview a step without selecting it. The scale under the track is virtual time, or step numbers when every step ran at the same instant. The actions list on the left gives each step's call, the locator it used, how long it took and whether it failed; a long call ends in an ellipsis and shows in full on hover, and a filter narrows the list.
 
-The snapshot shows the selected step four ways. Action is the frame before the step with the node it acted on outlined in red and a dot where it pressed, as Playwright's action snapshot does. Before and After are the frames either side, and Compare puts before left of a divider you can drag and after right of it. Keys 1 to 4 pick them. Save PNG writes the shown frame beside the trace, in a directory named after it.
+The snapshot fills the rest of the window at the app's own shape. It shows the selected step four ways. Action is the frame before the step with the node it acted on outlined in red and a dot where it pressed, as Playwright's action snapshot does; when a locator found nothing, the node the failure report names as closest is outlined in amber instead. Before and After are the frames either side, and Compare puts before left of a divider you can drag and after right of it. Keys 1 to 4 pick them. Fit to pane (0) and Actual size (=) set the zoom, Ctrl and the wheel zoom further, and the wheel pans a zoomed frame. The details beneath are a dock whose edge drags, and D folds it away to give the snapshot the whole height. Save PNG asks where to save, starting beside the trace, and the status bar then offers to open the folder or copy the path.
 
 The tabs under the snapshot are:
 
 | Tab | What it shows |
 |---|---|
-| Call | the call, its locator with a copy button, when it started, how long it took, the point it pressed, and the full failure message |
+| Call | the full failure report first, in monospace so its tree lines up, then the call, its locator with a copy button, when it started, how long it took and the point it pressed |
 | Log | the call log and each attempt of an `expect`, with the virtual time of each line |
 | Tasks | task activity during the step: spawned, held, released, resolved, finished, failed or aborted |
 | Messages | the app's messages during the step, each with what produced it |
@@ -62,16 +62,18 @@ Type a selector string such as `role=button[name="Save"]` into the Locator tab a
 
 ## Headed mode
 
-Headed mode shows a test in studio while it runs, with controls named after Playwright's inspector. Start `icedwright-studio headed`, which listens on `$XDG_RUNTIME_DIR/icedwright/studio.sock`, then run the test with `ICEDWRIGHT_HEADED`:
+Headed mode shows a test in studio while it runs, with controls named after Playwright's inspector. Studio listens on `$XDG_RUNTIME_DIR/icedwright/studio.sock` from the moment the Headed view is first shown, or from launch with `icedwright-studio headed`. When the socket cannot open, for example because `XDG_RUNTIME_DIR` is longer than a Unix socket path allows, the view says why and offers Retry instead of waiting for tests that could never connect. Then run a test with `ICEDWRIGHT_HEADED`:
 
 ```sh
 icedwright-studio headed &
 ICEDWRIGHT_HEADED=step ICEDWRIGHT_SLOW_MO=400ms cargo nextest run -p examples-todo --test first_test
 ```
 
-`ICEDWRIGHT_HEADED=1` watches and `step` pauses before every step. While a test is paused, a banner names the step it waits before and where in the test it is, and the live frame outlines the node that step will act on. Resume (F8) lets it run, Pause (F8 again) stops it before its next step, and Step over (F10) runs one step and pauses again. Step into (F11) also pauses before steps nested inside the next one, but icedwright's actions, expectations and clock advances do not call each other, so for most tests it behaves as Step over. Run to end (Shift+F8) stops pausing and drops the slow motion.
+Or run it from studio, as Playwright's UI mode does: List tests runs `cargo nextest list` in the workspace studio was started in, a filter narrows the list, and each test's Run button, or Run all for every listed one, runs `cargo nextest run` headed with the command shown beneath the list. Each test shows whether it passed or failed in that run, and the footprints toggle makes runs pause before each test's first step.
 
-Every step stays in the actions list with its own frames, tree and call log once the test moves on or ends, so the same snapshot, tabs and picker work on a headed run as on a trace. Selecting an earlier step stops following the live frame; Back to live returns to it. With several tests connected, a list on the left switches between them.
+`ICEDWRIGHT_HEADED=1` watches and `step` pauses before every step. While a test is paused, the step it waits before is the last row of the actions list, marked next and selected, the Call tab describes it, and the live frame outlines the node it will act on. Resume (F8) lets it run, Pause (F8 again) stops it before its next step, and Step over (F10) runs one step and pauses again. Step into (F11) pauses before steps nested inside the next one; icedwright's own actions, expectations and clock advances never nest, so the button is disabled, and says why, until a pause is already inside a step. Run to end (Shift+F8) stops pausing and drops the slow motion.
+
+Every step stays in the actions list with its own frames, tree and call log once the test moves on or ends, so the same snapshot, tabs and picker work on a headed run as on a trace. Selecting an earlier step stops following the live frame; Back to live returns to it. Once a test ends, the header offers Copy locator, Export steps and Open as trace, which opens the run in the trace viewer.
 
 `ICEDWRIGHT_SLOW_MO=250ms` asks studio to hold each frame that long before it acknowledges it. The test still runs headlessly on virtual time and only waits for studio's answers, never for a fixed delay, so a headed run writes the same trace as a headless one. With `CI` set, or nothing listening on the socket, the test runs headless and says so in one line. `HarnessConfig::headed`, `slow_mo`, `headed_socket` and `headed_link` set the same things in code, as the [Harness](../reference/harness.md) reference lists.
 
@@ -83,7 +85,7 @@ Studio's inspector picks in its own copy of the frame. The probe also has a pick
 
 ## Reviewing snapshots
 
-`icedwright-studio review` lists the visual snapshots that failed or have no baseline under `target/icedwright/`, or under `--out-dir`, and shows each one's baseline, the new render and the changed pixels side by side. Accept writes the render as the new baseline and Reject drops it, through the same rules as `cargo icedwright review` in the terminal, which the [Command line](../reference/command-line.md) reference covers. Pending `insta` semantic snapshots are counted but left to `cargo insta review`.
+`icedwright-studio review` lists the visual snapshots that failed or have no baseline under `target/icedwright/`, or under `--out-dir`, and shows each one's baseline beside the new render, with the changed pixels drawn over the render until the layers button turns them off. Accept writes the render as the new baseline and Reject drops it, through the same rules as `cargo icedwright review` in the terminal, which the [Command line](../reference/command-line.md) reference covers. Pending `insta` semantic snapshots are counted but left to `cargo insta review`.
 
 ## Coverage
 
