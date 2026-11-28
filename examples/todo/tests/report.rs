@@ -13,8 +13,8 @@ const FIXTURE: &str = "the_failing_fixture";
 const RUN_FIXTURE: &str = "TODO_RUN_FAILING_FIXTURE";
 
 // milestone: Core
+/// Fails on purpose when `a_failing_test_prints_a_full_report` runs it, and passes otherwise.
 #[test]
-#[ignore = "fixture: fails on purpose, run by a_failing_test_prints_a_full_report"]
 fn the_failing_fixture() -> icedwright::Result {
     if std::env::var_os(RUN_FIXTURE).is_none() {
         return Ok(());
@@ -42,7 +42,7 @@ fn inside(path: &Path, dir: &Path) -> bool {
 fn a_failing_test_prints_a_full_report() -> icedwright::Result {
     let out = tempfile::tempdir()?;
     let output = Command::new(std::env::current_exe()?)
-        .args([FIXTURE, "--exact", "--ignored", "--nocapture"])
+        .args([FIXTURE, "--exact", "--nocapture"])
         .env(RUN_FIXTURE, "1")
         .env("ICEDWRIGHT_OUT_DIR", out.path())
         .env_remove("ICEDWRIGHT_TRACE")

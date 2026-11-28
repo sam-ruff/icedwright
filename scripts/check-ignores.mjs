@@ -6,12 +6,13 @@ import { fileURLToPath } from "node:url";
 
 const ROOTS = ["crates", "examples", "xtask"];
 const SKIPPED = new Set(["target", "node_modules", ".git"]);
-const IGNORE = /#\[\s*(?:cfg_attr\s*\([^\]]*?,\s*)?ignore\b\s*(?:=\s*"((?:[^"\\]|\\.)*)")?/g;
+// The reason may sit in a string literal of generated code, with its quotes escaped.
+const IGNORE = /#\[\s*(?:cfg_attr\s*\([^\]]*?,\s*)?ignore\b\s*(?:=\s*(?:"((?:[^"\\]|\\.)*)"|\\"((?:[^"\\]|\\[^"])*)\\"))?/g;
 
 export function checkSource(file, source) {
   const problems = [];
   for (const match of source.matchAll(IGNORE)) {
-    const reason = match[1];
+    const reason = match[1] ?? match[2];
     if (reason !== undefined && reason.startsWith("display:")) continue;
     const line = source.slice(0, match.index).split("\n").length;
     const what = reason === undefined ? "has no reason" : `has the reason "${reason}"`;

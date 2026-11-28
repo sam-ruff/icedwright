@@ -154,14 +154,17 @@ fn ignore_and_should_panic_reach_every_generated_test() {
     let text = test(
         quote!(matrix(themes(Theme::Light, Theme::Dark))),
         quote!(
-            #[ignore = "display"]
+            #[ignore = "display: generated"]
             #[should_panic]
             fn t() {}
         ),
     )
     .unwrap()
     .to_string();
-    assert_eq!(text.matches("# [ignore = \"display\"]").count(), 2);
+    assert_eq!(
+        text.matches("# [ignore = \"display: generated\"]").count(),
+        2
+    );
     assert_eq!(text.matches("# [should_panic]").count(), 2);
     assert!(text.contains("fn light ()"));
     assert!(!text.contains("fn light () ->"));

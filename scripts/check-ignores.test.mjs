@@ -23,6 +23,13 @@ test("an ignore inside cfg_attr is checked too", () => {
   assert.deepEqual(checkSource("a.rs", '#[cfg_attr(unix, ignore = "display: needs weston")]\nfn a() {}\n'), []);
 });
 
+test("an ignore written into generated code is checked through its escaped quotes", () => {
+  assert.deepEqual(checkSource("a.rs", 'let s = "#[ignore = \\"display: starts the app\\"]";\n'), []);
+  const problems = checkSource("a.rs", 'let s = "#[ignore = \\"slow\\"]";\n');
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /has the reason "slow"/);
+});
+
 test("the word ignore elsewhere is not an attribute", () => {
   assert.deepEqual(checkSource("a.rs", 'let ignore = 1;\n// #ignore this\nlet s = "ignore";\n'), []);
 });
