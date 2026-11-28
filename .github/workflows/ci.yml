@@ -16,7 +16,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
-  # Full debug info makes the all-features test link outgrow a default runner's memory.
+  # Full debug info and incremental caches fill a default runner's disk before the all-features
+  # test binaries link. A fresh clone never reuses incremental state anyway.
+  CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
