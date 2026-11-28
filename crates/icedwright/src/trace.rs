@@ -20,7 +20,7 @@ use icedwright_trace::{
 use icedwright_types::units::Logical;
 use icedwright_types::{Frame, VirtualDuration};
 
-use crate::error::Result;
+use crate::error::{HarnessError, Result};
 use crate::harness::{Harness, TestProgram};
 use crate::headed::{Headed, HeadedLink, HeadedSession, Hello};
 use crate::messages::MessageOrigin;
@@ -361,9 +361,10 @@ impl<P: TestProgram> Harness<P> {
         if mode == Headed::Off {
             return;
         }
+        let answer_within = crate::headed::answer_within(self.hang.window(), slow_mo);
         let link = match (link, socket) {
             (Some(link), _) => Some(link),
-            (None, Some(socket)) => crate::headed::connect(&socket),
+            (None, Some(socket)) => crate::headed::connect(&socket, answer_within),
             (None, None) => {
                 eprintln!(
                     "icedwright: headed mode needs XDG_RUNTIME_DIR or a headed socket; running headless"
@@ -387,6 +388,7 @@ impl<P: TestProgram> Harness<P> {
             mode,
             slow_mo,
             scale,
+            answer_within,
         };
         let Some(session) = HeadedSession::start(link, hello) else {
             return;
@@ -422,7 +424,8 @@ impl<P: TestProgram> Harness<P> {
     }
 
     /// Sends a finished step and the frame after it to studio, and waits for studio to
-    /// acknowledge it. The frame is drawn as a trace frame is, which changes nothing.
+    /// acknowledge it. The frame is drawn as a trace frame is, which changes nothing. Returns
+    /// the hang when studio stalled.
     fn stream_step<T>(
         &mut self,
         kind: &StepKind,
@@ -430,17 +433,13 @@ impl<P: TestProgram> Harness<P> {
         started: icedwright_types::VirtualInstant,
         first_message: usize,
         result: &Result<T>,
-    ) {
-        if self.headed.is_none() {
-            return;
-        }
+    ) -> Option<HarnessError> {
+        self.headed.as_ref()?;
         let ended = self.now();
         let tree = self.tree().ok();
         let frame = self.trace_frame(FramePolicy::EveryStep, true);
         let real_ended = self.hang.now();
-        let Some(mut headed) = self.headed.take() else {
-            return;
-        };
+        let mut headed = self.headed.take()?;
         let outcome = match result {
             Ok(_) => {
                 headed.last_failure = None;
@@ -479,13 +478,24 @@ impl<P: TestProgram> Harness<P> {
             real,
         };
         let png = write_pending(&mut headed.writer, pending, &mut headed.previous);
-        if let Some(step) = headed.writer.last_step().cloned() {
-            headed.session.step(&step, png.as_ref().map(Png::as_bytes));
-        }
+        let stalled = headed.writer.last_step().cloned().and_then(|step| {
+            headed
+                .session
+                .step(&step, png.as_ref().map(Png::as_bytes))
+                .err()
+        });
         if headed.session.connected() {
             self.headed = Some(headed);
         }
+        if let Some(stalled) = stalled {
+            return Some(HarnessError::Hung {
+                step: format!("{}:{}", location.file(), location.line()),
+                since_progress: stalled.after,
+                cause: crate::error::HangCause::HeadedStudio,
+            });
+        }
         self.hang.progress();
+        None
     }
 
     /// Tells studio the test ended.
@@ -584,7 +594,11 @@ impl<P: TestProgram> Harness<P> {
             first_message,
             &result,
         );
-        self.stream_step(&kind, location, started, first_message, &result);
+        let stalled = self.stream_step(&kind, location, started, first_message, &result);
+        let result = match (result, stalled) {
+            (Ok(_), Some(hung)) => Err(hung.into()),
+            (result, _) => result,
+        };
         let ended = self.now();
         let error = result.as_ref().err();
         self.observe(|observer| {

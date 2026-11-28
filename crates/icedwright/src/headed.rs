@@ -3,8 +3,13 @@
 //! answers, never from a delay: after every step the harness waits for studio's `ack`, which
 //! studio holds back for the slow-motion time, and in step mode it waits for `continue` or
 //! `run` before every step.
+//!
+//! Every wait on studio for a step is bounded by the hang window: studio that stays connected
+//! but answers nothing for that long fails the step with `Hung`. Only a step-mode pause waits
+//! without a bound, because a person may hold it.
 
 use std::fmt;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -41,10 +46,18 @@ impl Headed {
 /// The connection to studio, behind a trait so the pacing can be tested without a socket.
 #[cfg_attr(test, mockall::automock)]
 pub trait HeadedLink {
-    /// Sends encoded frames.
+    /// Sends encoded frames. A send that cannot finish within the link's bound is an
+    /// `ErrorKind::TimedOut` error.
     fn send(&mut self, bytes: &[u8]) -> std::io::Result<()>;
-    /// Blocks until studio's next answer arrives and returns its JSON.
-    fn receive(&mut self) -> std::io::Result<Vec<u8>>;
+    /// Blocks until studio's next answer arrives, for at most `within` when given, and returns
+    /// its JSON. Running out of time is an `ErrorKind::TimedOut` error.
+    fn receive(&mut self, within: Option<Duration>) -> std::io::Result<Vec<u8>>;
+}
+
+/// Studio stayed connected but did not take or acknowledge a step within the bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Stalled {
+    pub(crate) after: Duration,
 }
 
 /// What the harness sends, in studio's `HeadedMessage` shape.
@@ -97,6 +110,7 @@ fn encode(message: &Outgoing<'_>, png: Option<&[u8]>) -> std::io::Result<Vec<u8>
 pub(crate) struct HeadedSession {
     link: Option<Box<dyn HeadedLink>>,
     step_mode: bool,
+    answer_within: Option<Duration>,
 }
 
 impl fmt::Debug for HeadedSession {
@@ -104,6 +118,7 @@ impl fmt::Debug for HeadedSession {
         f.debug_struct("HeadedSession")
             .field("connected", &self.link.is_some())
             .field("step_mode", &self.step_mode)
+            .field("answer_within", &self.answer_within)
             .finish()
     }
 }
@@ -115,6 +130,17 @@ pub(crate) struct Hello<'a> {
     pub(crate) mode: Headed,
     pub(crate) slow_mo: Option<Duration>,
     pub(crate) scale: f32,
+    /// How long studio may take to acknowledge a step; `None` waits without a bound.
+    pub(crate) answer_within: Option<Duration>,
+}
+
+/// How long studio may take to answer: the hang window, plus the slow-motion time studio
+/// holds each acknowledgement back for. `None` when the hang detector is off.
+pub(crate) fn answer_within(
+    window: Option<Duration>,
+    slow_mo: Option<Duration>,
+) -> Option<Duration> {
+    window.map(|window| window.saturating_add(slow_mo.unwrap_or_default()))
 }
 
 impl HeadedSession {
@@ -126,6 +152,7 @@ impl HeadedSession {
         let mut session = Self {
             link: Some(link),
             step_mode: hello.mode == Headed::Step,
+            answer_within: hello.answer_within,
         };
         let slow_mo_ms = hello
             .slow_mo
@@ -161,20 +188,22 @@ impl HeadedSession {
         }
     }
 
-    /// Waits for one of `wanted`, ignoring any other answer.
-    fn wait_for(&mut self, wanted: &[Reply]) -> Option<Reply> {
+    /// Waits for one of `wanted`, for at most `within` per answer, ignoring any other answer.
+    /// `Ok(None)` when the link is already closed.
+    fn wait_for(
+        &mut self,
+        wanted: &[Reply],
+        within: Option<Duration>,
+    ) -> std::io::Result<Option<Reply>> {
         loop {
-            let link = self.link.as_mut()?;
-            let answer = link.receive().and_then(|json| {
+            let Some(link) = self.link.as_mut() else {
+                return Ok(None);
+            };
+            let reply = link.receive(within).and_then(|json| {
                 serde_json::from_slice::<Reply>(&json).map_err(std::io::Error::other)
-            });
-            match answer {
-                Ok(reply) if wanted.contains(&reply) => return Some(reply),
-                Ok(_) => {}
-                Err(error) => {
-                    self.close(&error);
-                    return None;
-                }
+            })?;
+            if wanted.contains(&reply) {
+                return Ok(Some(reply));
             }
         }
     }
@@ -186,22 +215,38 @@ impl HeadedSession {
             return false;
         }
         self.send(&Outgoing::Paused { next }, None);
-        if self.wait_for(&[Reply::Continue, Reply::Run]) == Some(Reply::Run) {
-            self.step_mode = false;
+        match self.wait_for(&[Reply::Continue, Reply::Run], None) {
+            Ok(Some(Reply::Run)) => self.step_mode = false,
+            Ok(_) => {}
+            Err(error) => self.close(&error),
         }
         true
     }
 
-    /// Sends a step and its frame, then waits for studio to acknowledge it.
-    pub(crate) fn step(&mut self, step: &Step, png: Option<&[u8]>) {
-        self.send(
-            &Outgoing::Step {
-                step,
-                frame: png.is_some(),
-            },
-            png,
-        );
-        let _ = self.wait_for(&[Reply::Ack]);
+    /// Sends a step and its frame, then waits for studio to acknowledge it. Studio that
+    /// stays connected without taking the step or answering within the bound has stalled,
+    /// which closes the link and fails the step; studio going away only closes the link.
+    pub(crate) fn step(&mut self, step: &Step, png: Option<&[u8]>) -> Result<(), Stalled> {
+        let Some(link) = self.link.as_mut() else {
+            return Ok(());
+        };
+        let message = Outgoing::Step {
+            step,
+            frame: png.is_some(),
+        };
+        let sent = encode(&message, png).and_then(|bytes| link.send(&bytes));
+        let answered = sent.and_then(|()| self.wait_for(&[Reply::Ack], self.answer_within));
+        let Err(error) = answered else {
+            return Ok(());
+        };
+        if error.kind() != ErrorKind::TimedOut {
+            self.close(&error);
+            return Ok(());
+        }
+        self.link = None;
+        Err(Stalled {
+            after: self.answer_within.unwrap_or_default(),
+        })
     }
 
     /// Tells studio the test ended.
@@ -221,20 +266,30 @@ struct UnixLink {
     stream: std::os::unix::net::UnixStream,
 }
 
+/// A socket timeout reads as `WouldBlock` on Unix; the link reports it as `TimedOut`.
+#[cfg(unix)]
+fn timed_out(error: std::io::Error) -> std::io::Error {
+    if error.kind() == ErrorKind::WouldBlock {
+        return std::io::Error::new(ErrorKind::TimedOut, error);
+    }
+    error
+}
+
 #[cfg(unix)]
 impl HeadedLink for UnixLink {
     fn send(&mut self, bytes: &[u8]) -> std::io::Result<()> {
         use std::io::Write as _;
-        self.stream.write_all(bytes)
+        self.stream.write_all(bytes).map_err(timed_out)
     }
 
-    fn receive(&mut self) -> std::io::Result<Vec<u8>> {
+    fn receive(&mut self, within: Option<Duration>) -> std::io::Result<Vec<u8>> {
         use std::io::Read as _;
+        self.stream.set_read_timeout(within)?;
         let mut header = [0; HEADER_LEN];
-        self.stream.read_exact(&mut header)?;
+        self.stream.read_exact(&mut header).map_err(timed_out)?;
         let (kind, length) = WireFrame::decode_header(header).map_err(std::io::Error::other)?;
         let mut payload = vec![0; length];
-        self.stream.read_exact(&mut payload)?;
+        self.stream.read_exact(&mut payload).map_err(timed_out)?;
         if kind != FrameKind::Json {
             return Err(std::io::Error::other("studio sent a binary frame"));
         }
@@ -242,11 +297,16 @@ impl HeadedLink for UnixLink {
     }
 }
 
-/// Connects to the socket at `path`, saying in one line why not when nothing listens.
-pub(crate) fn connect(path: &Path) -> Option<Box<dyn HeadedLink>> {
+/// Connects to the socket at `path`, saying in one line why not when nothing listens. Each
+/// send may take at most `send_within`.
+pub(crate) fn connect(path: &Path, send_within: Option<Duration>) -> Option<Box<dyn HeadedLink>> {
     #[cfg(unix)]
     {
-        match std::os::unix::net::UnixStream::connect(path) {
+        let connected = std::os::unix::net::UnixStream::connect(path).and_then(|stream| {
+            stream.set_write_timeout(send_within)?;
+            Ok(stream)
+        });
+        match connected {
             Ok(stream) => Some(Box::new(UnixLink { stream })),
             Err(error) => {
                 eprintln!(
@@ -259,6 +319,7 @@ pub(crate) fn connect(path: &Path) -> Option<Box<dyn HeadedLink>> {
     }
     #[cfg(not(unix))]
     {
+        let _ = send_within;
         eprintln!(
             "icedwright: headed mode needs a Unix socket, which {} is not on this platform; running headless",
             path.display()
@@ -324,8 +385,11 @@ mod tests {
             mode,
             slow_mo: Some(Duration::from_millis(250)),
             scale: 1.0,
+            answer_within: Some(BOUND),
         }
     }
+
+    const BOUND: Duration = Duration::from_secs(120);
 
     /// The JSON frames in `bytes`, decoded.
     fn messages(bytes: &[u8]) -> Vec<serde_json::Value> {
@@ -378,22 +442,25 @@ mod tests {
             .in_sequence(&mut order)
             .returning(|_| Ok(()));
         link.expect_receive()
+            .withf(Option::is_none)
             .times(1)
             .in_sequence(&mut order)
-            .returning(|| json("ack"));
+            .returning(|_| json("ack"));
         link.expect_receive()
+            .withf(Option::is_none)
             .times(1)
             .in_sequence(&mut order)
-            .returning(|| json("continue"));
+            .returning(|_| json("continue"));
         link.expect_send()
             .withf(|bytes| messages(bytes)[0]["type"] == "paused")
             .times(1)
             .in_sequence(&mut order)
             .returning(|_| Ok(()));
         link.expect_receive()
+            .withf(Option::is_none)
             .times(1)
             .in_sequence(&mut order)
-            .returning(|| json("run"));
+            .returning(|_| json("run"));
         let mut session = HeadedSession::start(Box::new(link), hello(Headed::Step)).unwrap();
         assert!(
             session.pause(Some("tests/ui.rs:3")),
@@ -438,12 +505,61 @@ mod tests {
             .in_sequence(&mut order)
             .returning(|_| Ok(()));
         link.expect_receive()
+            .withf(|within| *within == Some(BOUND))
             .times(1)
             .in_sequence(&mut order)
-            .returning(|| json("ack"));
+            .returning(|_| json("ack"));
         let mut session = HeadedSession::start(Box::new(link), hello(Headed::Watch)).unwrap();
-        session.step(&step, Some(b"png"));
+        assert_eq!(session.step(&step, Some(b"png")), Ok(()));
         assert!(session.connected());
+    }
+
+    #[test]
+    fn studio_that_never_acknowledges_a_step_fails_it_instead_of_blocking() {
+        let step = step();
+        let mut link = MockHeadedLink::new();
+        link.expect_send().times(2).returning(|_| Ok(()));
+        link.expect_receive()
+            .withf(|within| *within == Some(BOUND))
+            .times(1)
+            .returning(|_| Err(std::io::Error::from(ErrorKind::TimedOut)));
+        let mut session = HeadedSession::start(Box::new(link), hello(Headed::Watch)).unwrap();
+        assert_eq!(
+            session.step(&step, None),
+            Err(Stalled { after: BOUND }),
+            "a stalled studio fails the step"
+        );
+        assert!(!session.connected(), "and nothing waits on it again");
+        assert_eq!(session.step(&step, None), Ok(()));
+    }
+
+    #[test]
+    fn studio_that_cannot_take_a_step_fails_it_instead_of_blocking() {
+        let step = step();
+        let mut link = MockHeadedLink::new();
+        let mut order = Sequence::new();
+        link.expect_send()
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| Ok(()));
+        link.expect_send()
+            .times(1)
+            .in_sequence(&mut order)
+            .returning(|_| Err(std::io::Error::from(ErrorKind::TimedOut)));
+        let mut session = HeadedSession::start(Box::new(link), hello(Headed::Watch)).unwrap();
+        assert_eq!(session.step(&step, None), Err(Stalled { after: BOUND }));
+        assert!(!session.connected());
+    }
+
+    #[test]
+    fn the_bound_is_the_hang_window_plus_the_slow_motion_hold() {
+        let window = Some(Duration::from_secs(120));
+        assert_eq!(
+            answer_within(window, Some(Duration::from_millis(250))),
+            Some(Duration::from_millis(120_250))
+        );
+        assert_eq!(answer_within(window, None), window);
+        assert_eq!(answer_within(None, Some(Duration::from_secs(1))), None);
     }
 
     #[test]
@@ -455,10 +571,14 @@ mod tests {
             .times(1)
             .returning(|_| Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe)));
         let mut session = HeadedSession::start(Box::new(link), hello(Headed::Step)).unwrap();
-        session.step(&step, None);
+        assert_eq!(
+            session.step(&step, None),
+            Ok(()),
+            "studio going away is not a failure"
+        );
         assert!(!session.connected());
         assert!(!session.pause(None), "a closed link never pauses");
-        session.step(&step, None);
+        assert_eq!(session.step(&step, None), Ok(()));
         session.finish(None);
     }
 
@@ -476,7 +596,7 @@ mod tests {
         link.expect_send().returning(|_| Ok(()));
         link.expect_receive()
             .times(1)
-            .returning(|| Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof)));
+            .returning(|_| Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof)));
         let mut session = HeadedSession::start(Box::new(link), hello(Headed::Step)).unwrap();
         assert!(session.pause(None));
         assert!(!session.connected());

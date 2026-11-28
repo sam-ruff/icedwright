@@ -99,7 +99,7 @@ jobs:
           status=0
           for manifest in Cargo.toml examples/leaky/Cargo.toml; do
             for crate in icedwright-types icedwright-probe-macros icedwright-probe icedwright-protocol; do
-              copies="$(cargo tree --locked --manifest-path "$manifest" --workspace -e normal,build,dev --prefix none --format '{p}' | sed 's/ (\*)$//' | grep -E "^$crate v" | sort -u || true)"
+              copies="$(cargo tree --locked --color never --manifest-path "$manifest" --workspace -e normal,build,dev --prefix none --format '{p}' | sed 's/ (\*)$//' | grep -E "^$crate v" | sort -u || true)"
               if [ "$(printf '%s' "$copies" | grep -c .)" -gt 1 ]; then
                 echo "::error::$manifest resolves two copies of $crate"
                 echo "$copies"
@@ -206,7 +206,7 @@ jobs:
       - name: Display server
         run: |
           # A fresh runner may still be running its own apt at boot, so wait for the dpkg lock.
-          if ! { sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends weston xvfb libxkbcommon0 libwayland-client0; }; then
+          if ! { sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends weston xvfb xauth libxkbcommon0 libwayland-client0; }; then
             echo "::error::display tests need weston and Xvfb; apt-get install failed on this runner, see ci-release.md"
             exit 1
           fi
@@ -214,6 +214,9 @@ jobs:
         run: rustup toolchain install
       - name: Tools
         run: scripts/ci/install-tools.sh cargo-nextest
+      # The display tests start the demo as a child process, and nextest builds only test targets.
+      - name: Build the demo app
+        run: cargo build --locked --all-features -p examples-remote-demo
       - name: Display tests
         run: scripts/with-display.sh ${{ matrix.server }} cargo nextest run --locked --workspace --all-features --profile display --run-ignored only
 

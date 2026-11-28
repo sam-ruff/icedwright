@@ -15,7 +15,7 @@ pub struct Startup<'a> {
     pub debug_assertions: bool,
     /// Whether the `remote-in-release` feature is on.
     pub allow_in_release: bool,
-    /// The value of [`ENV`].
+    /// The value of `ICEDWRIGHT_REMOTE`.
     pub remote_env: Option<&'a OsStr>,
     /// `$XDG_RUNTIME_DIR`.
     pub runtime_dir: Option<&'a Path>,

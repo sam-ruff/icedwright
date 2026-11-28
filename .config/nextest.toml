@@ -8,6 +8,11 @@
 retries = 0
 default-filter = "not binary(compile_fail)"
 fail-fast = false
+# A bound, not a retry: a test still running after five minutes is killed and fails. The
+# slowest tests take about 30 s on the CI runner, and the hang detector and watchdog end a
+# stuck step after 120 s with their own report, so this only catches a wait nothing else
+# bounds, such as a test thread blocked outside the harness.
+slow-timeout = { period = "60s", terminate-after = 5 }
 
 # Tests marked #[ignore = "display: ..."], run under scripts/with-display.sh with
 # `--profile display --run-ignored only`. They open real windows on one display server and

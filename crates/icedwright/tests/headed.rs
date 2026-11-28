@@ -68,6 +68,20 @@ fn stand_in_studio(listener: UnixListener) -> std::thread::JoinHandle<std::io::R
     std::thread::spawn(move || answer(&listener))
 }
 
+/// Joins the stand-in once the harness has dropped. A harness that took headed mode has been
+/// accepted by now, since it waited for answers; one that never connected would leave the
+/// stand-in in `accept` for ever, so an empty connection releases it and the test fails on
+/// the missing hello instead.
+fn seen_by(
+    studio: std::thread::JoinHandle<std::io::Result<Seen>>,
+    path: &std::path::Path,
+) -> std::io::Result<Seen> {
+    let _ = UnixStream::connect(path);
+    studio
+        .join()
+        .map_err(|_| std::io::Error::other("the stand-in studio panicked"))?
+}
+
 fn answer(listener: &UnixListener) -> std::io::Result<Seen> {
     let mut seen = Seen::default();
     let (mut stream, _) = listener.accept()?;
@@ -107,8 +121,15 @@ fn answer(listener: &UnixListener) -> std::io::Result<Seen> {
     Ok(seen)
 }
 
+/// A socket path under the temporary directory, or under `/tmp` when that would pass the
+/// 108-byte limit on Unix socket paths.
 fn socket(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("iw-headed-{}-{name}.sock", std::process::id()));
+    const SUN_PATH_MAX: usize = 107;
+    let file = format!("iw-headed-{}-{name}.sock", std::process::id());
+    let mut path = std::env::temp_dir().join(&file);
+    if path.as_os_str().len() > SUN_PATH_MAX {
+        path = PathBuf::from("/tmp").join(file);
+    }
     let _ = std::fs::remove_file(&path);
     path
 }
@@ -127,9 +148,11 @@ fn step_mode_pauses_before_every_step_and_streams_each_frame() -> icedwright::Re
     h.get_by_text("Add").click()?;
     expect(h.get_by_text("2")).to_be_visible()?;
     drop(h);
-    let seen = studio.join().unwrap()?;
+    let seen = seen_by(studio, &path)?;
     let _ = std::fs::remove_file(&path);
-    let hello = seen.hello.unwrap();
+    let hello = seen
+        .hello
+        .expect("the harness never greeted the stand-in studio");
     assert_eq!(hello["step_mode"], true);
     assert_eq!(
         seen.log,
@@ -141,8 +164,10 @@ fn step_mode_pauses_before_every_step_and_streams_each_frame() -> icedwright::Re
 }
 
 /// Runs the same steps, headed in slow motion on `socket` when given, writing an `always`
-/// trace under `dir`.
-fn run(dir: &std::path::Path, socket: Option<&std::path::Path>) -> icedwright::Result<PathBuf> {
+/// trace under `dir`, and returns the trace's bytes. `ICEDWRIGHT_OUT_DIR` and
+/// `ICEDWRIGHT_TRACE_DIR` move the trace elsewhere, so it is looked for there too and deleted
+/// once read, which keeps the next run's trace the only one.
+fn run(dir: &std::path::Path, socket: Option<&std::path::Path>) -> icedwright::Result<Vec<u8>> {
     let _ = std::fs::remove_dir_all(dir);
     let mut builder =
         Harness::builder(program()).trace(TraceConfig::new().mode(TraceMode::Always).out_dir(dir));
@@ -157,21 +182,36 @@ fn run(dir: &std::path::Path, socket: Option<&std::path::Path>) -> icedwright::R
     h.advance(icedwright::time::VirtualDuration::from_millis(250))?;
     expect(h.get_by_text("1")).to_be_visible()?;
     drop(h);
+    let name = format!("{}.iwtrace", SLOW_MOTION_TEST);
     let mut found = Vec::new();
-    let mut stack = vec![dir.to_path_buf()];
+    let mut stack: Vec<PathBuf> = ["ICEDWRIGHT_TRACE_DIR", "ICEDWRIGHT_OUT_DIR"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .chain([dir.to_path_buf()])
+        .collect();
     while let Some(next) = stack.pop() {
-        for entry in std::fs::read_dir(next)?.flatten() {
+        let Ok(entries) = std::fs::read_dir(next) else {
+            continue;
+        };
+        for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
                 stack.push(path);
-            } else if path.extension().is_some_and(|e| e == "iwtrace") {
+            } else if path.file_name().is_some_and(|file| *file == *name) {
                 found.push(path);
             }
         }
     }
+    found.sort();
+    found.dedup();
     assert_eq!(found.len(), 1, "{found:?}");
-    Ok(found.remove(0))
+    let bytes = std::fs::read(&found[0])?;
+    std::fs::remove_file(&found[0])?;
+    Ok(bytes)
 }
+
+const SLOW_MOTION_TEST: &str = "a_headed_run_in_slow_motion_traces_the_same_as_a_headless_one";
 
 // milestone: Traces and studio
 #[test]
@@ -182,9 +222,11 @@ fn a_headed_run_in_slow_motion_traces_the_same_as_a_headless_one() -> icedwright
     let path = socket("slow");
     let studio = stand_in_studio(UnixListener::bind(&path)?);
     let headed = run(&root.join("headed"), Some(&path))?;
-    let seen = studio.join().unwrap()?;
+    let seen = seen_by(studio, &path)?;
     let _ = std::fs::remove_file(&path);
-    let hello = seen.hello.unwrap();
+    let hello = seen
+        .hello
+        .expect("the harness never greeted the stand-in studio");
     assert_eq!(hello["step_mode"], false);
     assert_eq!(hello["slow_mo_ms"], 250);
     assert_eq!(seen.log.first().map(String::as_str), Some("step+png"));
@@ -195,8 +237,8 @@ fn a_headed_run_in_slow_motion_traces_the_same_as_a_headless_one() -> icedwright
         seen.log
     );
 
-    let a = TraceReader::open(&headless)?;
-    let b = TraceReader::open(&headed)?;
+    let a = TraceReader::from_bytes(headless)?;
+    let b = TraceReader::from_bytes(headed)?;
     assert_eq!(icedwright_trace::compare(&a, &b)?, None);
     let _ = std::fs::remove_dir_all(&root);
     Ok(())
@@ -210,9 +252,47 @@ impl HeadedLink for Gone {
         Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
     }
 
-    fn receive(&mut self) -> std::io::Result<Vec<u8>> {
+    fn receive(&mut self, _: Option<Duration>) -> std::io::Result<Vec<u8>> {
         Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
     }
+}
+
+/// A studio that stays connected and takes every frame but never answers, as a stuck studio
+/// would: each wait for an answer runs out its bound.
+struct Silent;
+
+impl HeadedLink for Silent {
+    fn send(&mut self, _: &[u8]) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn receive(&mut self, within: Option<Duration>) -> std::io::Result<Vec<u8>> {
+        assert!(within.is_some(), "a wait for an acknowledgement is bounded");
+        Err(std::io::Error::from(std::io::ErrorKind::TimedOut))
+    }
+}
+
+// milestone: Traces and studio
+#[test]
+fn a_studio_that_stops_answering_fails_the_step_with_a_hang() -> icedwright::Result {
+    let mut h = Harness::builder(program())
+        .headed(Headed::Watch)
+        .headed_link(Silent)
+        .build()?;
+    let error = h.get_by_text("Add").click().unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            icedwright::Error::Harness(icedwright::HarnessError::Hung {
+                cause: icedwright::HangCause::HeadedStudio,
+                ..
+            })
+        ),
+        "{error}"
+    );
+    assert!(error.to_string().contains("headed socket"), "{error}");
+    h.get_by_text("Add").click()?;
+    expect(h.get_by_text("2")).to_be_visible()
 }
 
 // milestone: Traces and studio

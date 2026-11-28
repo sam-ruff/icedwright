@@ -247,6 +247,8 @@ pub enum HangCause {
         /// The declared sources.
         sources: Vec<String>,
     },
+    /// Studio's headed socket, which stayed open but stopped taking or acknowledging steps.
+    HeadedStudio,
 }
 
 impl fmt::Display for HangCause {
@@ -263,6 +265,11 @@ impl fmt::Display for HangCause {
                 f,
                 "The wait reached its fixed real-time ceiling while waiting on the declared \
                  external sources {sources:?}."
+            ),
+            HangCause::HeadedStudio => f.write_str(
+                "Studio's headed socket stayed open but neither took the step nor acknowledged \
+                 it. Whatever listens on the socket has stopped answering: restart \
+                 `icedwright-studio headed`, or run without ICEDWRIGHT_HEADED.",
             ),
         }
     }

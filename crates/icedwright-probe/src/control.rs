@@ -33,9 +33,9 @@ pub struct ProbeMeta {
     pub output: &'static str,
     /// Where `N::task(..)` was called.
     pub location: &'static Location<'static>,
-    /// Whether it was marked with [`Named::external`](crate::Named::external).
+    /// Whether it was marked with [`NamedTask::external`](crate::NamedTask::external).
     pub external: bool,
-    /// The [`Named::detail`](crate::Named::detail) text, if one was given.
+    /// The [`NamedTask::detail`](crate::NamedTask::detail) text, if one was given.
     pub detail: Option<String>,
 }
 

@@ -550,10 +550,12 @@ impl EnvOverrides {
         if let Some(each) = self.slow_mo {
             config.slow_mo = Some(each);
         }
+        // A socket or link named in code is the test's own peer, so CI keeps it.
+        let named_peer = config.headed_socket.is_some() || config.headed_link.is_some();
         if config.headed_socket.is_none() {
             config.headed_socket = self.runtime_dir.as_deref().map(crate::headed::socket_in);
         }
-        if self.ci && config.headed != Headed::Off {
+        if self.ci && config.headed != Headed::Off && !named_peer {
             static WARNED: std::sync::Once = std::sync::Once::new();
             WARNED.call_once(|| {
                 eprintln!("icedwright: CI is set, so headed mode is off; nobody is watching");
@@ -644,6 +646,27 @@ mod tests {
             EnvOverrides::from_vars(vars(&[("ICEDWRIGHT_HEADED", "1"), ("CI", "true")])).unwrap();
         assert!(on_ci.ci);
         assert_eq!(applied(&probe(), &on_ci).headed, Headed::Off);
+        let on_ci_with_runtime_dir = EnvOverrides::from_vars(vars(&[
+            ("ICEDWRIGHT_HEADED", "1"),
+            ("CI", "true"),
+            ("XDG_RUNTIME_DIR", "/run/user/1000"),
+        ]))
+        .unwrap();
+        assert_eq!(
+            applied(&probe(), &on_ci_with_runtime_dir).headed,
+            Headed::Off,
+            "CI turns off headed mode that would reach for studio's default socket"
+        );
+
+        let mut named = applied(&probe(), &EnvOverrides::default());
+        named.headed = Headed::Step;
+        named.headed_socket = Some(PathBuf::from("/tmp/stand-in.sock"));
+        on_ci.apply(&mut named);
+        assert_eq!(
+            named.headed,
+            Headed::Watch,
+            "a socket the test names is its own peer, so CI keeps it"
+        );
 
         for (var, value) in [
             ("ICEDWRIGHT_HEADED", "maybe"),
