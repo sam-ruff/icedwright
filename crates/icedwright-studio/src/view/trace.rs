@@ -55,10 +55,9 @@ impl Studio {
         }
         let (module, name) = split_test(&model.meta.test);
         let subtitle = format!(
-            "{module}{} steps over {} of virtual time, icedwright {}",
+            "{module}{} steps over {} of virtual time",
             steps.len(),
             duration(model.duration()),
-            model.written_by
         );
         let mut body: Element<'_, Message> = body;
         if let Some(failure) = &model.meta.failure {
