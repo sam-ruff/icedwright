@@ -3,7 +3,7 @@
 //! take every size and colour from here, so light and dark stay consistent.
 
 use iced::widget::{container, text};
-use iced::{Background, Border, Color, Font, Shadow, Theme, Vector, color};
+use iced::{Background, Border, Color, Font, Theme, color};
 use iced_cube::theme::{Config, Tokens, mix};
 
 /// Spacing on a 4 px grid.
@@ -163,14 +163,6 @@ pub fn panel(theme: &Theme) -> container::Style {
             color: hairline(&tokens),
             width: 1.0,
             radius: iced_cube::theme::radius::LG.into(),
-        },
-        shadow: Shadow {
-            color: Color {
-                a: if tokens.is_dark { 0.0 } else { 0.05 },
-                ..Color::BLACK
-            },
-            offset: Vector::new(0.0, 1.0),
-            blur_radius: 3.0,
         },
         ..container::Style::default()
     }

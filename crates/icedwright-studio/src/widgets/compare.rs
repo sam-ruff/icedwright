@@ -268,14 +268,6 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
                     width: 1.0,
                     radius: 0.0.into(),
                 },
-                shadow: Shadow {
-                    color: Color {
-                        a: if tokens.is_dark { 0.5 } else { 0.12 },
-                        ..Color::BLACK
-                    },
-                    offset: Vector::new(0.0, 2.0),
-                    blur_radius: 8.0,
-                },
                 ..renderer::Quad::default()
             },
             tokens.background,
