@@ -45,7 +45,8 @@ jobs:
         run: |
           mapfile -t crates < <(node scripts/publishable.mjs)
           for crate in "${crates[@]}"; do
-            cargo hack clippy --locked --each-feature --no-dev-deps -p "$crate" -- -D warnings
+            # --no-dev-deps rewrites the manifests for the run, so the lock file must be free to follow.
+            cargo hack clippy --each-feature --no-dev-deps -p "$crate" -- -D warnings
           done
       - name: Rustdoc
         run: cargo doc --locked --workspace --no-deps --all-features
@@ -98,10 +99,10 @@ jobs:
           status=0
           for manifest in Cargo.toml examples/leaky/Cargo.toml; do
             for crate in icedwright-types icedwright-probe-macros icedwright-probe icedwright-protocol; do
-              # cargo tree fails when the crate is not in that graph at all, which is fine.
-              if out="$(cargo tree --locked --manifest-path "$manifest" --workspace --duplicates --invert "$crate" 2>/dev/null)" && [ -n "$out" ]; then
+              copies="$(cargo tree --locked --manifest-path "$manifest" --workspace -e normal,build,dev --prefix none --format '{p}' | sed 's/ (\*)$//' | grep -E "^$crate v" | sort -u || true)"
+              if [ "$(printf '%s' "$copies" | grep -c .)" -gt 1 ]; then
                 echo "::error::$manifest resolves two copies of $crate"
-                echo "$out"
+                echo "$copies"
                 status=1
               fi
             done
@@ -127,8 +128,6 @@ jobs:
         run: test "$(rustc --version | cut -d' ' -f2)" = "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
       - name: Compile-fail tests
         run: cargo test --locked --workspace --all-features --test compile_fail
-        env:
-          TRYBUILD: ""
       - name: Upload actual compiler output
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -206,7 +205,8 @@ jobs:
           persist-credentials: false
       - name: Display server
         run: |
-          if ! { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends weston xvfb libxkbcommon0 libwayland-client0; }; then
+          # A fresh runner may still be running its own apt at boot, so wait for the dpkg lock.
+          if ! { sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends weston xvfb libxkbcommon0 libwayland-client0; }; then
             echo "::error::display tests need weston and Xvfb; apt-get install failed on this runner, see ci-release.md"
             exit 1
           fi

@@ -52,12 +52,28 @@ export function checkWorkspace(root, manifests) {
     }
   }
 
+  // A crate's normal dependencies on its siblings, to recognise a dev-dependency that closes a cycle.
+  const normal = new Map(
+    crates.map((c) => [
+      c.name,
+      new Set(
+        tables(c.text)
+          .filter((t) => /^(?:target\..+\.)?dependencies$/.test(t))
+          .flatMap((t) => entries(section(c.text, t) ?? "").map((e) => e.key.replace(/\.workspace$/, ""))),
+      ),
+    ]),
+  );
+
   for (const c of crates) {
     for (const table of tables(c.text).filter((t) => DEPENDENCY_TABLE.test(t))) {
       for (const entry of entries(section(c.text, table) ?? "")) {
         const dep = entry.key.replace(/\.workspace$/, "");
         if (!names.has(dep)) continue;
-        if (stringField(entry.value, "path") !== null) {
+        // Cargo strips a path-only dev-dependency on publish, which is the only way to package
+        // a crate whose tests use a sibling that depends on it.
+        const closesCycle =
+          /dev-dependencies$/.test(table) && stringField(entry.value, "version") === null && (normal.get(dep)?.has(c.name) ?? false);
+        if (stringField(entry.value, "path") !== null && !closesCycle) {
           problems.push(`${c.path}: [${table}] takes ${dep} by path; use ${dep}.workspace = true`);
         }
         const requirement = stringField(entry.value, "version");

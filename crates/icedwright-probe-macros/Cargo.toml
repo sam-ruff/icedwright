@@ -24,5 +24,6 @@ test = false
 workspace = true
 
 [dev-dependencies]
-icedwright-probe = { workspace = true }
+# Path only, so cargo strips it on publish: the probe depends on this crate.
+icedwright-probe = { path = "../icedwright-probe" }
 trybuild = "1.0.125"

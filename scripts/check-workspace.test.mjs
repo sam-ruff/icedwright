@@ -71,6 +71,19 @@ test("a sibling taken by path fails", () => {
   assert.deepEqual(problems, ["crates/icedwright/Cargo.toml: [dev-dependencies] takes icedwright-semantics by path; use icedwright-semantics.workspace = true"]);
 });
 
+test("a path-only dev-dependency that closes a cycle passes", () => {
+  const macros = `[package]\nname = "icedwright-probe-macros"\nversion = "0.1.3"\n\n[dev-dependencies]\nicedwright-probe = { path = "../icedwright-probe" }\n`;
+  const probe = `[package]\nname = "icedwright-probe"\nversion = "0.1.3"\n\n[dependencies]\nicedwright-probe-macros.workspace = true\n`;
+  const problems = checkWorkspace(root(), manifests({ "icedwright-probe-macros": macros, "icedwright-probe": probe }));
+  assert.deepEqual(problems, []);
+});
+
+test("a path-only dev-dependency without a cycle still fails", () => {
+  const macros = `[package]\nname = "icedwright-probe-macros"\nversion = "0.1.3"\n\n[dev-dependencies]\nicedwright-probe = { path = "../icedwright-probe" }\n`;
+  const problems = checkWorkspace(root(), manifests({ "icedwright-probe-macros": macros }));
+  assert.deepEqual(problems, ["crates/icedwright-probe-macros/Cargo.toml: [dev-dependencies] takes icedwright-probe by path; use icedwright-probe.workspace = true"]);
+});
+
 test("a missing patch entry fails", () => {
   const problems = checkWorkspace(root({ patch: PROBE.slice(0, 3) }), manifests());
   assert.deepEqual(problems, ["Cargo.toml: [patch.crates-io] lacks icedwright-protocol, so in-repo iced-cube would pull a second copy"]);
