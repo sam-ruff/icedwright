@@ -1005,6 +1005,9 @@ impl Studio {
         };
         let mut tasks = Vec::new();
         if let Some(reply) = reply {
+            // Answering a pause settles what to do next, so an earlier request to pause
+            // must not turn the next acknowledgement into another pause.
+            test.pause_requested = false;
             test.paused = None;
             self.headed.follow = true;
             tasks.push(self.reply(connection, reply));
@@ -1353,6 +1356,7 @@ impl Studio {
                 if let Some(test) = self.headed.tests.get_mut(&connection) {
                     test.paused = Some(at);
                     test.step_mode = true;
+                    test.pause_requested = false;
                 }
                 Task::none()
             }

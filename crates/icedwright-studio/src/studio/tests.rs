@@ -601,6 +601,27 @@ fn pause_asks_a_running_test_to_stop_at_its_next_acknowledgement() -> Result<(),
 }
 
 #[test]
+fn a_step_pressed_before_the_first_pause_does_not_pause_a_resumed_test() -> Result<(), StudioError>
+{
+    let mut mocks = Mocks::new();
+    expect_reply(&mut mocks, ConnectionId(0), HeadedReply::Run, 1);
+    expect_reply(&mut mocks, ConnectionId(0), HeadedReply::Ack, 1);
+    mocks
+        .headed
+        .expect_reply()
+        .with(eq(ConnectionId(0)), eq(HeadedReply::Pause))
+        .never();
+    let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::Headed(connected(ConnectionId(0), true, None)));
+    let _ = studio.update(Message::Control(Control::StepOver));
+    let _ = studio.update(Message::Headed(paused(ConnectionId(0))));
+    assert!(studio.headed().shown().is_some_and(|t| !t.pause_requested));
+    let _ = studio.update(Message::Control(Control::ResumeOrPause));
+    let _ = studio.update(Message::Headed(step_event(ConnectionId(0))?));
+    Ok(())
+}
+
+#[test]
 fn run_to_end_turns_slow_motion_off_and_acknowledges_a_held_frame() -> Result<(), StudioError> {
     let mut mocks = Mocks::new();
     expect_reply(&mut mocks, ConnectionId(2), HeadedReply::Ack, 2);
