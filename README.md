@@ -2,6 +2,16 @@
 
 Playwright-style tests for [iced](https://iced.rs) 0.14 applications. A test finds widgets by role and name, acts on them once they are visible and enabled, and retries its assertions, while the app's tasks run on a virtual clock so nothing waits in real time.
 
+What you get:
+
+- Tests with no sleeps that give the same result on every run, because timers, tasks and animations run in test time.
+- Control of the app's async work from the test: hold a named task, answer it, fail it or change its result.
+- Failure reports that name what was expected, what was found and the closest match, with a screenshot and a trace.
+- icedwright studio, which opens that trace and steps through every action with its frames, or runs a test live so you can pause and step it, like Playwright's trace viewer and UI mode.
+- Mistakes caught while compiling, such as filling a button or a misspelt key name.
+
+![icedwright studio showing a failed test: the actions list, the frame at the failing step with the closest match outlined, and the failure report](https://raw.githubusercontent.com/sam-ruff/icedwright/main/site/assets/studio-trace.png)
+
 Docs: https://sam-ruff.github.io/icedwright/
 
 ```sh
@@ -55,11 +65,24 @@ use icedwright_probe::{role, semantic};
 semantic(button("Save").on_press(Message::Save)).role(role::Button).name("Save")
 ```
 
-Write tests in `tests/`, run them with `cargo test` (or `cargo nextest run`), and open a failure's trace in studio:
+Write tests in `tests/` and run them with `cargo test` (or `cargo nextest run`).
+
+## Running and opening tests in studio
 
 ```sh
 cargo install icedwright-cli icedwright-studio
-cargo icedwright trace open target/icedwright/traces/<crate>/<test>.iwtrace
+```
+
+- A failing test writes `target/icedwright/traces/<crate>/<test>.iwtrace` and prints the command that opens it: `cargo icedwright trace open <file>`. `ICEDWRIGHT_TRACE=always` keeps traces of passing tests too.
+- To watch tests live, start `icedwright-studio headed` and run `ICEDWRIGHT_HEADED=1 cargo test`. `ICEDWRIGHT_HEADED=step` pauses before every action, and `ICEDWRIGHT_SLOW_MO=250ms` slows the frames down. Studio's Headed view can also list the workspace's tests and run them itself, with `cargo-nextest` installed.
+
+## A skill for coding agents
+
+The repository is a Claude Code plugin marketplace with an `icedwright` skill that teaches an agent to set up, write, run and debug these tests:
+
+```text
+/plugin marketplace add sam-ruff/icedwright
+/plugin install icedwright@icedwright
 ```
 
 [Adopting icedwright in an existing app](https://sam-ruff.github.io/icedwright/guides/adopting-icedwright-in-an-existing-app/) lists every change a real app needs, and [Your first test](https://sam-ruff.github.io/icedwright/first-test/) walks through one from start to finish.
