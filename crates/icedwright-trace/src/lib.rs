@@ -8,6 +8,7 @@
 //! blobs/<hash>.yaml  semantic trees, each stored once
 //! blobs/<hash>.png   frames, each stored once
 //! source/<file>      the test source files steps point at
+//! attachments/<name> files the test attached, such as a failure screenshot
 //! real.json          real-clock timings, which comparisons skip
 //! ```
 //!
@@ -45,11 +46,11 @@ pub use meta::{FORMAT, TraceMeta, WindowMeta};
 pub use normalise::BootInstant;
 pub use reader::TraceReader;
 pub use step::{
-    Attempt, CanonicalSelector, Captured, RealSpan, RealTiming, RealTimings, SelectorText,
+    Attempt, CanonicalSelector, Captured, LogLine, RealSpan, RealTiming, RealTimings, SelectorText,
     SourceLocation, Step, StepKind, StepOutcome, TraceEvent, TraceMessage, TraceOrigin, TraceTask,
     TraceTaskChange,
 };
-pub use writer::{StepBuilder, TraceStart, TraceWriter, WriteSummary};
+pub use writer::{StepBuilder, TraceStart, TraceWriter, WriteSummary, check_attachment_name};
 
 #[cfg(test)]
 mod tests;

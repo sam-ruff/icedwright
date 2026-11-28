@@ -15,8 +15,8 @@ use crate::ids::{RawId, Renumbering, StepIndex};
 use crate::meta::{FORMAT, MetaFile, TraceMeta, WRITER};
 use crate::normalise::{self, BootInstant};
 use crate::step::{
-    Attempt, RealSpan, RealTiming, RealTimings, SourceLocation, Step, StepKind, StepOutcome,
-    TraceEvent, TraceMessage, TraceTask,
+    Attempt, LogLine, RealSpan, RealTiming, RealTimings, SourceLocation, Step, StepKind,
+    StepOutcome, TraceEvent, TraceMessage, TraceTask,
 };
 
 /// What the app looked like when the harness booted, before any step.
@@ -66,6 +66,7 @@ pub struct TraceWriter {
     latest_frame: Option<(Producer, Png)>,
     dropped: BTreeSet<Producer>,
     sources: BTreeMap<String, String>,
+    attachments: BTreeMap<String, Vec<u8>>,
 }
 
 #[derive(Debug)]
@@ -94,6 +95,7 @@ impl TraceWriter {
             latest_frame: start.frame.map(|frame| (Producer::Boot, frame)),
             dropped: BTreeSet::new(),
             sources: BTreeMap::new(),
+            attachments: BTreeMap::new(),
         };
         writer.tree = writer.store_tree(start.tree);
         writer
@@ -115,6 +117,7 @@ impl TraceWriter {
             messages: Vec::new(),
             tasks: Vec::new(),
             attempts: Vec::new(),
+            log: Vec::new(),
             state_diff: None,
             tree: None,
             frame: None,
@@ -158,6 +161,15 @@ impl TraceWriter {
     pub fn add_source(&mut self, file: &str, text: String) -> Result<(), TraceError> {
         let member = source_member(file)?;
         self.sources.insert(member, text);
+        Ok(())
+    }
+
+    /// Stores a file the test attached under `attachments/`. `name` is a plain file name; a
+    /// second attachment with the same name replaces the first. Attachments are never dropped
+    /// to fit the size cap.
+    pub fn attach(&mut self, name: &str, bytes: Vec<u8>) -> Result<(), TraceError> {
+        let member = attachment_member(name)?;
+        self.attachments.insert(member, bytes);
         Ok(())
     }
 
@@ -278,6 +290,15 @@ impl TraceWriter {
             name: name.clone(),
             bytes: text.as_bytes(),
             packing: Packing::Deflate,
+        }));
+        members.extend(self.attachments.iter().map(|(name, bytes)| Member {
+            name: name.clone(),
+            bytes,
+            packing: if name.ends_with(".png") {
+                Packing::Store
+            } else {
+                Packing::Deflate
+            },
         }));
         members.push(Member {
             name: archive::REAL.to_owned(),
@@ -411,6 +432,20 @@ pub(crate) fn source_member(file: &str) -> Result<String, TraceError> {
     Ok(format!("{}{normal}", archive::SOURCE_PREFIX))
 }
 
+/// Refuses an attachment name that is not a plain file name, as [`TraceWriter::attach`] would.
+pub fn check_attachment_name(name: &str) -> Result<(), TraceError> {
+    attachment_member(name).map(|_| ())
+}
+
+/// The member an attachment is stored under: a plain file name, with no directories.
+pub(crate) fn attachment_member(name: &str) -> Result<String, TraceError> {
+    let plain = !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':']);
+    if !plain {
+        return Err(TraceError::BadAttachmentName(name.to_owned()));
+    }
+    Ok(format!("{}{name}", archive::ATTACHMENT_PREFIX))
+}
+
 /// One open step. Recording into it after [`end`](StepBuilder::end) does not compile, because
 /// `end` takes it by value.
 #[must_use = "a step is only recorded when `end` is called"]
@@ -424,6 +459,7 @@ pub struct StepBuilder<'w> {
     messages: Vec<TraceMessage>,
     tasks: Vec<TraceTask>,
     attempts: Vec<Attempt>,
+    log: Vec<LogLine>,
     state_diff: Option<String>,
     tree: Option<String>,
     frame: Option<Png>,
@@ -456,6 +492,11 @@ impl StepBuilder<'_> {
     /// Records one evaluation of an `expect`.
     pub fn attempt(&mut self, attempt: Attempt) {
         self.attempts.push(attempt);
+    }
+
+    /// Adds a line to the step's call log.
+    pub fn log(&mut self, line: LogLine) {
+        self.log.push(line);
     }
 
     /// Records the state's `{:#?}` text before and after the step as a unified diff, or a
@@ -532,6 +573,7 @@ impl StepBuilder<'_> {
                 tasks: self.tasks,
                 state_diff: self.state_diff,
                 attempts: self.attempts,
+                log: self.log,
                 tree_before,
                 tree_after,
                 frame_before,

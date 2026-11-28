@@ -11,6 +11,7 @@ pub(crate) const META: &str = "meta.json";
 pub(crate) const STEPS: &str = "steps.jsonl";
 pub(crate) const REAL: &str = "real.json";
 pub(crate) const SOURCE_PREFIX: &str = "source/";
+pub(crate) const ATTACHMENT_PREFIX: &str = "attachments/";
 
 /// The deflate level every text member is written at.
 const LEVEL: i64 = 6;

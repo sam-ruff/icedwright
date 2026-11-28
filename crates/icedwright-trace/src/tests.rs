@@ -286,6 +286,56 @@ fn members_are_in_a_fixed_order() -> TestResult {
 }
 
 #[test]
+fn a_steps_call_log_round_trips_and_an_empty_one_is_left_out() -> TestResult {
+    let mut w = writer(&TraceConfig::new());
+    let mut quiet = w.begin_step(action("click"), location(1), ms(0));
+    quiet.frame(png(1, 64));
+    quiet.end(StepOutcome::Passed, ms(1), real(0));
+    let mut logged = w.begin_step(action("click"), location(2), ms(1));
+    let line = LogLine {
+        at: ms(2),
+        text: "waited 2 frames for the node to be stable".to_owned(),
+    };
+    logged.log(line.clone());
+    logged.end(StepOutcome::Passed, ms(3), real(0));
+    let mut bytes = Vec::new();
+    w.write(&mut bytes)?;
+    let reader = TraceReader::from_bytes(bytes)?;
+    assert_eq!(reader.steps()[0].log, []);
+    assert_eq!(reader.steps()[1].log, [line]);
+    let steps = String::from_utf8(reader.member("steps.jsonl")?.unwrap_or_default())?;
+    let first = steps.lines().next().unwrap_or_default();
+    assert!(!first.contains("\"log\""), "{first}");
+    Ok(())
+}
+
+#[test]
+fn attachments_are_stored_by_name_after_the_sources() -> TestResult {
+    let mut w = writer(&TraceConfig::new());
+    w.attach("failure.png", png(7, 64).as_bytes().to_vec())?;
+    w.attach("notes.txt", b"first".to_vec())?;
+    w.attach("notes.txt", b"second".to_vec())?;
+    for bad in ["", "..", "a/b.png", "c:\\d.png"] {
+        assert!(
+            matches!(
+                w.attach(bad, Vec::new()),
+                Err(TraceError::BadAttachmentName(_))
+            ),
+            "{bad:?}"
+        );
+    }
+    let mut bytes = Vec::new();
+    w.write(&mut bytes)?;
+    let reader = TraceReader::from_bytes(bytes)?;
+    assert_eq!(reader.attachments(), ["failure.png", "notes.txt"]);
+    assert_eq!(reader.attachment("notes.txt")?, Some(b"second".to_vec()));
+    assert_eq!(reader.attachment("missing.txt")?, None);
+    let members = reader.members();
+    assert_eq!(members.last().map(String::as_str), Some("real.json"));
+    Ok(())
+}
+
+#[test]
 fn identical_input_writes_identical_bytes() -> TestResult {
     assert_eq!(sample(3, 40, 0)?, sample(3, 40, 0)?);
     Ok(())

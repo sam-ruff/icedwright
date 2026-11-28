@@ -33,6 +33,10 @@ pub struct Step {
     pub state_diff: Option<String>,
     /// Each evaluation of an `expect`.
     pub attempts: Vec<Attempt>,
+    /// What the harness did on the way, such as waiting for a node to become actionable,
+    /// scrolling it into view and where it clicked. Left out of the file when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub log: Vec<LogLine>,
     /// The tree before the step, which is the previous step's tree after.
     pub tree_before: BlobRef<Yaml>,
     /// The tree once the step settled.
@@ -241,6 +245,15 @@ pub enum TraceTaskChange {
     },
     /// It was aborted.
     Aborted,
+}
+
+/// One line of a step's call log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogLine {
+    /// When it happened.
+    pub at: VirtualDuration,
+    /// What happened, in a short sentence.
+    pub text: String,
 }
 
 /// One evaluation of an `expect`.

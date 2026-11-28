@@ -13,7 +13,7 @@ use crate::error::TraceError;
 use crate::ids::StepIndex;
 use crate::meta::{FORMAT, MetaFile, MetaHeader, TraceMeta};
 use crate::step::{RealTimings, Step};
-use crate::writer::source_member;
+use crate::writer::{attachment_member, source_member};
 
 /// A trace read back from its archive. Steps and metadata are read when it opens; blobs,
 /// sources and real timings are read on demand.
@@ -125,6 +125,24 @@ impl TraceReader {
         String::from_utf8(bytes)
             .map(Some)
             .map_err(|_| bad_member(&member, None, "not UTF-8"))
+    }
+
+    /// The names of the files the test attached, in archive order, which is by name.
+    #[must_use]
+    pub fn attachments(&self) -> Vec<String> {
+        self.archive
+            .file_names()
+            .filter_map(Result::ok)
+            .filter_map(|name| {
+                name.strip_prefix(archive::ATTACHMENT_PREFIX)
+                    .map(str::to_owned)
+            })
+            .collect()
+    }
+
+    /// An attached file's bytes, if the trace holds it.
+    pub fn attachment(&self, name: &str) -> Result<Option<Vec<u8>>, TraceError> {
+        read_member(&self.archive, &attachment_member(name)?)
     }
 
     /// Every member's name, in archive order.

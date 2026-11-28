@@ -62,4 +62,7 @@ pub enum TraceError {
     /// A source file path that cannot be stored under `source/`.
     #[error("source path {0:?} must be relative and stay inside the workspace")]
     BadSourcePath(String),
+    /// An attachment name that is not a plain file name.
+    #[error("attachment name {0:?} must be a plain file name, with no directories")]
+    BadAttachmentName(String),
 }
