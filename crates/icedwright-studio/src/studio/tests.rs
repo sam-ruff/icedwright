@@ -14,7 +14,8 @@ use crate::headed::MockHeadedListener;
 use crate::review::MockPendingSnapshots;
 use crate::runner::{MockTestRunner, RunEvent, TestCase};
 use crate::services::{
-    MockDesktop, MockExports, MockLiveApp, MockRemoteConnector, MockTraceSource,
+    FoundTrace, MockDesktop, MockExports, MockLiveApp, MockRemoteConnector, MockSourceWatcher,
+    MockTraceSource, SaveAnswer,
 };
 use crate::viewer::{DetailTab, SnapshotTab};
 
@@ -27,6 +28,7 @@ struct Mocks {
     exports: MockExports,
     desktop: MockDesktop,
     runner: MockTestRunner,
+    watcher: MockSourceWatcher,
 }
 
 impl Mocks {
@@ -50,6 +52,7 @@ impl Mocks {
             exports,
             desktop: MockDesktop::new(),
             runner: MockTestRunner::new(),
+            watcher: MockSourceWatcher::new(),
         }
     }
 
@@ -63,6 +66,7 @@ impl Mocks {
             exports: Arc::new(self.exports),
             desktop: Arc::new(self.desktop),
             runner: Arc::new(self.runner),
+            watcher: Arc::new(self.watcher),
         };
         Studio::new(services, start, Appearance::Light).0
     }
@@ -369,17 +373,18 @@ fn saving_asks_where_suggesting_beside_the_trace_then_writes_there() -> Result<(
             .expect_save_as()
             .with(eq(PathBuf::from(suggested)))
             .times(1)
-            .returning(|path| async move { Ok(Some(path)) }.boxed());
+            .returning(|path| async move { Ok(SaveAnswer::Chosen(path)) }.boxed());
     }
-    mocks
-        .exports
-        .expect_write()
-        .withf(|path, contents| {
-            path == std::path::Path::new("chosen/after.png")
-                && matches!(contents, Contents::Frame(_))
-        })
-        .times(1)
-        .returning(|path, _| async move { Ok(path) }.boxed());
+    for written in ["chosen/after.png", "default/after.png"] {
+        mocks
+            .exports
+            .expect_write()
+            .withf(move |path, contents| {
+                path == std::path::Path::new(written) && matches!(contents, Contents::Frame(_))
+            })
+            .times(1)
+            .returning(|path, _| async move { Ok(path) }.boxed());
+    }
     mocks
         .desktop
         .expect_open_folder()
@@ -390,17 +395,27 @@ fn saving_asks_where_suggesting_beside_the_trace_then_writes_there() -> Result<(
     let _ = studio.update(Message::Trace(ViewerMessage::Select(1)));
     let _ = studio.update(Message::Trace(ViewerMessage::Snapshot(SnapshotTab::After)));
     let save = studio.update(Message::SaveFrame);
+    assert_eq!(
+        studio.notice().map(|n| n.text.as_str()),
+        Some("Choosing where to save...")
+    );
     let export = studio.update(Message::ExportSteps);
     let _ = (save, export);
     let frame = studio.trace().steps()[1]
         .frame_after
         .clone()
         .ok_or(StudioError::NotBuilt("the fixture has a frame"))?;
-    let _ = studio.update(Message::SaveTo(Ok(None), Contents::Frame(frame.clone())));
-    let _ = studio.update(Message::SaveTo(
-        Ok(Some(PathBuf::from("chosen/after.png"))),
-        Contents::Frame(frame),
-    ));
+    let answer = |answer: SaveAnswer| Message::SaveTo {
+        answer: Ok(answer),
+        contents: Contents::Frame(frame.clone()),
+        suggested: PathBuf::from("default/after.png"),
+    };
+    let _ = studio.update(answer(SaveAnswer::Cancelled));
+    assert_eq!(studio.notice().map(|n| n.text.as_str()), Some("Not saved"));
+    let _ = studio.update(answer(SaveAnswer::NoDialog));
+    let _ = studio.update(answer(SaveAnswer::Chosen(PathBuf::from(
+        "chosen/after.png",
+    ))));
     let _ = studio.update(Message::Saved(Ok(PathBuf::from("chosen/after.png"))));
     assert_eq!(
         studio.notice().map(|n| n.text.as_str()),
@@ -618,6 +633,114 @@ fn the_workspace_tests_are_listed_and_run_headed_with_each_outcome() {
 }
 
 #[test]
+fn runs_stop_rerun_their_failures_follow_the_sources_and_keep_their_output() {
+    let mut mocks = Mocks::new();
+    let adds = TestCase::new("examples-todo::first_test", "adds_an_item");
+    let removes = TestCase::new("examples-todo::first_test", "removes_an_item");
+    let only_failed = removes.clone();
+    mocks
+        .runner
+        .expect_run()
+        .withf(|request| request.tests.is_empty())
+        .times(3)
+        .returning(|_| futures::stream::pending().boxed());
+    mocks
+        .runner
+        .expect_run()
+        .withf(move |request| request.tests == [only_failed.clone()])
+        .times(1)
+        .returning(|_| futures::stream::pending().boxed());
+    mocks
+        .watcher
+        .expect_watch()
+        .times(1)
+        .returning(|| futures::stream::pending().boxed());
+    expect_listen(&mut mocks, 1);
+    let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::TestsListed(Ok(vec![
+        adds.clone(),
+        removes.clone(),
+    ])));
+    let _ = studio.update(Message::RunTests(None));
+    assert!(studio.headed().workspace.run_handle.is_some());
+    let _ = studio.update(Message::Ran(RunEvent::Output {
+        test: None,
+        line: "error[E0425]: cannot find value".to_owned(),
+    }));
+    let _ = studio.update(Message::Ran(RunEvent::Output {
+        test: Some(removes.clone()),
+        line: "thread panicked".to_owned(),
+    }));
+    let _ = studio.update(Message::StopRun);
+    let workspace = &studio.headed().workspace;
+    assert_eq!(workspace.running, None);
+    assert!(workspace.run_handle.is_none());
+    assert!(
+        workspace.results.is_empty(),
+        "a stopped run leaves no outcome"
+    );
+    assert_eq!(workspace.output, ["error[E0425]: cannot find value"]);
+    assert_eq!(workspace.test_output.get(&removes).map(Vec::len), Some(1));
+    let _ = studio.update(Message::SelectTest(removes.clone()));
+    assert!(studio.headed().show_output);
+
+    let _ = studio.update(Message::RunTests(None));
+    let _ = studio.update(Message::Ran(RunEvent::Ended {
+        test: adds.clone(),
+        passed: true,
+    }));
+    let _ = studio.update(Message::Ran(RunEvent::Ended {
+        test: removes.clone(),
+        passed: false,
+    }));
+    let _ = studio.update(Message::Watch(true));
+    let _ = studio.update(Message::SourcesChanged);
+    assert!(
+        studio.headed().workspace.rerun_pending,
+        "a change during a run waits for it"
+    );
+    let _ = studio.update(Message::Ran(RunEvent::Finished { success: false }));
+    assert!(
+        studio.headed().workspace.running.is_some(),
+        "the change reran it"
+    );
+    let _ = studio.update(Message::Ran(RunEvent::Ended {
+        test: removes.clone(),
+        passed: false,
+    }));
+    let _ = studio.update(Message::Ran(RunEvent::Finished { success: false }));
+    let _ = studio.update(Message::RerunFailed);
+    assert_eq!(
+        studio.headed().workspace.results.get(&removes),
+        Some(&TestResult::Running)
+    );
+    assert_eq!(
+        studio.headed().workspace.results.get(&adds),
+        None,
+        "a test the last run never reported on did not run"
+    );
+    let _ = studio.update(Message::Watch(false));
+    assert!(studio.headed().workspace.watch_handle.is_none());
+}
+
+#[test]
+fn a_finished_headed_run_saves_as_a_trace_beside_the_headed_exports() -> Result<(), StudioError> {
+    let mut mocks = Mocks::new();
+    expect_reply(&mut mocks, ConnectionId(0), HeadedReply::Ack, 1);
+    mocks
+        .desktop
+        .expect_save_as()
+        .withf(|path| path.starts_with("out") && path.extension().is_some_and(|e| e == "iwtrace"))
+        .times(1)
+        .returning(|_| async { Ok(SaveAnswer::Cancelled) }.boxed());
+    let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::Headed(connected(ConnectionId(0), false, None)));
+    let _ = studio.update(Message::Headed(step_event(ConnectionId(0))?));
+    let _ = studio.update(Message::SaveTrace);
+    Ok(())
+}
+
+#[test]
 fn a_finished_headed_test_opens_as_a_trace_with_its_steps() -> Result<(), StudioError> {
     let mut mocks = Mocks::new();
     expect_reply(&mut mocks, ConnectionId(0), HeadedReply::Ack, 1);
@@ -668,10 +791,13 @@ fn traces_open_from_the_dialog_a_drop_or_the_recent_list() {
     assert_eq!(studio.notice().map(|n| n.tone), Some(Tone::Warning));
     let _ = studio.update(Message::FileDropped(PathBuf::from("dropped.iwtrace")));
     assert_eq!(studio.trace().path, Some(PathBuf::from("dropped.iwtrace")));
-    let _ = studio.update(Message::TracesFound(Ok(vec![PathBuf::from(
-        "recent.iwtrace",
-    )])));
-    assert_eq!(studio.trace().recent, [PathBuf::from("recent.iwtrace")]);
+    let found = FoundTrace {
+        path: PathBuf::from("recent.iwtrace"),
+        age: Some(Duration::from_secs(120)),
+        failed: Some(true),
+    };
+    let _ = studio.update(Message::TracesFound(Ok(vec![found.clone()])));
+    assert_eq!(studio.trace().recent, [found]);
     let _ = studio.update(Message::OpenPath(PathBuf::from("recent.iwtrace")));
     assert!(studio.trace().loading);
 }

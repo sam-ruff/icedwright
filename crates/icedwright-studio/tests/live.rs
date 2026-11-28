@@ -199,8 +199,7 @@ fn recording_a_todo_session_writes_a_test() -> icedwright::Result {
         .name("Start recording")
         .click()?;
     expect(ui.get_by_role(role::Button).name("Start recording")).to_be_enabled()?;
-    expect(ui.get_by_role(role::Region).name("Emitted test"))
-        .to_contain_text(TextMatch::contains("check()"))?;
+    expect_code_line(&mut ui, "check()")?;
     insta::assert_snapshot!(ui.state().recorder().code.clone());
 
     ui.get_by_role(role::Button).name("Copy test").click()?;
@@ -224,10 +223,30 @@ fn selector_style_is_a_toggle_away() -> icedwright::Result {
         .name("Start recording")
         .click()?;
     ui.get_by_role(role::Tab).name("sel! literals").click()?;
-    expect(ui.get_by_role(role::Region).name("Emitted test")).to_contain_text(
-        TextMatch::contains("ui.locate(&sel!(\"role=checkbox[name=\\\"Buy milk\\\"]\")).check()?;"),
+    expect_code_line(
+        &mut ui,
+        "ui.locate(&sel!(\"role=checkbox[name=\\\"Buy milk\\\"]\")).check()?;",
     )?;
     Ok(())
+}
+
+/// The emitted test shows a line containing `wanted`, numbered and highlighted.
+fn expect_code_line(
+    ui: &mut Harness<impl TestProgram<State = icedwright_studio::Studio>>,
+    wanted: &str,
+) -> icedwright::Result {
+    let code = ui.state().recorder().code.clone();
+    let line = code
+        .lines()
+        .find(|line| line.contains(wanted))
+        .ok_or_else(|| {
+            icedwright::Error::other(std::io::Error::other(format!("no line has {wanted}")))
+        })?;
+    let shown = get_by_role(role::Region)
+        .name("Emitted test")
+        .get_by_role(role::Text)
+        .name(line);
+    expect(ui.locate(shown)).to_be_visible()
 }
 
 // milestone: Traces and studio

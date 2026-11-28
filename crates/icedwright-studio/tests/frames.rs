@@ -249,9 +249,12 @@ fn walk(name: &str, bytes: Vec<u8>, frames: usize) -> icedwright::Result {
         .node()
         .map(|n| n.bounds)
         .ok_or_else(|| other("no timeline".to_owned()))?;
-    let spacing = track.width / (count - 1).max(1) as f32;
+    let places = icedwright_studio::viewer::positions(ui.state().trace().steps(), false);
     for index in (0..count).rev() {
-        let fraction = index as f32 / (count - 1) as f32;
+        let fraction = places.get(index).copied().unwrap_or_default();
+        let neighbour = |other: Option<&f32>| other.map_or(1.0, |p| (p - fraction).abs());
+        let spacing = track.width
+            * neighbour(places.get(index.wrapping_sub(1))).min(neighbour(places.get(index + 1)));
         let centre = (track.width * fraction).clamp(0.5, track.width - 0.5);
         click_tick(&mut ui, centre, spacing, track)?;
         check_frames(&ui, &expected, index, "filmstrip");

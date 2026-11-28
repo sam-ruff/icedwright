@@ -15,6 +15,7 @@ pub mod export;
 mod fixture;
 mod frame;
 pub mod headed;
+pub mod highlight;
 pub mod inspect;
 pub mod keys;
 pub mod model;
@@ -31,8 +32,9 @@ mod widgets;
 pub use error::StudioError;
 pub use frame::FrameImage;
 pub use services::{
-    Contents, Desktop, Exports, FsExports, FsTraces, LiveApp, LiveHandle, LiveSnapshot, NoHeaded,
-    Observed, PortalDesktop, RemoteConnector, Services, SocketConnector, TraceSource, pick_socket,
+    Contents, Desktop, Exports, FoundTrace, FsExports, FsTraces, LiveApp, LiveHandle, LiveSnapshot,
+    NoHeaded, NotifyWatcher, Observed, PortalDesktop, RECENT, RemoteConnector, SaveAnswer,
+    Services, SocketConnector, SourceWatcher, TraceSource, is_source, pick_socket,
 };
 pub use studio::{
     Appearance, CoverageView, HeadedStatus, HeadedTest, HeadedView, InspectorView, Listener,

@@ -1,16 +1,15 @@
 //! The inspector, recorder, review and coverage pages.
 
-use iced::widget::{Space, column, container, row, scrollable, span, text};
+use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 use iced_cube::lucide;
 use iced_cube::primitives::button::Variant;
 use iced_cube::primitives::input::input;
-use iced_cube::selectable_text::selectable_text;
 use icedwright_probe::{role, semantic};
 
 use super::{Page, parts};
 use crate::frame::FrameImage;
-use crate::inspect::{self, Picked};
+use crate::inspect::{self, Inspection, Picked};
 use crate::recorder::CodeStyle;
 use crate::review::ReviewEntry;
 use crate::studio::{Message, Studio};
@@ -89,6 +88,62 @@ pub(crate) fn locators(picked: &Picked) -> Element<'_, Message> {
     semantic(column(items).spacing(space::XS))
         .role(role::List)
         .name("Locators")
+        .into()
+}
+
+/// The attached app's tree, one row a node, indented by depth; pressing a row picks it.
+fn app_tree<'a>(inspection: &'a Inspection, picked: Option<&Picked>) -> Element<'a, Message> {
+    let tree = &inspection.tree;
+    let mut rows: Vec<Element<'a, Message>> = Vec::new();
+    let mut stack: Vec<(icedwright_semantics::NodeId, u16)> =
+        tree.roots().iter().rev().map(|r| (*r, 0)).collect();
+    while let Some((id, depth)) = stack.pop() {
+        let Some(node) = tree.get(id) else {
+            continue;
+        };
+        let shown = !node.ignored;
+        let next = if shown { depth + 1 } else { depth };
+        for child in node.children.iter().rev() {
+            stack.push((*child, next));
+        }
+        if !shown {
+            continue;
+        }
+        let label = match &node.name {
+            Some(name) => format!("{} \"{name}\"", node.role.selector_name()),
+            None => node.role.selector_name().to_owned(),
+        };
+        let is_picked = picked.is_some_and(|p| p.node == id);
+        let line = row![
+            Space::new().width(Length::Fixed(f32::from(depth) * 12.0)),
+            text(label.clone())
+                .size(size::CODE)
+                .font(MONO)
+                .wrapping(iced::widget::text::Wrapping::None),
+        ];
+        rows.push(
+            semantic(
+                iced::widget::button(
+                    container(line)
+                        .padding([2.0, space::XS])
+                        .width(Length::Fill)
+                        .clip(true)
+                        .style(style::row(is_picked, false, Tone::Neutral)),
+                )
+                .padding(0)
+                .style(iced::widget::button::text)
+                .on_press(Message::InspectorPick(id)),
+            )
+            .role(role::TreeItem)
+            .name(label)
+            .level(depth + 1)
+            .selected(is_picked)
+            .into(),
+        );
+    }
+    semantic(column(rows).width(Length::Fill))
+        .role(role::Tree)
+        .name("App tree")
         .into()
 }
 
@@ -248,26 +303,28 @@ impl Studio {
                 )
             }
         };
-        let hovered: Element<'_, Message> = match &inspector.hovered {
-            Some(picked) => locators(picked),
+        // What the pointer is over wins while it moves; otherwise what was picked.
+        let (heading, shown) = match (&inspector.hovered, &inspector.picked) {
+            (Some(hovered), _) => ("Under the pointer", Some(hovered)),
+            (None, Some(picked)) => ("Picked", Some(picked)),
+            (None, None) => ("Picked", None),
+        };
+        let shown: Element<'_, Message> = match shown {
+            Some(node) => locators(node),
             None => {
-                parts::quiet("Hover the frame to see the locators for what is under the pointer.")
+                parts::quiet("Hover the frame, or a row of the tree below, then click to pick.")
             }
         };
-        let picked: Element<'_, Message> = match &inspector.picked {
-            Some(picked) => locators(picked),
-            None => parts::quiet("Click the frame to pick a node."),
-        };
         let mut side = column![
+            parts::eyebrow(heading),
+            shown,
+            parts::rule(),
+            parts::eyebrow("Tree"),
+            app_tree(inspection, inspector.picked.as_ref()),
+            parts::rule(),
             parts::eyebrow("Try a locator"),
             locator,
             count,
-            parts::rule(),
-            parts::eyebrow("Under the pointer"),
-            hovered,
-            parts::rule(),
-            parts::eyebrow("Picked"),
-            picked,
         ]
         .spacing(space::SM);
         let missing_annotations = inspection
@@ -343,19 +400,28 @@ impl Studio {
             },
             Message::Style,
         );
+        let why = if picked {
+            None
+        } else {
+            Some("Pick a node in the inspector first: an expectation is about one node".to_owned())
+        };
+        let explained = |button: Element<'static, Message>| match &why {
+            Some(why) => parts::tip(button, why.clone()),
+            None => button,
+        };
         let assertions = row![
-            parts::action(
+            explained(parts::action(
                 "Expect visible",
                 Some(lucide!(Eye)),
                 Variant::Outline,
                 picked.then_some(Message::ExpectVisible)
-            ),
-            parts::action(
+            )),
+            explained(parts::action(
                 "Expect text",
                 Some(lucide!(FileText)),
                 Variant::Outline,
                 picked.then_some(Message::ExpectText)
-            ),
+            )),
         ]
         .spacing(space::SM);
         let toolbar = row![style_switch, Space::new().width(Length::Fill), assertions]
@@ -403,10 +469,13 @@ impl Studio {
         if let Some(error) = &recorder.error {
             body = body.push(parts::error(error));
         }
-        let code = selectable_text::<String, Message>(vec![span(recorder.code.as_str())])
-            .font(MONO)
-            .size(size::CODE);
-        body = body.push(parts::code("Emitted test", code.into()));
+        let lines: Vec<(u32, String)> = recorder
+            .code
+            .lines()
+            .enumerate()
+            .map(|(i, line)| (u32::try_from(i + 1).unwrap_or(u32::MAX), line.to_owned()))
+            .collect();
+        body = body.push(parts::code_view("Emitted test", lines, None, &self.theme()));
         let mut page = Page {
             actions,
             ..Page::new("Recorder", body).subtitle("Record a session as a test")
@@ -421,16 +490,23 @@ impl Studio {
     pub(crate) fn review_page(&self, width: f32) -> Page<'_> {
         let review = &self.review;
         let busy = review.loading || review.deciding;
-        let out_dir = semantic(
-            input("target/icedwright", &review.out_dir)
-                .on_input(Message::OutDirChanged)
-                .on_submit(Message::LoadPending),
-        )
-        .role(role::TextBox)
-        .name("Output directory")
-        .value(review.out_dir.as_str());
+        // The directory's end is what tells one from another, so a long path keeps it.
+        let shown = parts::ellipsize_start(review.out_dir.trim(), 30);
+        let out_dir = parts::tip(
+            semantic(
+                iced_cube::primitives::button::button(shown)
+                    .icon(lucide!(Folder))
+                    .variant(Variant::Outline)
+                    .size(iced_cube::primitives::button::Size::Sm)
+                    .on_press(Message::ChooseOutDir),
+            )
+            .role(role::Button)
+            .name("Output directory")
+            .description(review.out_dir.clone()),
+            review.out_dir.clone(),
+        );
         let actions = vec![
-            container(out_dir).width(Length::Fixed(260.0)).into(),
+            out_dir,
             parts::action(
                 "Refresh",
                 Some(lucide!(Redo)),
@@ -452,8 +528,13 @@ impl Studio {
                 parts::empty(
                     lucide!(Columns2),
                     "Nothing read yet",
-                    "Refresh to list the snapshots that failed or had no baseline.",
-                    None,
+                    "List the snapshots that failed or had no baseline.",
+                    Some(parts::action(
+                        "List pending snapshots",
+                        Some(lucide!(Redo)),
+                        Variant::Primary,
+                        (!busy).then_some(Message::LoadPending),
+                    )),
                 )
             };
             return review_shell(body.push(state).into(), Vec::new(), actions);
@@ -480,7 +561,10 @@ impl Studio {
             )),
         };
         if let Some(insta) = insta {
-            body = body.push(parts::hint(insta));
+            body = body.push(
+                column![parts::hint(insta), parts::command("cargo insta review")]
+                    .spacing(space::XS),
+            );
         }
         if pending.visual.is_empty() {
             body = body.push(parts::empty(
@@ -662,30 +746,33 @@ impl Studio {
                 .subtitle("What the tests reached")
                 .actions(actions);
         };
-        let left = parts::section(
-            "Message variants",
-            None,
-            scrollable(variants_for(report)).height(Length::Fill),
-        );
-        let right = parts::section(
-            "Semantic nodes",
-            None,
-            scrollable(nodes_for(report)).height(Length::Fill),
-        );
-        let sections: Element<'_, Message> = if width < metric::NARROW {
-            column![left, right].spacing(space::MD).into()
+        let narrow = width < metric::NARROW;
+        let half = if narrow { width } else { width / 2.0 };
+        let left = parts::section("Message variants", None, variants_for(report, half));
+        let right = parts::section("Semantic nodes", None, nodes_for(report, half));
+        let sections: Element<'_, Message> = if narrow {
+            column![left, parts::rule(), right].into()
         } else {
             row![
                 container(left).width(Length::FillPortion(1)),
-                container(right).width(Length::FillPortion(2))
+                parts::divider(),
+                container(right).width(Length::FillPortion(1))
             ]
-            .spacing(space::MD)
             .into()
         };
-        body = body.push(sections);
-        Page::new(format!("Coverage of {}", report.test), body)
-            .subtitle("What the tests reached")
+        let mut page = column![].height(Length::Fill);
+        if let Some(error) = &coverage.error {
+            page = page.push(container(parts::error(error)).padding(space::SM));
+        }
+        let subtitle = if report.test == "merged" {
+            "Every test, merged".to_owned()
+        } else {
+            format!("Test {}", report.test)
+        };
+        Page::new("Coverage", page.push(sections))
+            .subtitle(subtitle)
             .actions(actions)
+            .flush()
     }
 }
 
@@ -700,59 +787,154 @@ fn review_shell<'a>(
         .actions(actions)
 }
 
-fn variants_for(report: &crate::coverage::CoverageReport) -> Element<'_, Message> {
-    match &report.produced {
-        Some(produced) => {
-            let known = produced.len() + report.unproduced.len();
-            column![
-                meter(produced.len(), known, "message variants produced"),
-                parts::eyebrow("Produced"),
-                name_list(
-                    "Variants produced",
-                    produced
-                        .iter()
-                        .map(|v| format!("{} x{}", v.name, v.count))
-                        .collect(),
-                    "No test produced a message.",
-                ),
-                parts::eyebrow("Not produced"),
-                name_list(
-                    "Variants not produced",
-                    report.unproduced.clone(),
-                    "Every variant was produced.",
-                ),
-            ]
-            .spacing(space::SM)
-            .into()
-        }
-        None => parts::hint(
+fn variants_for(report: &crate::coverage::CoverageReport, width: f32) -> Element<'_, Message> {
+    let Some(produced) = &report.produced else {
+        return parts::hint(
             "This file has no message section; derive Messages on the message type to count variants.",
-        ),
-    }
+        );
+    };
+    let known = produced.len() + report.unproduced.len();
+    scrollable(
+        column![
+            meter(produced.len(), known, "message variants produced"),
+            table(
+                "Variants produced",
+                ("Variant", "Times"),
+                produced
+                    .iter()
+                    .map(|v| {
+                        (
+                            format!("{} x{}", v.name, v.count),
+                            v.name.clone(),
+                            v.count.to_string(),
+                        )
+                    })
+                    .collect(),
+                "No test produced a message.",
+                width,
+            ),
+            table(
+                "Variants not produced",
+                ("Not produced", ""),
+                report
+                    .unproduced
+                    .iter()
+                    .map(|v| (v.clone(), v.clone(), String::new()))
+                    .collect(),
+                "Every variant was produced.",
+                width,
+            ),
+        ]
+        .spacing(space::LG)
+        .padding(parts::SCROLL_END),
+    )
+    .height(Length::Fill)
+    .into()
 }
 
-fn nodes_for(report: &crate::coverage::CoverageReport) -> Element<'_, Message> {
+fn nodes_for(report: &crate::coverage::CoverageReport, width: f32) -> Element<'_, Message> {
     let interactive = report.acted.len() + report.untouched.len();
     let acted = interactive - report.untouched.len();
+    scrollable(
+        column![
+            column![
+                meter(acted, interactive, "interactive nodes acted on"),
+                text(format!("{} nodes seen in all", report.seen))
+                    .size(size::CAPTION)
+                    .style(style::muted),
+            ]
+            .spacing(space::XS),
+            table(
+                "Nodes acted on",
+                ("Node", "Actions"),
+                report
+                    .acted
+                    .iter()
+                    .map(|n| (n.label(), n.path.clone(), n.acted.join(", ")))
+                    .collect(),
+                "No test acted on a node.",
+                width,
+            ),
+            table(
+                "Nodes not acted on",
+                ("Interactive, not acted on", ""),
+                report
+                    .untouched
+                    .iter()
+                    .map(|n| (n.label(), n.path.clone(), String::new()))
+                    .collect(),
+                "Every interactive node was acted on.",
+                width,
+            ),
+        ]
+        .spacing(space::LG)
+        .padding(parts::SCROLL_END),
+    )
+    .height(Length::Fill)
+    .into()
+}
+
+/// A table of two columns under a header row, each row named for tests and screen readers,
+/// a long first cell ending in an ellipsis with the whole of it in a tooltip.
+fn table<'a>(
+    name: &'static str,
+    header: (&'static str, &'static str),
+    rows: Vec<(String, String, String)>,
+    none: &'a str,
+    width: f32,
+) -> Element<'a, Message> {
+    let second = 120.0;
+    let first = (width - second - 3.0 * space::MD).max(80.0);
+    let head = container(
+        row![
+            container(parts::eyebrow(header.0)).width(Length::Fill),
+            container(parts::eyebrow(header.1)).width(Length::Fixed(second)),
+        ]
+        .spacing(space::MD),
+    )
+    .padding([space::XS, space::SM])
+    .width(Length::Fill)
+    .style(style::strip);
+    if rows.is_empty() {
+        return column![head, container(parts::quiet(none)).padding(space::SM)].into();
+    }
+    let items: Vec<Element<'a, Message>> = rows
+        .into_iter()
+        .map(|(label, cell, extra)| {
+            semantic(
+                column![
+                    container(
+                        row![
+                            container(parts::clipped(&cell, first, size::CODE, true, None))
+                                .width(Length::Fill),
+                            container(parts::clipped(
+                                &extra,
+                                second,
+                                size::CODE,
+                                true,
+                                Some(Tone::Neutral)
+                            ))
+                            .width(Length::Fixed(second)),
+                        ]
+                        .spacing(space::MD)
+                        .align_y(Alignment::Center),
+                    )
+                    .padding([space::XS, space::SM]),
+                    parts::rule(),
+                ]
+                .width(Length::Fill),
+            )
+            .role(role::ListItem)
+            .name(label)
+            .into()
+        })
+        .collect();
     column![
-        meter(acted, interactive, "interactive nodes acted on"),
-        text(format!("{} nodes seen in all", report.seen))
-            .size(size::CAPTION)
-            .style(style::muted),
-        parts::eyebrow("Acted on"),
-        name_list(
-            "Nodes acted on",
-            report.acted.iter().map(|n| n.label()).collect(),
-            "No test acted on a node.",
-        ),
-        parts::eyebrow("Interactive, not acted on"),
-        name_list(
-            "Nodes not acted on",
-            report.untouched.iter().map(|n| n.label()).collect(),
-            "Every interactive node was acted on.",
-        ),
+        head,
+        semantic(column(items).width(Length::Fill))
+            .role(role::List)
+            .name(name),
     ]
-    .spacing(space::SM)
     .into()
 }
 
@@ -763,11 +945,8 @@ fn meter<'a>(part: usize, whole: usize, what: &str) -> Element<'a, Message> {
     } else {
         part as f32 / whole as f32
     };
-    let tone = match ratio {
-        r if r >= 0.8 => Tone::Success,
-        r if r >= 0.5 => Tone::Warning,
-        _ => Tone::Danger,
-    };
+    // Coverage is a measure, not an outcome, so the bar is the accent colour.
+    let tone = Tone::Info;
     let line = format!("{part} of {whole} {what}");
     let bar = iced::widget::progress_bar(0.0..=1.0, ratio)
         .girth(6.0)
@@ -793,28 +972,6 @@ fn meter<'a>(part: usize, whole: usize, what: &str) -> Element<'a, Message> {
     ]
     .spacing(space::XS)
     .into()
-}
-
-fn name_list<'a>(name: &'static str, names: Vec<String>, none: &'a str) -> Element<'a, Message> {
-    if names.is_empty() {
-        return parts::quiet(none);
-    }
-    let items: Vec<Element<'a, Message>> = names
-        .into_iter()
-        .map(|entry| {
-            semantic(
-                container(text(entry.clone()).size(size::CODE).font(MONO))
-                    .padding([space::XXS, space::SM]),
-            )
-            .role(role::ListItem)
-            .name(entry)
-            .into()
-        })
-        .collect();
-    semantic(column(items).spacing(space::XXS).width(Length::Fill))
-        .role(role::List)
-        .name(name)
-        .into()
 }
 
 /// One of review's images, against the top and as wide as its pane, with its caption and

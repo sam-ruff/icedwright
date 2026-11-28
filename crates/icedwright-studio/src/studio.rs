@@ -23,7 +23,7 @@ use crate::model::{StepModel, TraceModel};
 use crate::recorder::{Assertion, CodeStyle, EmitOptions, Recorder, emit};
 use crate::review::{Pending, ReviewEntry};
 use crate::runner::{RunEvent, RunRequest, TestCase, command_line};
-use crate::services::{Contents, LiveHandle, Observed, Services};
+use crate::services::{Contents, FoundTrace, LiveHandle, Observed, SaveAnswer, Services};
 use crate::style::Tone;
 use crate::viewer::{Viewer, ViewerMessage};
 
@@ -190,6 +190,34 @@ pub struct WorkspaceTests {
     pub step: bool,
     /// What went wrong listing or running.
     pub error: Option<String>,
+    /// What the last run printed outside any test, such as compile errors.
+    pub output: Vec<String>,
+    /// What each test printed in the last run that ran it.
+    pub test_output: BTreeMap<TestCase, Vec<String>>,
+    /// The test whose output is shown.
+    pub selected: Option<TestCase>,
+    /// Binaries whose tests are folded away.
+    pub folded: std::collections::BTreeSet<String>,
+    /// Whether a change to the sources reruns the last run.
+    pub watch: bool,
+    /// Whether a change arrived during a run, so the run is repeated when it ends.
+    pub rerun_pending: bool,
+    /// The last run, for Rerun and watch mode.
+    pub last_request: Option<RunRequest>,
+    /// Stops the run under way; dropping it stops the run too.
+    pub run_handle: Option<iced::task::Handle>,
+    /// Stops watching the sources.
+    pub watch_handle: Option<iced::task::Handle>,
+}
+
+/// The most lines of output studio keeps for one run or one test.
+pub const OUTPUT_LINES: usize = 4000;
+
+fn keep_line(lines: &mut Vec<String>, line: String) {
+    if lines.len() >= OUTPUT_LINES {
+        lines.remove(0);
+    }
+    lines.push(line);
 }
 
 impl WorkspaceTests {
@@ -324,11 +352,18 @@ pub enum Message {
     /// Looks for traces under the output directory again.
     FindTraces,
     /// The traces under the output directory, newest first.
-    TracesFound(Result<Vec<PathBuf>, StudioError>),
+    TracesFound(Result<Vec<FoundTrace>, StudioError>),
     /// Opens this trace.
     OpenPath(PathBuf),
     /// The save dialog closed, with where to write `Contents`.
-    SaveTo(Result<Option<PathBuf>, StudioError>, Contents),
+    SaveTo {
+        /// How the dialog ended.
+        answer: Result<SaveAnswer, StudioError>,
+        /// What to write.
+        contents: Contents,
+        /// Where it goes when there is no dialog to ask with.
+        suggested: PathBuf,
+    },
     /// Opens a folder in the file manager.
     OpenFolder(PathBuf),
     /// Something done outside the window finished; an error goes to the status bar.
@@ -349,6 +384,30 @@ pub enum Message {
     StepThrough(bool),
     /// A run reported.
     Ran(RunEvent),
+    /// Stops the run under way.
+    StopRun,
+    /// Runs the tests that failed in the last run again.
+    RerunFailed,
+    /// Turns watch mode on or off.
+    Watch(bool),
+    /// A source file changed while watching.
+    SourcesChanged,
+    /// Shows a workspace test's output.
+    SelectTest(TestCase),
+    /// Folds or unfolds a binary's tests.
+    ToggleBinary(String),
+    /// Writes the shown headed test as a trace file.
+    SaveTrace,
+    /// Asks for review's output directory.
+    ChooseOutDir,
+    /// The folder dialog closed.
+    OutDirChosen(Result<Option<PathBuf>, StudioError>),
+    /// A node was picked from the inspector's tree.
+    InspectorPick(icedwright_semantics::NodeId),
+    /// Shows the run's output, or the shown test's steps.
+    ShowOutput(bool),
+    /// Shows the tests list, or the shown test, in a narrow window.
+    NarrowTests(bool),
 }
 
 /// The trace viewer.
@@ -367,7 +426,7 @@ pub struct TraceView {
     /// The step viewer.
     pub viewer: Viewer,
     /// Traces found under the output directory, newest first.
-    pub recent: Vec<PathBuf>,
+    pub recent: Vec<FoundTrace>,
 }
 
 impl TraceView {
@@ -563,6 +622,10 @@ pub struct HeadedView {
     pub follow: bool,
     /// Whether tests can connect.
     pub listener: Listener,
+    /// Whether the shown test's run output replaces its steps.
+    pub show_output: bool,
+    /// What a narrow window shows: the tests list or the shown test.
+    pub narrow_tests: bool,
     /// The workspace's tests, to run headed from studio.
     pub workspace: WorkspaceTests,
 }
@@ -576,6 +639,8 @@ impl Default for HeadedView {
             viewer: Viewer::default(),
             follow: true,
             listener: Listener::Off,
+            show_output: false,
+            narrow_tests: true,
             workspace: WorkspaceTests::default(),
         }
     }
@@ -848,10 +913,57 @@ impl Studio {
         Task::run(self.services.headed.listen(), Message::Headed)
     }
 
-    /// Asks where to save `contents`, suggesting `suggested`.
-    fn save_as(&self, suggested: PathBuf, contents: Contents) -> Task<Message> {
-        Task::future(self.services.desktop.save_as(suggested))
-            .map(move |chosen| Message::SaveTo(chosen, contents.clone()))
+    /// Asks where to save `contents`, suggesting `suggested`, and says so while it asks.
+    fn save_as(&mut self, suggested: PathBuf, contents: Contents) -> Task<Message> {
+        self.note(Tone::Info, "Choosing where to save...");
+        let dialog = self.services.desktop.save_as(suggested.clone());
+        Task::future(dialog).map(move |answer| Message::SaveTo {
+            answer,
+            contents: contents.clone(),
+            suggested: suggested.clone(),
+        })
+    }
+
+    /// The shown headed test as a trace file, with its frames and trees.
+    fn headed_trace(&self) -> Option<(PathBuf, Contents)> {
+        let test = self.headed.shown()?;
+        let dir = export::for_headed(&self.services.exports.root(), &test.test);
+        let name = format!("{}.iwtrace", export::file_stem(&test.test));
+        Some((
+            dir.join(name),
+            Contents::Trace(Box::new(export::HeadedRun {
+                test: test.test.clone(),
+                failure: test.finished.clone().flatten(),
+                boot_frame: test.boot_frame.clone(),
+                boot_tree: Arc::clone(&test.boot_tree),
+                steps: test.steps.clone(),
+            })),
+        ))
+    }
+
+    /// Starts `request`, which can be stopped through the handle it keeps.
+    fn start_run(&mut self, request: RunRequest) -> Task<Message> {
+        let workspace = &mut self.headed.workspace;
+        let marked: Vec<TestCase> = if request.tests.is_empty() {
+            workspace.tests.clone().unwrap_or_default()
+        } else {
+            request.tests.clone()
+        };
+        for test in marked {
+            workspace.results.insert(test.clone(), TestResult::Running);
+            workspace.test_output.remove(&test);
+        }
+        let command = command_line(&request);
+        workspace.running = Some(command.clone());
+        workspace.last_command = Some(command);
+        workspace.last_request = Some(request.clone());
+        workspace.output.clear();
+        workspace.error = None;
+        workspace.rerun_pending = false;
+        let (run, handle) = Task::run(self.services.runner.run(request), Message::Ran).abortable();
+        workspace.run_handle = Some(handle.abort_on_drop());
+        let listening = self.listen();
+        Task::batch([listening, run])
     }
 
     /// The headed test shown, as a trace the trace viewer can open.
@@ -880,25 +992,11 @@ impl Studio {
             None if workspace.filter.trim().is_empty() => Vec::new(),
             None => workspace.visible().into_iter().cloned().collect(),
         };
-        let marked: Vec<TestCase> = if tests.is_empty() {
-            workspace.tests.clone().unwrap_or_default()
-        } else {
-            tests.clone()
-        };
-        for test in marked {
-            workspace.results.insert(test, TestResult::Running);
-        }
         let request = RunRequest {
             tests,
             step: workspace.step,
         };
-        let command = command_line(&request);
-        workspace.running = Some(command.clone());
-        workspace.last_command = Some(command);
-        workspace.error = None;
-        let listening = self.listen();
-        let run = Task::run(self.services.runner.run(request), Message::Ran);
-        Task::batch([listening, run])
+        self.start_run(request)
     }
 
     fn load_pending(&mut self) -> Task<Message> {
@@ -1129,6 +1227,12 @@ impl Studio {
                 | ViewerMessage::NextFailure
         );
         if self.mode == Mode::Headed && following {
+            // Past the last step is the step a paused test waits before: back to live.
+            let pending =
+                matches!(message, ViewerMessage::Select(i) if i >= self.headed.steps().len());
+            if pending {
+                return self.update(Message::Follow);
+            }
             self.headed.follow = false;
         }
         let Some((viewer, steps)) = self.steps_viewer() else {
@@ -1562,12 +1666,144 @@ impl Studio {
                 }
                 Task::none()
             }
-            Message::SaveTo(Ok(Some(path)), contents) => {
+            Message::SaveTo {
+                answer,
+                contents,
+                suggested,
+            } => {
+                let path = match answer {
+                    Ok(SaveAnswer::Chosen(path)) => path,
+                    Ok(SaveAnswer::NoDialog) => suggested,
+                    Ok(SaveAnswer::Cancelled) => {
+                        self.note(Tone::Neutral, "Not saved");
+                        return Task::none();
+                    }
+                    Err(error) => {
+                        self.note(Tone::Danger, format!("Not saved: {error}"));
+                        return Task::none();
+                    }
+                };
+                self.note(Tone::Info, format!("Saving {}...", path.display()));
                 Task::future(self.services.exports.write(path, contents)).map(Message::Saved)
             }
-            Message::SaveTo(Ok(None), _) => Task::none(),
-            Message::SaveTo(Err(error), _) => {
-                self.note(Tone::Danger, error.to_string());
+            Message::SaveTrace => {
+                let Some((path, contents)) = self.headed_trace() else {
+                    return Task::none();
+                };
+                self.save_as(path, contents)
+            }
+            Message::StopRun => {
+                let workspace = &mut self.headed.workspace;
+                let Some(handle) = workspace.run_handle.take() else {
+                    return Task::none();
+                };
+                handle.abort();
+                workspace.running = None;
+                workspace.rerun_pending = false;
+                workspace
+                    .results
+                    .retain(|_, result| *result != TestResult::Running);
+                self.note(Tone::Neutral, "Stopped the run");
+                Task::none()
+            }
+            Message::RerunFailed => {
+                let workspace = &self.headed.workspace;
+                let failed: Vec<TestCase> = workspace
+                    .results
+                    .iter()
+                    .filter(|(_, result)| **result == TestResult::Failed)
+                    .map(|(test, _)| test.clone())
+                    .collect();
+                if failed.is_empty() || workspace.running.is_some() {
+                    return Task::none();
+                }
+                let step = workspace.step;
+                self.start_run(RunRequest {
+                    tests: failed,
+                    step,
+                })
+            }
+            Message::Watch(on) => {
+                let workspace = &mut self.headed.workspace;
+                workspace.watch = on;
+                if !on {
+                    workspace.watch_handle = None;
+                    return Task::none();
+                }
+                let changes = self.services.watcher.watch();
+                let (task, handle) = Task::run(changes, |()| Message::SourcesChanged).abortable();
+                self.headed.workspace.watch_handle = Some(handle.abort_on_drop());
+                task
+            }
+            Message::SourcesChanged => {
+                let workspace = &mut self.headed.workspace;
+                if !workspace.watch {
+                    return Task::none();
+                }
+                if workspace.running.is_some() {
+                    workspace.rerun_pending = true;
+                    return Task::none();
+                }
+                let Some(request) = workspace.last_request.clone() else {
+                    return Task::none();
+                };
+                self.start_run(request)
+            }
+            Message::SelectTest(test) => {
+                let connection = self
+                    .headed
+                    .tests
+                    .iter()
+                    .rev()
+                    .find(|(_, t)| test.is(&t.test))
+                    .map(|(id, _)| *id);
+                self.headed.workspace.selected = Some(test);
+                self.headed.narrow_tests = false;
+                match connection {
+                    Some(connection) => {
+                        self.headed.show_output = false;
+                        self.update(Message::HeadedTab(connection))
+                    }
+                    None => {
+                        self.headed.show_output = true;
+                        Task::none()
+                    }
+                }
+            }
+            Message::ShowOutput(show) => {
+                self.headed.show_output = show;
+                Task::none()
+            }
+            Message::NarrowTests(show) => {
+                self.headed.narrow_tests = show;
+                Task::none()
+            }
+            Message::ToggleBinary(binary) => {
+                let folded = &mut self.headed.workspace.folded;
+                if !folded.remove(&binary) {
+                    folded.insert(binary);
+                }
+                Task::none()
+            }
+            Message::ChooseOutDir => {
+                let dir = PathBuf::from(self.review.out_dir.trim());
+                Task::future(self.services.desktop.pick_folder(dir)).map(Message::OutDirChosen)
+            }
+            Message::OutDirChosen(Ok(Some(dir))) => {
+                self.review.out_dir = dir.display().to_string();
+                self.load_pending()
+            }
+            Message::OutDirChosen(Ok(None)) => Task::none(),
+            Message::OutDirChosen(Err(error)) => {
+                self.note(Tone::Warning, error.to_string());
+                Task::none()
+            }
+            Message::InspectorPick(node) => {
+                self.inspector.picked = self
+                    .inspector
+                    .inspection
+                    .as_ref()
+                    .and_then(|inspection| inspect::picked(&inspection.tree, node));
                 Task::none()
             }
             Message::OpenFolder(dir) => {
@@ -1630,26 +1866,36 @@ impl Studio {
                         };
                         workspace.results.insert(test, result);
                     }
+                    RunEvent::Output { test, line } => match test {
+                        Some(test) => {
+                            keep_line(workspace.test_output.entry(test).or_default(), line);
+                        }
+                        None => keep_line(&mut workspace.output, line),
+                    },
                     RunEvent::Finished { success } => {
                         workspace.running = None;
-                        for result in workspace.results.values_mut() {
-                            if *result == TestResult::Running {
-                                *result = if success {
-                                    TestResult::Passed
-                                } else {
-                                    TestResult::Failed
-                                };
-                            }
-                        }
+                        workspace.run_handle = None;
+                        // A test nextest never reported on did not run, as when the build
+                        // failed; the run's output says why.
+                        workspace
+                            .results
+                            .retain(|_, result| *result != TestResult::Running);
                         let (tone, line) = if success {
                             (Tone::Success, "The run passed")
                         } else {
                             (Tone::Danger, "The run failed")
                         };
+                        let again = std::mem::take(&mut workspace.rerun_pending)
+                            .then(|| workspace.last_request.clone())
+                            .flatten();
                         self.note(tone, line);
+                        if let Some(request) = again {
+                            return self.start_run(request);
+                        }
                     }
                     RunEvent::Failed(error) => {
                         workspace.running = None;
+                        workspace.run_handle = None;
                         workspace
                             .results
                             .retain(|_, result| *result != TestResult::Running);
@@ -1682,6 +1928,7 @@ impl Studio {
                 if self.headed.active.is_none() {
                     self.headed.active = Some(connection);
                     self.headed.follow = true;
+                    self.headed.narrow_tests = false;
                 }
                 Task::none()
             }

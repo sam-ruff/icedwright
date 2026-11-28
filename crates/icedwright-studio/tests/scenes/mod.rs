@@ -188,12 +188,24 @@ fn services(start: &Start) -> icedwright::Result<(Services, StartMode)> {
             services.traces = Arc::new(common::ListedTraces {
                 bytes: todo_trace()?,
                 found: [
-                    "examples-todo/a_failing_expect_says_what_it_found",
-                    "examples-todo/adds_an_item",
-                    "examples-widget-zoo/forms_round_trip",
-                    "icedwright-studio/the_picker_shows_the_locator",
+                    (
+                        "examples-todo/a_failing_expect_says_what_it_found",
+                        40,
+                        true,
+                    ),
+                    ("examples-todo/adds_an_item", 300, false),
+                    ("examples-widget-zoo/forms_round_trip", 7_400, false),
+                    (
+                        "icedwright-studio/the_picker_shows_the_locator",
+                        200_000,
+                        true,
+                    ),
                 ]
-                .map(|name| PathBuf::from(format!("target/icedwright/traces/{name}.iwtrace")))
+                .map(|(name, secs, failed)| icedwright_studio::FoundTrace {
+                    path: PathBuf::from(format!("target/icedwright/traces/{name}.iwtrace")),
+                    age: Some(std::time::Duration::from_secs(secs)),
+                    failed: Some(failed),
+                })
                 .to_vec(),
             });
             (services, StartMode::Empty)

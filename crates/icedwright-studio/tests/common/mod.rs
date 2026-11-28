@@ -18,8 +18,9 @@ use icedwright_studio::headed::{ConnectionId, HeadedEvent, HeadedListener, Heade
 use icedwright_studio::review::FsSnapshots;
 use icedwright_studio::runner::{RunEvent, RunRequest, TestCase, TestRunner};
 use icedwright_studio::{
-    Appearance, Contents, Desktop, Exports, LiveApp, LiveHandle, LiveSnapshot, Message, NoHeaded,
-    Observed, RemoteConnector, Services, StartMode, Studio, StudioError, TraceSource,
+    Appearance, Contents, Desktop, Exports, FoundTrace, LiveApp, LiveHandle, LiveSnapshot, Message,
+    NoHeaded, Observed, RemoteConnector, SaveAnswer, Services, SourceWatcher, StartMode, Studio,
+    StudioError, TraceSource,
 };
 use icedwright_trace::{TraceConfig, TraceMode};
 use todo::store::MemoryStore;
@@ -166,7 +167,7 @@ impl TraceSource for FakeTraces {
         async move { Ok(bytes) }.boxed()
     }
 
-    fn discover(&self, _: PathBuf) -> BoxFuture<'static, Result<Vec<PathBuf>, StudioError>> {
+    fn discover(&self, _: PathBuf) -> BoxFuture<'static, Result<Vec<FoundTrace>, StudioError>> {
         async { Ok(Vec::new()) }.boxed()
     }
 }
@@ -175,7 +176,7 @@ impl TraceSource for FakeTraces {
 #[derive(Debug, Clone)]
 pub struct ListedTraces {
     pub bytes: Vec<u8>,
-    pub found: Vec<PathBuf>,
+    pub found: Vec<FoundTrace>,
 }
 
 impl TraceSource for ListedTraces {
@@ -191,7 +192,7 @@ impl TraceSource for ListedTraces {
         .boxed()
     }
 
-    fn discover(&self, _: PathBuf) -> BoxFuture<'static, Result<Vec<PathBuf>, StudioError>> {
+    fn discover(&self, _: PathBuf) -> BoxFuture<'static, Result<Vec<FoundTrace>, StudioError>> {
         let found = self.found.clone();
         async move { Ok(found) }.boxed()
     }
@@ -206,7 +207,7 @@ impl TraceSource for Forever {
         futures::future::pending().boxed()
     }
 
-    fn discover(&self, _: PathBuf) -> BoxFuture<'static, Result<Vec<PathBuf>, StudioError>> {
+    fn discover(&self, _: PathBuf) -> BoxFuture<'static, Result<Vec<FoundTrace>, StudioError>> {
         async { Ok(Vec::new()) }.boxed()
     }
 }
@@ -225,11 +226,13 @@ impl Desktop for FakeDesktop {
         async move { Ok(picked) }.boxed()
     }
 
-    fn save_as(
-        &self,
-        suggested: PathBuf,
-    ) -> BoxFuture<'static, Result<Option<PathBuf>, StudioError>> {
-        async move { Ok(Some(suggested)) }.boxed()
+    fn pick_folder(&self, _: PathBuf) -> BoxFuture<'static, Result<Option<PathBuf>, StudioError>> {
+        let picked = self.picked.clone();
+        async move { Ok(picked) }.boxed()
+    }
+
+    fn save_as(&self, suggested: PathBuf) -> BoxFuture<'static, Result<SaveAnswer, StudioError>> {
+        async move { Ok(SaveAnswer::Chosen(suggested)) }.boxed()
     }
 
     fn open_folder(&self, dir: PathBuf) -> BoxFuture<'static, Result<(), StudioError>> {
@@ -237,6 +240,16 @@ impl Desktop for FakeDesktop {
             opened.push(dir);
         }
         async { Ok(()) }.boxed()
+    }
+}
+
+/// A source watcher that never sees a change.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StillSources;
+
+impl SourceWatcher for StillSources {
+    fn watch(&self) -> BoxStream<'static, ()> {
+        futures::stream::pending().boxed()
     }
 }
 
@@ -469,6 +482,7 @@ pub fn services_with(
         exports: Arc::new(exports),
         desktop: Arc::new(FakeDesktop::default()),
         runner: Arc::new(FakeRunner::default()),
+        watcher: Arc::new(StillSources),
     }
 }
 

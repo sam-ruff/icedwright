@@ -8,8 +8,8 @@ use iced_cube::theme::{Config, Tokens, mix};
 
 /// Spacing on a 4 px grid.
 pub mod space {
-    /// Hairline gaps inside dense rows.
-    pub const XXS: f32 = 2.0;
+    /// No gap, for rows that sit flush, such as a list's.
+    pub const XXS: f32 = 0.0;
     /// Between an icon and its label.
     pub const XS: f32 = 4.0;
     /// Between controls in a group.
@@ -31,7 +31,7 @@ pub mod size {
     /// Body text and controls.
     pub const BODY: f32 = 13.0;
     /// Panel titles.
-    pub const TITLE: f32 = 13.0;
+    pub const TITLE: f32 = 14.0;
     /// Page headings.
     pub const HEADING: f32 = 16.0;
 }
@@ -373,7 +373,14 @@ mod tests {
 
     #[test]
     fn spacing_sits_on_the_four_pixel_grid() {
-        for gap in [space::XS, space::SM, space::MD, space::LG, space::XL] {
+        for gap in [
+            space::XXS,
+            space::XS,
+            space::SM,
+            space::MD,
+            space::LG,
+            space::XL,
+        ] {
             assert_eq!(gap % 4.0, 0.0, "{gap}");
         }
         for metric in [metric::HEADER, metric::STATUS, metric::ROW] {

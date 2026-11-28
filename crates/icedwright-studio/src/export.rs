@@ -31,6 +31,97 @@ pub fn count(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if es { "es" } else { "s" })
 }
 
+/// A headed run as studio received it, to write as a trace file.
+#[derive(Debug, Clone)]
+pub struct HeadedRun {
+    /// The test's path.
+    pub test: String,
+    /// Its failure, if it failed.
+    pub failure: Option<String>,
+    /// What the app showed at boot.
+    pub boot_frame: Option<FrameImage>,
+    /// The tree at boot.
+    pub boot_tree: std::sync::Arc<icedwright_semantics::SemanticTree>,
+    /// Every step, with its frames and trees.
+    pub steps: Vec<StepModel>,
+}
+
+/// A tree as a trace stores it: every window's YAML with bounds and ids.
+fn tree_yaml(tree: &icedwright_semantics::SemanticTree) -> String {
+    let options = icedwright_semantics::yaml::YamlOptions {
+        include_bounds: true,
+        include_ids: true,
+        ..icedwright_semantics::yaml::YamlOptions::default()
+    };
+    tree.roots()
+        .iter()
+        .map(|root| icedwright_semantics::yaml::write(tree, *root, &options))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn png_of(frame: Option<&FrameImage>) -> Result<Option<icedwright_trace::Png>, StudioError> {
+    frame
+        .map(|frame| Ok(icedwright_trace::Png::from_bytes(png(frame)?)?))
+        .transpose()
+}
+
+/// `run` as a trace file, which the trace viewer and `cargo icedwright trace open` read like
+/// any other: its steps, their messages, tasks and call logs, each step's tree and frame, and
+/// the source each step names.
+pub fn headed_trace(run: &HeadedRun) -> Result<Vec<u8>, StudioError> {
+    use icedwright_trace::{RealSpan, TraceConfig, TraceMeta, TraceStart, TraceWriter};
+    let meta = TraceMeta {
+        test: run.test.clone(),
+        failure: run.failure.clone(),
+        ..TraceMeta::default()
+    };
+    let start = TraceStart {
+        boot: None,
+        tree: tree_yaml(&run.boot_tree),
+        frame: png_of(run.boot_frame.as_ref())?,
+    };
+    let mut writer = TraceWriter::new(meta, &TraceConfig::new(), start);
+    let mut sources = std::collections::BTreeMap::new();
+    for model in &run.steps {
+        let step = &model.step;
+        if let Some(source) = &model.source {
+            sources
+                .entry(step.location.file.clone())
+                .or_insert_with(|| source.lines.join("\n"));
+        }
+        let mut builder =
+            writer.begin_step(step.kind.clone(), step.location.clone(), step.virtual_start);
+        for message in &step.messages {
+            builder.message(message.clone());
+        }
+        for task in &step.tasks {
+            builder.task(task.clone());
+        }
+        for attempt in &step.attempts {
+            builder.attempt(attempt.clone());
+        }
+        for line in &step.log {
+            builder.log(line.clone());
+        }
+        builder.tree(tree_yaml(&model.tree_after));
+        if let Some(png) = png_of(model.frame_after.as_ref())? {
+            builder.frame(png);
+        }
+        let real = RealSpan {
+            start: std::time::Duration::ZERO,
+            end: std::time::Duration::ZERO,
+        };
+        let _ = builder.end(step.outcome.clone(), step.virtual_end, real);
+    }
+    for (file, text) in sources {
+        writer.add_source(&file, text)?;
+    }
+    let mut bytes = Vec::new();
+    writer.write(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// The steps as a Markdown table, for a bug report or a review.
 #[must_use]
 pub fn step_list(test: &str, steps: &[StepModel]) -> String {
@@ -126,6 +217,44 @@ mod tests {
     use super::*;
     use crate::fixture;
     use crate::model::TraceModel;
+
+    #[test]
+    fn a_headed_run_saved_as_a_trace_opens_with_the_same_steps_and_frames()
+    -> Result<(), StudioError> {
+        let model = TraceModel::load(fixture::trace_bytes()?)?;
+        let run = HeadedRun {
+            test: "ui::adds".to_owned(),
+            failure: Some("boom".to_owned()),
+            boot_frame: model.steps.first().and_then(|s| s.frame_before.clone()),
+            boot_tree: std::sync::Arc::clone(
+                &model
+                    .steps
+                    .first()
+                    .ok_or(StudioError::NotBuilt("fixture has steps"))?
+                    .tree_before,
+            ),
+            steps: model.steps.clone(),
+        };
+        let saved = TraceModel::load(headed_trace(&run)?)?;
+        assert_eq!(saved.meta.test, "ui::adds");
+        assert_eq!(saved.meta.failure.as_deref(), Some("boom"));
+        assert_eq!(saved.steps.len(), model.steps.len());
+        for (a, b) in saved.steps.iter().zip(&model.steps) {
+            assert_eq!(a.label, b.label);
+            assert_eq!(a.step.outcome, b.step.outcome);
+            assert_eq!(
+                a.frame_after
+                    .as_ref()
+                    .and_then(|f| f.rgba().map(<[u8]>::to_vec)),
+                b.frame_after
+                    .as_ref()
+                    .and_then(|f| f.rgba().map(<[u8]>::to_vec)),
+                "step {} keeps its own frame",
+                a.label
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn counts_agree_with_their_number() {

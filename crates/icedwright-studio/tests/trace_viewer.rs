@@ -30,6 +30,12 @@ fn open(
     open_at(name, common::DESKTOP, common::FakeExports::default())
 }
 
+/// Where step `index` sits along the timeline slider, 0 to 1.
+fn place_of(h: &Harness<impl TestProgram<State = Studio>>, index: usize) -> f64 {
+    let places = icedwright_studio::viewer::positions(h.state().trace().steps(), false);
+    places.get(index).copied().map_or(0.0, f64::from)
+}
+
 fn step_label(h: &Harness<impl TestProgram<State = Studio>>, index: usize) -> String {
     let label = h
         .state()
@@ -98,7 +104,11 @@ fn a_trace_opens_at_its_failing_step_with_one_list_entry_per_step() -> icedwrigh
     let banner = get_by_role(role::Alert).name(TextMatch::contains("Water the beans"));
     expect(ui.locate(banner.nth(0))).to_be_visible()?;
     expect(ui.get_by_role(role::Status).name("Failed")).to_be_visible()?;
-    expect(ui.get_by_role(role::Status).name("Step 4 of 4  ·  34 ms")).to_be_visible()?;
+    expect(
+        ui.get_by_role(role::Status)
+            .name("Step 4 of 4  ·  34 ms to 134 ms"),
+    )
+    .to_be_visible()?;
     Ok(())
 }
 
@@ -106,9 +116,10 @@ fn a_trace_opens_at_its_failing_step_with_one_list_entry_per_step() -> icedwrigh
 #[test]
 fn scrubbing_the_timeline_shows_that_steps_frame_and_tree_diff() -> icedwright::Result {
     let mut ui = open("scrubs")?;
+    let at = place_of(&ui, 1);
     ui.get_by_role(role::Slider)
         .name("Timeline")
-        .set_value(1.0)?;
+        .set_value(at)?;
     let add = step_label(&ui, 1);
     assert!(add.contains("click"), "{add}");
     expect(ui.get_by_role(role::ListItem).name(add.as_str())).to_be_selected()?;
@@ -228,9 +239,10 @@ fn the_expect_logs_each_attempt_and_the_failure_screenshot_is_attached() -> iced
 #[test]
 fn picking_a_tree_row_lists_locators_that_find_it() -> icedwright::Result {
     let mut ui = open("locators")?;
+    let at = place_of(&ui, 1);
     ui.get_by_role(role::Slider)
         .name("Timeline")
-        .set_value(1.0)?;
+        .set_value(at)?;
     ui.get_by_role(role::Tab).name("Tree").click()?;
     ui.get_by_role(role::TreeItem)
         .name("button \"Add\"")

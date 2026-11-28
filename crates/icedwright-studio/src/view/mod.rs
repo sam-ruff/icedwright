@@ -87,6 +87,7 @@ impl Studio {
             .header(brand())
             .footer(self.sidebar_footer())
             .content(content)
+            .trigger(false)
             .breakpoint(metric::NARROW)
             .on_event(Message::Nav);
         let window = semantic(container(nav).style(style::app))
@@ -126,21 +127,21 @@ impl Studio {
             iced::Padding::from([space::MD, gutter])
         };
         column![
-            header(title, subtitle, badges, actions, narrow),
+            header(title, subtitle, badges, actions, narrow, width),
             parts::rule(),
             container(body)
                 .padding(padding)
                 .width(Length::Fill)
                 .height(Length::Fill),
             parts::rule(),
-            self.status_bar(status, narrow),
+            self.status_bar(status, narrow, width),
         ]
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
     }
 
-    fn status_bar(&self, status: Option<String>, narrow: bool) -> Element<'_, Message> {
+    fn status_bar(&self, status: Option<String>, narrow: bool, width: f32) -> Element<'_, Message> {
         let link = |label: &'static str, message: Message| {
             semantic(
                 iced::widget::button(text(label).size(size::CAPTION))
@@ -184,10 +185,18 @@ impl Studio {
         };
         let mut right = row![].spacing(space::MD).align_y(Alignment::Center);
         if let Some(status) = status {
+            let room = width * if narrow { 0.55 } else { 0.45 };
+            let shown =
+                parts::ellipsize_middle(&status, parts::chars_in(room, size::CAPTION, true));
             right = right.push(
-                semantic(text(status.clone()).size(size::CAPTION).font(MONO))
-                    .role(role::Status)
-                    .name(status),
+                semantic(
+                    text(shown)
+                        .size(size::CAPTION)
+                        .font(MONO)
+                        .wrapping(iced::widget::text::Wrapping::None),
+                )
+                .role(role::Status)
+                .name(status),
             );
         }
         right = right.push(
@@ -301,7 +310,10 @@ fn header<'a>(
     badges: Vec<Element<'a, Message>>,
     actions: Vec<Element<'a, Message>>,
     narrow: bool,
+    width: f32,
 ) -> Element<'a, Message> {
+    let title_room = if narrow { width - 140.0 } else { width * 0.5 };
+    let title = parts::ellipsize(&title, parts::chars_in(title_room, size::HEADING, false));
     let mut first = row![parts::heading(title)]
         .spacing(space::SM)
         .align_y(Alignment::Center);
@@ -326,9 +338,16 @@ fn header<'a>(
     .role(role::Toolbar)
     .name("Page actions");
     let body: Element<'a, Message> = if narrow {
-        column![container(lead).clip(true), controls]
-            .spacing(space::SM)
-            .into()
+        // Narrow, the sidebar is a drawer and its button sits in the header beside the title,
+        // so the title stays in the top bar.
+        let trigger = sidebar::trigger(Some(Message::Nav(sidebar::Event::Toggle)));
+        let top = row![
+            semantic(trigger).role(role::Button).name("Toggle sidebar"),
+            container(lead).width(Length::Fill).clip(true)
+        ]
+        .spacing(space::SM)
+        .align_y(Alignment::Center);
+        column![top, controls].spacing(space::SM).into()
     } else {
         row![container(lead).width(Length::Fill).clip(true), controls]
             .spacing(space::MD)

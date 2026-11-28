@@ -1,8 +1,12 @@
-//! The headed view, like Playwright's UI mode: the workspace's tests down the left, to list,
-//! filter and run headed from studio, beside the shown test with the controls Playwright's
-//! inspector has (resume or pause, step over, step into, run to end), the live frame with the
-//! next step's target, and the same step viewer as a trace, so every step stays reviewable
-//! once it has passed.
+//! The headed view, like Playwright's UI mode: the workspace's tests down the left, grouped by
+//! binary, to list, filter, run, stop, rerun and watch headed from studio, beside the shown
+//! test with the controls Playwright's inspector has (resume or pause, step over, step into,
+//! run to end), the live frame with the next step's target, and the same step viewer as a
+//! trace, so every step stays reviewable once it has passed. A run's output, compile errors
+//! included, shows in place of the steps. Narrow, the tests list and the shown test take
+//! turns behind a switcher.
+
+use std::collections::BTreeMap;
 
 use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length};
@@ -22,7 +26,7 @@ use crate::studio::{HeadedStatus, HeadedTest, Listener, Message, Studio, TestRes
 use crate::style::{self, MONO, Tone, metric, size, space};
 
 /// The tests list's width beside the viewer.
-const LIST_WIDTH: f32 = 248.0;
+const LIST_WIDTH: f32 = 260.0;
 
 impl Studio {
     pub(crate) fn headed_page(&self, width: f32) -> Page<'_> {
@@ -34,27 +38,36 @@ impl Studio {
             width - LIST_WIDTH - 1.0
         };
         let main: Element<'_, Message> = match headed.shown() {
+            Some(_) if headed.show_output => self.output_panel(viewer_width),
             Some(test) => column![
                 self.controls(test),
                 parts::rule(),
-                banner(test),
+                banner(test, viewer_width),
                 parts::rule(),
                 self.headed_viewer(viewer_width)
             ]
             .height(Length::Fill)
             .into(),
+            None if headed.show_output => self.output_panel(viewer_width),
             None => self.listener_state(),
         };
         let body: Element<'_, Message> = if narrow {
-            column![
-                container(self.tests_panel()).height(Length::Fixed(220.0)),
-                parts::rule(),
+            let switcher = parts::strip(parts::tabs(
+                "Headed panes",
+                &[true, false],
+                headed.narrow_tests,
+                |tests| if tests { "Tests" } else { "Run" },
+                Message::NarrowTests,
+            ));
+            let pane = if headed.narrow_tests {
+                self.tests_panel(width)
+            } else {
                 main
-            ]
-            .into()
+            };
+            column![switcher, pane].height(Length::Fill).into()
         } else {
             row![
-                container(self.tests_panel()).width(Length::Fixed(LIST_WIDTH)),
+                container(self.tests_panel(LIST_WIDTH)).width(Length::Fixed(LIST_WIDTH)),
                 parts::divider(),
                 main
             ]
@@ -64,7 +77,7 @@ impl Studio {
         let Some(test) = headed.shown() else {
             return Page::new("Headed", body)
                 .subtitle("Watch, pause and step running tests")
-                .status(self.listener_status())
+                .status(self.listener_status(width))
                 .flush();
         };
         let status = test.status();
@@ -77,7 +90,7 @@ impl Studio {
         }
         let selected = headed.viewer.selected;
         let status_line = if test.steps.is_empty() {
-            self.listener_status()
+            self.listener_status(width)
         } else {
             format!(
                 "Step {} of {}  ·  {}",
@@ -99,6 +112,12 @@ impl Studio {
         if test.finished.is_some() {
             actions.extend(super::trace::run_actions());
             actions.push(parts::action(
+                "Save trace",
+                Some(lucide!(Download)),
+                Variant::Ghost,
+                Some(Message::SaveTrace),
+            ));
+            actions.push(parts::action(
                 "Open as trace",
                 Some(lucide!(Film)),
                 Variant::Outline,
@@ -113,11 +132,18 @@ impl Studio {
         }
     }
 
-    /// Where the listener is, for the status bar.
-    fn listener_status(&self) -> String {
+    /// Where the listener is, for the status bar, with a long socket path shortened in the
+    /// middle so the bar stays one line.
+    fn listener_status(&self, width: f32) -> String {
         match &self.headed.listener {
             Listener::Off | Listener::Starting => "Opening the headed socket".to_owned(),
-            Listener::Listening(path) => format!("Listening on {}", path.display()),
+            Listener::Listening(path) => {
+                let room = parts::chars_in(width * 0.6, size::CAPTION, true);
+                format!(
+                    "Listening on {}",
+                    parts::ellipsize_middle(&path.display().to_string(), room)
+                )
+            }
             Listener::Failed(_) => "Not listening".to_owned(),
         }
     }
@@ -141,36 +167,16 @@ impl Studio {
                     Some(Message::Listen),
                 )),
             ),
-            Listener::Listening(path) => {
-                let how = column![
-                    text("Run a test from the list, or from a terminal with")
-                        .size(size::BODY)
-                        .style(style::muted),
-                    container(
-                        text("ICEDWRIGHT_HEADED=step cargo test")
-                            .size(size::CODE)
-                            .font(MONO)
-                    )
-                    .padding([space::XS, space::SM])
-                    .style(style::well),
-                    text(format!(
-                        "Tests connect to {}. ICEDWRIGHT_HEADED=1 watches without pausing, \
-                         and ICEDWRIGHT_SLOW_MO=400ms slows each step down.",
-                        path.display()
-                    ))
-                    .size(size::CAPTION)
-                    .style(style::muted)
-                    .align_x(Alignment::Center),
-                ]
-                .spacing(space::XS)
-                .align_x(Alignment::Center);
-                parts::empty(
-                    lucide!(MonitorPlay),
-                    "Waiting for headed tests",
-                    "Tests that run headed connect here and stream every step as it happens.",
-                    Some(how.into()),
-                )
-            }
+            Listener::Listening(_) => parts::empty(
+                lucide!(MonitorPlay),
+                "Waiting for headed tests",
+                "Run a test from the list, or from a terminal:",
+                Some(
+                    container(parts::command("ICEDWRIGHT_HEADED=step cargo test"))
+                        .max_width(360.0)
+                        .into(),
+                ),
+            ),
         };
         container(body.push(state))
             .padding(space::LG)
@@ -198,8 +204,9 @@ impl Studio {
             attachments: &[],
             on: Message::HeadedViewer,
             live,
-            next: test.paused.as_ref().filter(|_| headed.follow),
+            next: test.paused.as_ref(),
             width,
+            theme: self.theme(),
         }
         .view()
     }
@@ -261,15 +268,27 @@ impl Studio {
                 Some(Message::Follow),
             ));
         }
+        let output = parts::icon_toggle(
+            "Show the run's output",
+            lucide!(SquareTerminal),
+            None,
+            Some(Message::ShowOutput(!self.headed.show_output)),
+            self.headed.show_output,
+        );
         container(
-            semantic(
-                row(actions)
-                    .spacing(space::XS)
-                    .align_y(Alignment::Center)
-                    .wrap(),
-            )
-            .role(role::Toolbar)
-            .name("Test controls"),
+            row![
+                semantic(
+                    row(actions)
+                        .spacing(space::XS)
+                        .align_y(Alignment::Center)
+                        .wrap(),
+                )
+                .role(role::Toolbar)
+                .name("Test controls"),
+                Space::new().width(Length::Fill),
+                output,
+            ]
+            .align_y(Alignment::Center),
         )
         .padding([space::XS, space::SM])
         .width(Length::Fill)
@@ -277,11 +296,101 @@ impl Studio {
         .into()
     }
 
-    /// The workspace's tests, and the tests that connected from elsewhere.
-    fn tests_panel(&self) -> Element<'_, Message> {
+    /// What the selected test printed in its last run, or what the run printed outside any
+    /// test, such as a compile error: kept, so a test that never connected still says why.
+    fn output_panel(&self, width: f32) -> Element<'_, Message> {
+        let workspace = &self.headed.workspace;
+        let selected = workspace.selected.as_ref();
+        let own = selected.and_then(|t| workspace.test_output.get(t));
+        let (title, lines): (String, &[String]) = match (selected, own) {
+            (Some(test), Some(lines)) if !lines.is_empty() => {
+                (format!("Output of {}", test.name), lines)
+            }
+            _ => ("Output of the run".to_owned(), &workspace.output),
+        };
+        let head = parts::strip(
+            row![
+                container(parts::clipped(
+                    &title,
+                    width - 120.0,
+                    size::TITLE,
+                    false,
+                    None
+                ))
+                .width(Length::Fill),
+                parts::icon_action(
+                    "Copy the output",
+                    lucide!(Copy),
+                    None,
+                    (!lines.is_empty()).then(|| Message::CopyText(lines.join("\n"))),
+                ),
+                parts::icon_action(
+                    "Close the output",
+                    lucide!(X),
+                    None,
+                    Some(Message::ShowOutput(false)),
+                ),
+            ]
+            .spacing(space::XS)
+            .padding([0.0, space::XS])
+            .align_y(Alignment::Center),
+        );
+        let body: Element<'_, Message> = if lines.is_empty() {
+            parts::empty(
+                lucide!(SquareTerminal),
+                "No output yet",
+                "What cargo and the tests print during a run shows here, compile errors included.",
+                None,
+            )
+        } else {
+            scrollable(
+                semantic(
+                    column(lines.iter().map(|line| {
+                        text(line.clone())
+                            .size(size::CODE)
+                            .font(MONO)
+                            .wrapping(iced::widget::text::Wrapping::Glyph)
+                            .into()
+                    }))
+                    .padding(parts::SCROLL_END),
+                )
+                .role(role::Region)
+                .name("Output"),
+            )
+            .height(Length::Fill)
+            .into()
+        };
+        parts::panel(column![head, container(body).padding(space::SM)])
+    }
+
+    /// The workspace's tests grouped by binary, and the tests that connected from elsewhere.
+    fn tests_panel(&self, width: f32) -> Element<'_, Message> {
         let workspace = &self.headed.workspace;
         let running = workspace.running.is_some();
+        let failed = workspace.results.values().any(|r| *r == TestResult::Failed);
+        let run_or_stop = if running {
+            parts::icon_action(
+                "Stop the run",
+                lucide!(Square),
+                None,
+                Some(Message::StopRun),
+            )
+        } else {
+            parts::icon_action(
+                "Run all listed tests",
+                lucide!(Play),
+                None,
+                workspace.tests.is_some().then_some(Message::RunTests(None)),
+            )
+        };
         let tools = row![
+            parts::icon_toggle(
+                "Watch: rerun when a source changes",
+                lucide!(Eye),
+                None,
+                Some(Message::Watch(!workspace.watch)),
+                workspace.watch,
+            ),
             parts::icon_toggle(
                 "Pause before each test's first step",
                 lucide!(Footprints),
@@ -290,19 +399,20 @@ impl Studio {
                 workspace.step,
             ),
             parts::icon_action(
+                "Rerun failed tests",
+                lucide!(RotateCcw),
+                None,
+                (failed && !running).then_some(Message::RerunFailed),
+            ),
+            parts::icon_action(
                 "List the tests again",
                 lucide!(RefreshCw),
                 None,
                 (workspace.tests.is_some() && !workspace.listing).then_some(Message::ListTests),
             ),
-            parts::icon_action(
-                "Run all listed tests",
-                lucide!(Play),
-                None,
-                (workspace.tests.is_some() && !running).then_some(Message::RunTests(None)),
-            ),
+            run_or_stop,
         ]
-        .spacing(space::XXS)
+        .spacing(0)
         .align_y(Alignment::Center);
         let head = parts::strip(
             row![
@@ -317,14 +427,6 @@ impl Studio {
         if let Some(error) = &workspace.error {
             body = body.push(parts::error(error));
         }
-        if let Some(error) = self
-            .headed
-            .error
-            .as_ref()
-            .filter(|_| self.headed.shown().is_some())
-        {
-            body = body.push(parts::error(error));
-        }
         body = match (&workspace.tests, workspace.listing) {
             (None, true) => body.push(parts::loading("Listing the workspace's tests")),
             (None, false) => body.push(
@@ -336,7 +438,7 @@ impl Studio {
                         Variant::Outline,
                         Some(Message::ListTests),
                     ),
-                    command(&format!("cargo {}", list_args().join(" "))),
+                    parts::command(&format!("cargo {}", list_args().join(" "))),
                 ]
                 .spacing(space::SM),
             ),
@@ -347,11 +449,23 @@ impl Studio {
                     .value(workspace.filter.as_str()),
             ),
         };
-        let mut items: Vec<Element<'_, Message>> = workspace
-            .visible()
-            .into_iter()
-            .map(|case| self.workspace_row(case))
-            .collect();
+        let mut groups: BTreeMap<&str, Vec<&TestCase>> = BTreeMap::new();
+        for case in workspace.visible() {
+            groups.entry(case.binary.as_str()).or_default().push(case);
+        }
+        let row_width = width - 2.0 * space::SM;
+        let mut items: Vec<Element<'_, Message>> = Vec::new();
+        for (binary, cases) in groups {
+            let folded = workspace.folded.contains(binary);
+            items.push(binary_row(binary, &cases, folded, workspace, row_width));
+            if !folded {
+                items.extend(
+                    cases
+                        .into_iter()
+                        .map(|case| self.workspace_row(case, row_width)),
+                );
+            }
+        }
         let others: Vec<Element<'_, Message>> = self
             .headed
             .tests
@@ -364,7 +478,12 @@ impl Studio {
                     .any(|case| case.is(&test.test))
             })
             .map(|(connection, test)| {
-                connected_row(*connection, test, self.headed.active == Some(*connection))
+                connected_row(
+                    *connection,
+                    test,
+                    self.headed.active == Some(*connection),
+                    row_width,
+                )
             })
             .collect();
         if !others.is_empty() {
@@ -376,17 +495,35 @@ impl Studio {
             items.extend(others);
         }
         let list = scrollable(
-            semantic(column(items).width(Length::Fill))
+            semantic(column(items).width(Length::Fill).padding(parts::SCROLL_END))
                 .role(role::List)
                 .name("Tests"),
         )
         .height(Length::Fill);
         let mut panel = column![head, body, list];
         if let Some(last) = &workspace.last_command {
+            let line = row![
+                container(parts::clipped(
+                    last,
+                    row_width - 36.0,
+                    size::CAPTION,
+                    true,
+                    Some(Tone::Neutral)
+                ))
+                .width(Length::Fill),
+                parts::inline_icon(
+                    "Copy command",
+                    lucide!(Copy),
+                    Message::CopyText(last.clone())
+                ),
+            ]
+            .spacing(space::XS)
+            .align_y(Alignment::Center);
             panel = panel.push(parts::rule()).push(
-                container(command(last))
-                    .padding(space::SM)
-                    .width(Length::Fill),
+                semantic(container(line).padding([space::XS, space::SM]))
+                    .role(role::Text)
+                    .name(last.clone())
+                    .description("command"),
             );
         }
         semantic(parts::panel(panel))
@@ -395,7 +532,7 @@ impl Studio {
             .into()
     }
 
-    fn workspace_row(&self, case: &TestCase) -> Element<'_, Message> {
+    fn workspace_row(&self, case: &TestCase, width: f32) -> Element<'_, Message> {
         let workspace = &self.headed.workspace;
         let connection = self
             .headed
@@ -404,7 +541,8 @@ impl Studio {
             .rev()
             .find(|(_, test)| case.is(&test.test))
             .map(|(id, _)| *id);
-        let active = connection.is_some() && connection == self.headed.active;
+        let active = (connection.is_some() && connection == self.headed.active)
+            || (connection.is_none() && workspace.selected.as_ref() == Some(case));
         let result = workspace.results.get(case).copied();
         let status: Element<'_, Message> = match result {
             Some(TestResult::Running) => spinner(0.25).into(),
@@ -412,7 +550,7 @@ impl Studio {
                 parts::toned_icon(lucide!(CircleCheck), 14.0, Tone::Success)
             }
             Some(TestResult::Failed) => parts::toned_icon(lucide!(CircleX), 14.0, Tone::Danger),
-            None => parts::icon(lucide!(Circle), 14.0),
+            None => parts::icon(lucide!(Minus), 14.0),
         };
         let name = case
             .name
@@ -420,16 +558,6 @@ impl Studio {
             .next()
             .unwrap_or(&case.name)
             .to_owned();
-        let words = column![
-            text(name)
-                .size(size::BODY)
-                .wrapping(iced::widget::text::Wrapping::None),
-            text(case.binary.clone())
-                .size(size::CAPTION)
-                .font(MONO)
-                .style(style::muted)
-                .wrapping(iced::widget::text::Wrapping::None),
-        ];
         let run = parts::icon_action(
             "Run",
             lucide!(Play),
@@ -441,13 +569,20 @@ impl Studio {
         );
         let line = row![
             container(status).width(Length::Fixed(16.0)),
-            container(words).width(Length::Fill).clip(true),
+            container(parts::clipped(
+                &name,
+                width - 16.0 - 32.0 - 4.0 * space::SM - 16.0,
+                size::BODY,
+                false,
+                None
+            ))
+            .width(Length::Fill),
             run
         ]
         .spacing(space::SM)
         .align_y(Alignment::Center);
         let face = container(line)
-            .padding([space::XS, space::SM])
+            .padding(iced::Padding::from([space::XXS, space::SM]).left(space::LG))
             .width(Length::Fill)
             .style(style::row(active, false, Tone::Neutral));
         let label = match result {
@@ -456,45 +591,78 @@ impl Studio {
             Some(TestResult::Failed) => "failed",
             None => "not run",
         };
-        let item: Element<'_, Message> = match connection {
-            Some(connection) => iced::widget::button(face)
+        semantic(
+            iced::widget::button(face)
                 .padding(0)
                 .style(iced::widget::button::text)
-                .on_press(Message::HeadedTab(connection))
-                .into(),
-            None => face.into(),
-        };
-        semantic(item)
-            .role(role::ListItem)
-            .name(case.id())
-            .description(label)
-            .selected(active)
-            .into()
+                .on_press(Message::SelectTest(case.clone())),
+        )
+        .role(role::ListItem)
+        .name(case.id())
+        .description(label)
+        .selected(active)
+        .into()
     }
 }
 
-/// A command as it was or will be run, in small monospace that wraps anywhere.
-fn command<'a>(line: &str) -> Element<'a, Message> {
+/// A binary's heading in the tests tree: a chevron that folds it, its name and how its tests
+/// went.
+fn binary_row<'a>(
+    binary: &str,
+    cases: &[&TestCase],
+    folded: bool,
+    workspace: &crate::studio::WorkspaceTests,
+    width: f32,
+) -> Element<'a, Message> {
+    let failed = cases
+        .iter()
+        .filter(|c| workspace.results.get(**c) == Some(&TestResult::Failed))
+        .count();
+    let summary = if failed > 0 {
+        format!("{failed} failed")
+    } else {
+        count(cases.len(), "test")
+    };
+    let line = row![
+        parts::icon(
+            if folded {
+                lucide!(ChevronRight)
+            } else {
+                lucide!(ChevronDown)
+            },
+            14.0
+        ),
+        container(parts::clipped(
+            binary,
+            width - 120.0,
+            size::CODE,
+            true,
+            None
+        ))
+        .width(Length::Fill),
+        text(summary).size(size::CAPTION).style(if failed > 0 {
+            style::toned(Tone::Danger)
+        } else {
+            style::toned(Tone::Neutral)
+        }),
+    ]
+    .spacing(space::XS)
+    .align_y(Alignment::Center);
     semantic(
-        container(
-            text(line.to_owned())
-                .size(size::CAPTION)
-                .font(MONO)
-                .style(style::muted)
-                .wrapping(iced::widget::text::Wrapping::Glyph),
-        )
-        .padding([space::XS, space::SM])
-        .width(Length::Fill)
-        .style(style::well),
+        iced::widget::button(container(line).padding([space::XS, space::SM]))
+            .padding(0)
+            .width(Length::Fill)
+            .style(iced::widget::button::text)
+            .on_press(Message::ToggleBinary(binary.to_owned())),
     )
-    .role(role::Text)
-    .name(line.to_owned())
-    .description("command")
+    .role(role::TreeItem)
+    .name(binary.to_owned())
+    .expanded(!folded)
     .into()
 }
 
 /// What the shown test is doing, across the top of the viewer.
-fn banner(test: &HeadedTest) -> Element<'_, Message> {
+fn banner(test: &HeadedTest, width: f32) -> Element<'_, Message> {
     let status = test.status();
     let (glyph, line, detail): (_, String, Option<String>) = match (&test.finished, &test.paused) {
         (Some(None), _) => (
@@ -507,7 +675,14 @@ fn banner(test: &HeadedTest) -> Element<'_, Message> {
             format!("Failed after {}", count(test.steps.len(), "step")),
             Some(failure.lines().next().unwrap_or_default().to_owned()),
         ),
-        (None, Some(paused)) => (lucide!(Pause), paused.describe(), paused.locator.clone()),
+        (None, Some(paused)) => {
+            let line = paused.describe();
+            let detail = paused
+                .locator
+                .clone()
+                .filter(|locator| !line.contains(locator.as_str()));
+            (lucide!(Pause), line, detail)
+        }
         (None, None) => (
             lucide!(Play),
             match test.steps.last() {
@@ -522,31 +697,27 @@ fn banner(test: &HeadedTest) -> Element<'_, Message> {
             None,
         ),
     };
+    let room = width - 2.0 * space::MD - 16.0 - space::SM;
     let mut words = row![
-        semantic(
-            text(line.clone())
-                .size(size::BODY)
-                .font(iced_cube::theme::semibold())
-                .wrapping(iced::widget::text::Wrapping::None)
-        )
-        .role(role::Status)
-        .name(line),
+        semantic(parts::clipped(&line, room * 0.7, size::BODY, false, None))
+            .role(role::Status)
+            .name(line.clone()),
     ]
     .spacing(space::SM)
     .align_y(Alignment::Center);
     if let Some(detail) = detail {
-        words = words.push(
-            text(detail)
-                .size(size::CODE)
-                .font(MONO)
-                .style(style::muted)
-                .wrapping(iced::widget::text::Wrapping::None),
-        );
+        words = words.push(parts::clipped(
+            &detail,
+            room * 0.3,
+            size::CODE,
+            true,
+            Some(Tone::Neutral),
+        ));
     }
     container(
         row![
             parts::toned_icon(glyph, 16.0, status.tone()),
-            container(words).width(Length::Fill).clip(true)
+            container(words).width(Length::Fill)
         ]
         .spacing(space::SM)
         .align_y(Alignment::Center),
@@ -561,6 +732,7 @@ fn connected_row(
     connection: ConnectionId,
     test: &HeadedTest,
     active: bool,
+    width: f32,
 ) -> Element<'_, Message> {
     let status = test.status();
     let glyph = match status {
@@ -578,9 +750,7 @@ fn connected_row(
     let line = row![
         container(parts::toned_icon(glyph, 14.0, status.tone())).width(Length::Fixed(16.0)),
         column![
-            text(short)
-                .size(size::BODY)
-                .wrapping(iced::widget::text::Wrapping::None),
+            parts::clipped(&short, width - 48.0, size::BODY, false, None),
             text(format!(
                 "{}, {}",
                 status.label(),
@@ -596,7 +766,6 @@ fn connected_row(
     let face = container(line)
         .padding([space::XS, space::SM])
         .width(Length::Fill)
-        .clip(true)
         .style(style::row(active, false, Tone::Neutral));
     semantic(
         iced::widget::button(face)

@@ -83,6 +83,12 @@ pub fn action<'a>(
     message: Option<Message>,
 ) -> Element<'a, Message> {
     let disabled = message.is_none();
+    // A disabled filled button fades its fill into the page and reads as broken; drawn as
+    // a secondary button it stays legible and still looks unavailable.
+    let variant = match (disabled, variant) {
+        (true, Variant::Primary | Variant::Destructive) => Variant::Secondary,
+        (_, variant) => variant,
+    };
     let mut control = button(label)
         .variant(variant)
         .size(button::Size::Sm)
@@ -117,18 +123,6 @@ pub fn hinted<'a>(
 pub fn tip<'a>(content: impl Into<Element<'a, Message>>, label: String) -> Element<'a, Message> {
     iced_cube::overlay::tooltip(content, label)
         .position(Position::Bottom)
-        .into()
-}
-
-/// [`tip`] beside `content` instead of beneath it, for rows in a list, so the bubble never
-/// covers the next row.
-pub fn side_tip<'a>(
-    content: impl Into<Element<'a, Message>>,
-    label: String,
-) -> Element<'a, Message> {
-    iced_cube::overlay::tooltip(content, label)
-        .position(Position::Right)
-        .max_width(480.0)
         .into()
 }
 
@@ -206,6 +200,145 @@ pub fn chars_in(width: f32, size: f32, mono: bool) -> usize {
     }
     let advance = if mono { 0.6 } else { 0.55 };
     (width / (size * advance)).floor() as usize
+}
+
+/// `content` cut to `chars` characters with the ellipsis in the middle, keeping both ends of
+/// a path.
+#[must_use]
+pub fn ellipsize_middle(content: &str, chars: usize) -> String {
+    let count = content.chars().count();
+    if count <= chars || chars < 5 {
+        return ellipsize(content, chars);
+    }
+    let tail = (chars - 1) / 2;
+    let head = chars - 1 - tail;
+    let start: String = content.chars().take(head).collect();
+    let end: String = content.chars().skip(count - tail).collect();
+    format!("{start}\u{2026}{end}")
+}
+
+/// `content` cut to `chars` characters with the ellipsis first, keeping the end, which is
+/// the meaningful part of a directory.
+#[must_use]
+pub fn ellipsize_start(content: &str, chars: usize) -> String {
+    let count = content.chars().count();
+    if count <= chars {
+        return content.to_owned();
+    }
+    let end: String = content
+        .chars()
+        .skip(count - chars.saturating_sub(1))
+        .collect();
+    format!("\u{2026}{end}")
+}
+
+/// One line of text in `width`, ending in an ellipsis with the whole text in a tooltip when
+/// it does not fit.
+pub fn clipped<'a>(
+    content: &str,
+    width: f32,
+    size: f32,
+    mono: bool,
+    tone: Option<Tone>,
+) -> Element<'a, Message> {
+    let chars = chars_in(width, size, mono);
+    let shown = ellipsize(content, chars.max(1));
+    let cut = shown != content;
+    let mut line = text(shown)
+        .size(size)
+        .wrapping(iced::widget::text::Wrapping::None);
+    if mono {
+        line = line.font(MONO);
+    }
+    let line = match tone {
+        Some(Tone::Neutral) => line.style(style::muted),
+        Some(tone) => line.style(style::toned(tone)),
+        None => line,
+    };
+    let body = container(line).clip(true);
+    if cut {
+        tip(body, content.to_owned())
+    } else {
+        body.into()
+    }
+}
+
+/// A command to type, in monospace with a button that copies it.
+pub fn command<'a>(line: &str) -> Element<'a, Message> {
+    semantic(
+        container(
+            row![
+                container(
+                    text(line.to_owned())
+                        .size(size::CODE)
+                        .font(MONO)
+                        .wrapping(iced::widget::text::Wrapping::Glyph)
+                )
+                .width(Length::Fill),
+                inline_icon(
+                    "Copy command",
+                    iced_cube::lucide!(Copy),
+                    Message::CopyText(line.to_owned())
+                ),
+            ]
+            .spacing(space::SM)
+            .align_y(Alignment::Center),
+        )
+        .padding([space::XS, space::SM])
+        .width(Length::Fill)
+        .style(style::well),
+    )
+    .role(role::Text)
+    .name(line.to_owned())
+    .description("command")
+    .into()
+}
+
+/// Source code with line numbers and Rust highlighting, the current line marked.
+pub fn code_view<'a>(
+    name: &'a str,
+    numbered: Vec<(u32, String)>,
+    current: Option<u32>,
+    theme: &iced::Theme,
+) -> Element<'a, Message> {
+    let lines = numbered.into_iter().map(|(number, line)| {
+        let is_current = current == Some(number);
+        let spans: Vec<iced::widget::text::Span<'a, Message>> = crate::highlight::tokens(&line)
+            .into_iter()
+            .map(|(kind, token)| {
+                iced::widget::span(token)
+                    .font(MONO)
+                    .size(size::CODE)
+                    .color(crate::highlight::colour(kind, theme))
+            })
+            .collect();
+        let words = row![
+            text(format!("{number:>4}"))
+                .size(size::CODE)
+                .font(MONO)
+                .style(style::muted)
+                .wrapping(iced::widget::text::Wrapping::None),
+            Space::new().width(space::MD),
+            semantic(iced::widget::rich_text(spans).wrapping(iced::widget::text::Wrapping::None))
+                .role(role::Text)
+                .name(line.clone()),
+        ];
+        let body: Element<'a, Message> = container(words)
+            .width(Length::Fill)
+            .padding([1.0, space::XS])
+            .style(style::row(is_current, false, Tone::Neutral))
+            .into();
+        if is_current {
+            semantic(body)
+                .role(role::Row)
+                .name(line.trim().to_owned())
+                .selected(true)
+                .into()
+        } else {
+            body
+        }
+    });
+    code(name, column(lines).into())
 }
 
 /// A small icon button inside a row of text, such as Copy beside a locator: it keeps the
@@ -567,12 +700,21 @@ pub fn status<'a>(message: String) -> Element<'a, Message> {
 
 /// A label and its value on one line, for property lists.
 pub fn property<'a>(label: &'a str, value: impl Into<String>, mono: bool) -> Element<'a, Message> {
+    property_in(label, value, mono, f32::INFINITY)
+}
+
+/// [`property`] with its value in `width`, ending in an ellipsis with the whole value in a
+/// tooltip when it does not fit.
+pub fn property_in<'a>(
+    label: &'a str,
+    value: impl Into<String>,
+    mono: bool,
+    width: f32,
+) -> Element<'a, Message> {
     let value = value.into();
-    let shown = text(value.clone())
-        .size(if mono { size::CODE } else { size::BODY })
-        .wrapping(iced::widget::text::Wrapping::None);
-    let shown = if mono { shown.font(MONO) } else { shown };
-    property_with(label, value, container(shown).clip(true).into(), None)
+    let size = if mono { size::CODE } else { size::BODY };
+    let shown = clipped(&value, width, size, mono, None);
+    property_with(label, value, shown, None)
 }
 
 /// A property row with its own value element and an optional control at its end, such as a
@@ -625,13 +767,27 @@ pub fn rows<'a>(
         return none;
     }
     scrollable(
-        semantic(column(items).spacing(space::XXS).width(Length::Fill))
-            .role(role::List)
-            .name(name),
+        semantic(
+            column(items)
+                .spacing(space::XXS)
+                .width(Length::Fill)
+                .padding(SCROLL_END),
+        )
+        .role(role::List)
+        .name(name),
     )
     .height(Length::Fill)
     .into()
 }
+
+/// Room left after the last row of a scrolling list and beside its scrollbar, so the last
+/// row is never half hidden under the edge.
+pub const SCROLL_END: iced::Padding = iced::Padding {
+    top: 0.0,
+    right: space::MD,
+    bottom: space::LG,
+    left: 0.0,
+};
 
 /// One row of a list: a leading icon, a main line, a muted second line and trailing text.
 pub fn list_item<'a>(

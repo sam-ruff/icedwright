@@ -72,8 +72,52 @@ pub enum RunEvent {
         /// Whether every test passed.
         success: bool,
     },
+    /// A line cargo or a test printed, on stdout or stderr: the test's own when nextest
+    /// prints it under that test's heading, the run's otherwise, such as a compile error.
+    Output {
+        /// The test it belongs to, if any.
+        test: Option<TestCase>,
+        /// The line.
+        line: String,
+    },
     /// The run could not start, or nextest failed outside any test.
     Failed(StudioError),
+}
+
+/// The test whose captured output a nextest heading introduces, such as
+/// `--- STDERR:              examples-todo::first_test adds_an_item ---`.
+#[must_use]
+pub fn output_heading(line: &str) -> Option<TestCase> {
+    let inner = line.trim().strip_prefix("--- ")?.strip_suffix(" ---")?;
+    let (_, rest) = inner.split_once(':')?;
+    let mut words = rest.split_whitespace();
+    let binary = words.next()?;
+    let name = words.next()?;
+    Some(TestCase::new(binary, name))
+}
+
+/// Follows nextest's output, telling which test each line belongs to.
+#[derive(Debug, Default)]
+pub struct OutputReader {
+    current: Option<TestCase>,
+}
+
+impl OutputReader {
+    /// The events `line` gives: its outcome if it is a status line, and the line itself.
+    pub fn read(&mut self, line: &str) -> Vec<RunEvent> {
+        let mut events = Vec::new();
+        if let Some(test) = output_heading(line) {
+            self.current = Some(test);
+        } else if let Some((test, passed)) = parse_status(line) {
+            self.current = None;
+            events.push(RunEvent::Ended { test, passed });
+        }
+        events.push(RunEvent::Output {
+            test: self.current.clone(),
+            line: line.to_owned(),
+        });
+        events
+    }
 }
 
 /// Lists and runs the workspace's tests.
@@ -247,11 +291,13 @@ impl TestRunner for NextestRunner {
     fn run(&self, request: RunRequest) -> BoxStream<'static, RunEvent> {
         let (env, args) = run_args(&request);
         let mut command = self.cargo();
+        // Dropping the stream, as Stop does, drops the child, which kills the run.
         command
             .envs(env)
             .args(args)
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
         let (sender, receiver) = futures::channel::mpsc::unbounded();
         let run = async move {
             let mut child = match command.spawn() {
@@ -261,12 +307,22 @@ impl TestRunner for NextestRunner {
                     return;
                 }
             };
-            if let Some(stderr) = child.stderr.take() {
-                let mut lines = BufReader::new(stderr).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    if let Some((test, passed)) = parse_status(&line) {
-                        let _ = sender.unbounded_send(RunEvent::Ended { test, passed });
-                    }
+            let stdout = child.stdout.take().map(|out| BufReader::new(out).lines());
+            let stderr = child.stderr.take().map(|err| BufReader::new(err).lines());
+            let (mut stdout, mut stderr) = (stdout, stderr);
+            let mut reader = OutputReader::default();
+            loop {
+                let line = tokio::select! {
+                    Some(Ok(Some(line))) = async {
+                        match stdout.as_mut() { Some(s) => Some(s.next_line().await), None => None }
+                    } => line,
+                    Some(Ok(Some(line))) = async {
+                        match stderr.as_mut() { Some(s) => Some(s.next_line().await), None => None }
+                    } => line,
+                    else => break,
+                };
+                for event in reader.read(&line) {
+                    let _ = sender.unbounded_send(event);
                 }
             }
             let event = match child.wait().await {
@@ -354,6 +410,34 @@ mod tests {
             command_line(&all),
             "ICEDWRIGHT_HEADED=1 cargo nextest run --workspace --no-fail-fast"
         );
+    }
+
+    #[test]
+    fn output_is_kept_and_given_to_the_test_whose_heading_it_follows() {
+        let adds = TestCase::new("examples-todo::first_test", "adds_an_item");
+        let mut reader = OutputReader::default();
+        let lines = [
+            "error[E0425]: cannot find value `x` in this scope",
+            "--- STDERR:              examples-todo::first_test adds_an_item ---",
+            "thread 'adds_an_item' panicked at tests/first_test.rs:9:5",
+            "        FAIL [   0.040s] (1/1) examples-todo::first_test adds_an_item",
+            "     Summary [   0.1s] 1 test run: 0 passed, 1 failed",
+        ];
+        let events: Vec<RunEvent> = lines.iter().flat_map(|l| reader.read(l)).collect();
+        let owner = |line: &str| {
+            events.iter().find_map(|e| match e {
+                RunEvent::Output { test, line: l } if l == line => Some(test.clone()),
+                _ => None,
+            })
+        };
+        assert_eq!(owner(lines[0]), Some(None), "a compile error is the run's");
+        assert_eq!(owner(lines[2]), Some(Some(adds.clone())));
+        assert_eq!(owner(lines[4]), Some(None));
+        assert!(events.contains(&RunEvent::Ended {
+            test: adds,
+            passed: false
+        }));
+        assert_eq!(output_heading("--- STDOUT: a b"), None);
     }
 
     #[test]

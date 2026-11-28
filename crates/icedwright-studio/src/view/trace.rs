@@ -13,7 +13,7 @@ use super::{Page, parts};
 use crate::export::{count, duration};
 use crate::keys::hint;
 use crate::studio::{Message, Studio};
-use crate::style::{self, MONO, Tone, metric, size, space};
+use crate::style::{self, Tone, metric, size, space};
 use crate::viewer::ViewerMessage;
 
 /// A test path's module, ending in a separator, and its name.
@@ -24,14 +24,29 @@ pub(crate) fn split_test(path: &str) -> (String, String) {
     }
 }
 
+/// How long ago, for people: seconds, minutes, hours or days.
+#[must_use]
+pub(crate) fn age(ago: std::time::Duration) -> String {
+    let secs = ago.as_secs();
+    match secs {
+        0..60 => "just now".to_owned(),
+        60..3600 => format!("{} min ago", secs / 60),
+        3600..86_400 => format!("{} h ago", secs / 3600),
+        _ => format!("{} days ago", secs / 86_400),
+    }
+}
+
 /// The step the status bar names: its number, the count and when it started.
 pub(crate) fn step_status(selected: usize, steps: &[crate::model::StepModel]) -> Option<String> {
     let step = steps.get(selected)?;
+    let place = format!("Step {} of {}", selected + 1, steps.len());
+    if !super::steps::timed(steps) {
+        return Some(place);
+    }
     Some(format!(
-        "Step {} of {}  ·  {}",
-        selected + 1,
-        steps.len(),
-        duration(step.step.virtual_start)
+        "{place}  ·  {} to {}",
+        duration(step.step.virtual_start),
+        duration(step.step.virtual_end)
     ))
 }
 
@@ -52,6 +67,7 @@ impl Studio {
             live: None,
             next: None,
             width,
+            theme: self.theme(),
         }
         .view();
         let failed = model.failed();
@@ -162,7 +178,7 @@ impl Studio {
             ]
             .spacing(space::SM),
         );
-        page = page.push(self.recent_traces());
+        page = page.push(self.recent_traces(width));
         let body = scrollable(
             container(page)
                 .center_x(Length::Fill)
@@ -180,7 +196,7 @@ impl Studio {
     }
 
     /// The traces found under the output directory, newest first.
-    fn recent_traces(&self) -> Element<'_, Message> {
+    fn recent_traces(&self, width: f32) -> Element<'_, Message> {
         let recent = &self.trace.recent;
         let heading = row![
             parts::eyebrow("Recent traces"),
@@ -201,7 +217,8 @@ impl Studio {
         let items: Vec<Element<'_, Message>> = recent
             .iter()
             .take(12)
-            .map(|path| {
+            .map(|found| {
+                let path = &found.path;
                 let name = path
                     .file_stem()
                     .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -209,23 +226,33 @@ impl Studio {
                     .parent()
                     .and_then(|p| p.file_name())
                     .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                let (glyph, tone, outcome) = match found.failed {
+                    Some(true) => (lucide!(CircleX), Tone::Danger, "failed"),
+                    Some(false) => (lucide!(CircleCheck), Tone::Success, "passed"),
+                    None => (lucide!(Film), Tone::Neutral, "unread"),
+                };
+                let age = found.age.map(age).unwrap_or_default();
+                let room = width.clamp(240.0, 560.0) - 160.0;
                 let line = row![
-                    parts::icon(lucide!(Film), 14.0),
-                    text(name.clone())
-                        .size(size::BODY)
+                    parts::toned_icon(glyph, 14.0, tone),
+                    container(parts::clipped(&name, room * 0.6, size::BODY, false, None)),
+                    container(parts::clipped(
+                        &place,
+                        room * 0.4,
+                        size::CAPTION,
+                        true,
+                        Some(Tone::Neutral)
+                    ))
+                    .width(Length::Fill),
+                    text(age.clone())
+                        .size(size::CAPTION)
+                        .style(style::muted)
                         .wrapping(iced::widget::text::Wrapping::None),
-                    container(
-                        text(place)
-                            .size(size::CAPTION)
-                            .font(MONO)
-                            .style(style::muted)
-                            .wrapping(iced::widget::text::Wrapping::None)
-                    )
-                    .width(Length::Fill)
-                    .clip(true),
                 ]
                 .spacing(space::SM)
                 .align_y(Alignment::Center);
+                let path = path.clone();
+                let name = format!("{name} {outcome} {age}");
                 let face = container(line)
                     .padding([0.0, space::SM])
                     .height(Length::Fixed(metric::ROW))

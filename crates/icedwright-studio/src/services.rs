@@ -27,8 +27,19 @@ use crate::runner::{NextestRunner, TestRunner};
 pub trait TraceSource: Send + Sync {
     /// The bytes of the trace at `path`.
     fn read(&self, path: &Path) -> BoxFuture<'static, Result<Vec<u8>, StudioError>>;
-    /// Every trace under `root`, newest first.
-    fn discover(&self, root: PathBuf) -> BoxFuture<'static, Result<Vec<PathBuf>, StudioError>>;
+    /// The newest traces under `root`, newest first, at most [`RECENT`] of them.
+    fn discover(&self, root: PathBuf) -> BoxFuture<'static, Result<Vec<FoundTrace>, StudioError>>;
+}
+
+/// How a save dialog ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveAnswer {
+    /// The person chose this path.
+    Chosen(PathBuf),
+    /// The person closed the dialog without choosing.
+    Cancelled,
+    /// There is no dialog to ask with, so studio saves at the suggested path.
+    NoDialog,
 }
 
 /// The desktop around studio: its file dialogs and file manager.
@@ -36,22 +47,51 @@ pub trait TraceSource: Send + Sync {
 pub trait Desktop: Send + Sync {
     /// Asks for a trace to open, starting in `dir`; `None` when the person cancels.
     fn pick_trace(&self, dir: PathBuf) -> BoxFuture<'static, Result<Option<PathBuf>, StudioError>>;
-    /// Asks where to save, suggesting `suggested`; `None` when the person cancels.
-    fn save_as(
-        &self,
-        suggested: PathBuf,
-    ) -> BoxFuture<'static, Result<Option<PathBuf>, StudioError>>;
+    /// Asks for a directory, starting in `dir`; `None` when the person cancels.
+    fn pick_folder(&self, dir: PathBuf)
+    -> BoxFuture<'static, Result<Option<PathBuf>, StudioError>>;
+    /// Asks where to save, suggesting `suggested`.
+    fn save_as(&self, suggested: PathBuf) -> BoxFuture<'static, Result<SaveAnswer, StudioError>>;
     /// Opens `dir` in the file manager.
     fn open_folder(&self, dir: PathBuf) -> BoxFuture<'static, Result<(), StudioError>>;
 }
 
-/// The desktop's own dialogs through the XDG portal, and `xdg-open` for folders.
+/// The desktop's own dialogs through the XDG portal, and `xdg-open` for folders. Without a
+/// portal on the session bus there is no dialog: opening says so, and saving falls back to
+/// the suggested path.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PortalDesktop;
+
+/// The portal's name on the session bus.
+const PORTAL: &str = "org.freedesktop.portal.Desktop";
+
+/// Whether a desktop portal answers on the session bus.
+async fn portal_running() -> bool {
+    let Ok(connection) = zbus::Connection::session().await else {
+        return false;
+    };
+    let Ok(bus) = zbus::fdo::DBusProxy::new(&connection).await else {
+        return false;
+    };
+    let Ok(name) = zbus::names::BusName::try_from(PORTAL) else {
+        return false;
+    };
+    bus.name_has_owner(name).await.unwrap_or(false)
+}
+
+fn no_portal() -> StudioError {
+    StudioError::Desktop(
+        "No file dialog: the desktop portal is not running. Type the trace's path instead."
+            .to_owned(),
+    )
+}
 
 impl Desktop for PortalDesktop {
     fn pick_trace(&self, dir: PathBuf) -> BoxFuture<'static, Result<Option<PathBuf>, StudioError>> {
         async move {
+            if !portal_running().await {
+                return Err(no_portal());
+            }
             let picked = rfd::AsyncFileDialog::new()
                 .set_title("Open a trace")
                 .add_filter("icedwright trace", &["iwtrace"])
@@ -63,11 +103,32 @@ impl Desktop for PortalDesktop {
         .boxed()
     }
 
-    fn save_as(
+    fn pick_folder(
         &self,
-        suggested: PathBuf,
+        dir: PathBuf,
     ) -> BoxFuture<'static, Result<Option<PathBuf>, StudioError>> {
         async move {
+            if !portal_running().await {
+                return Err(StudioError::Desktop(
+                    "No folder dialog: the desktop portal is not running. Type the path instead."
+                        .to_owned(),
+                ));
+            }
+            let picked = rfd::AsyncFileDialog::new()
+                .set_title("Choose the output directory")
+                .set_directory(dir)
+                .pick_folder()
+                .await;
+            Ok(picked.map(|folder| folder.path().to_path_buf()))
+        }
+        .boxed()
+    }
+
+    fn save_as(&self, suggested: PathBuf) -> BoxFuture<'static, Result<SaveAnswer, StudioError>> {
+        async move {
+            if !portal_running().await {
+                return Ok(SaveAnswer::NoDialog);
+            }
             let mut dialog = rfd::AsyncFileDialog::new().set_title("Save");
             if let Some(dir) = suggested.parent() {
                 let _ = tokio::fs::create_dir_all(dir).await;
@@ -76,10 +137,10 @@ impl Desktop for PortalDesktop {
             if let Some(name) = suggested.file_name() {
                 dialog = dialog.set_file_name(name.to_string_lossy());
             }
-            Ok(dialog
-                .save_file()
-                .await
-                .map(|file| file.path().to_path_buf()))
+            Ok(match dialog.save_file().await {
+                Some(file) => SaveAnswer::Chosen(file.path().to_path_buf()),
+                None => SaveAnswer::Cancelled,
+            })
         }
         .boxed()
     }
@@ -111,14 +172,17 @@ pub enum Contents {
     Bytes(Vec<u8>),
     /// A frame, encoded as PNG when it is written.
     Frame(FrameImage),
+    /// A headed run, written as a trace file when it is written.
+    Trace(Box<crate::export::HeadedRun>),
 }
 
 impl Contents {
-    /// The bytes to write, encoding a frame.
+    /// The bytes to write, encoding a frame or a trace.
     pub fn into_bytes(self) -> Result<Vec<u8>, StudioError> {
         match self {
             Contents::Bytes(bytes) => Ok(bytes),
             Contents::Frame(frame) => crate::export::png(&frame),
+            Contents::Trace(run) => crate::export::headed_trace(&run),
         }
     }
 }
@@ -172,6 +236,72 @@ impl Exports for FsExports {
             tokio::fs::write(&path, bytes).await.map_err(io)?;
             Ok(path)
         }
+        .boxed()
+    }
+}
+
+/// Tells studio when the workspace's sources change, for watch mode.
+#[cfg_attr(test, mockall::automock)]
+pub trait SourceWatcher: Send + Sync {
+    /// One item per change to a Rust source or manifest, until the stream is dropped.
+    fn watch(&self) -> BoxStream<'static, ()>;
+}
+
+/// Whether a change to `path` is one a rerun should follow: Rust sources and manifests.
+#[must_use]
+pub fn is_source(path: &Path) -> bool {
+    let generated = path.components().any(|c| c.as_os_str() == "target");
+    let rust = path.extension().is_some_and(|e| e == "rs");
+    let manifest = path.file_name().is_some_and(|n| n == "Cargo.toml");
+    !generated && (rust || manifest)
+}
+
+/// Watches the workspace's directory tree with the operating system's file events.
+#[derive(Debug, Clone)]
+pub struct NotifyWatcher {
+    root: PathBuf,
+}
+
+impl NotifyWatcher {
+    /// A watcher over everything under `root`.
+    #[must_use]
+    pub fn new(root: PathBuf) -> Self {
+        Self { root }
+    }
+}
+
+impl SourceWatcher for NotifyWatcher {
+    fn watch(&self) -> BoxStream<'static, ()> {
+        use notify::Watcher as _;
+        let (sender, receiver) = futures::channel::mpsc::unbounded();
+        let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+            let Ok(event) = event else {
+                return;
+            };
+            let changed = matches!(
+                event.kind,
+                notify::EventKind::Create(_)
+                    | notify::EventKind::Modify(_)
+                    | notify::EventKind::Remove(_)
+            );
+            if changed && event.paths.iter().any(|p| is_source(p)) {
+                let _ = sender.unbounded_send(());
+            }
+        });
+        let Ok(mut watcher) = watcher else {
+            return futures::stream::empty().boxed();
+        };
+        if watcher
+            .watch(&self.root, notify::RecursiveMode::Recursive)
+            .is_err()
+        {
+            return futures::stream::empty().boxed();
+        }
+        // The watcher lives as long as the stream does.
+        futures::stream::unfold((receiver, watcher), |(mut receiver, watcher)| async move {
+            receiver.next().await?;
+            Some(((), (receiver, watcher)))
+        })
         .boxed()
     }
 }
@@ -246,6 +376,8 @@ pub struct Services {
     pub desktop: Arc<dyn Desktop>,
     /// The workspace's tests.
     pub runner: Arc<dyn TestRunner>,
+    /// Changes to the workspace's sources, for watch mode.
+    pub watcher: Arc<dyn SourceWatcher>,
 }
 
 impl fmt::Debug for Services {
@@ -264,7 +396,8 @@ impl Services {
         let workspace = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         Self {
             desktop: Arc::new(PortalDesktop),
-            runner: Arc::new(NextestRunner::new(workspace, runtime_dir)),
+            runner: Arc::new(NextestRunner::new(workspace.clone(), runtime_dir)),
+            watcher: Arc::new(NotifyWatcher::new(workspace)),
             traces: Arc::new(FsTraces),
             remote: Arc::new(SocketConnector {
                 dir: dir.clone(),
@@ -299,7 +432,7 @@ impl TraceSource for FsTraces {
         .boxed()
     }
 
-    fn discover(&self, root: PathBuf) -> BoxFuture<'static, Result<Vec<PathBuf>, StudioError>> {
+    fn discover(&self, root: PathBuf) -> BoxFuture<'static, Result<Vec<FoundTrace>, StudioError>> {
         async move {
             let mut found = Vec::new();
             let mut dirs = vec![root];
@@ -319,16 +452,56 @@ impl TraceSource for FsTraces {
                     }
                 }
             }
-            Ok(newest_first(found))
+            let now = wall_clock();
+            let mut listed = Vec::new();
+            for (modified, path) in newest_first(found).into_iter().take(RECENT) {
+                let age = modified.and_then(|m| now.duration_since(m).ok());
+                let reading = path.clone();
+                let failed = tokio::task::spawn_blocking(move || {
+                    icedwright_trace::TraceReader::open(&reading)
+                        .ok()
+                        .map(|reader| reader.meta().failure.is_some())
+                })
+                .await
+                .ok()
+                .flatten();
+                listed.push(FoundTrace { path, age, failed });
+            }
+            Ok(listed)
         }
         .boxed()
     }
 }
 
+/// The time now, to say how old a trace file is.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a file's age on disk is measured against the wall clock; studio runs no harness"
+)]
+fn wall_clock() -> std::time::SystemTime {
+    std::time::SystemTime::now()
+}
+
+/// How many traces the trace page lists.
+pub const RECENT: usize = 12;
+
+/// A trace found on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundTrace {
+    /// Where it is.
+    pub path: PathBuf,
+    /// How long ago it was written, when the file system says.
+    pub age: Option<std::time::Duration>,
+    /// Whether its test failed, when the trace could be read.
+    pub failed: Option<bool>,
+}
+
 /// Paths by when they changed, newest first, then by name.
-fn newest_first(mut found: Vec<(Option<std::time::SystemTime>, PathBuf)>) -> Vec<PathBuf> {
+fn newest_first(
+    mut found: Vec<(Option<std::time::SystemTime>, PathBuf)>,
+) -> Vec<(Option<std::time::SystemTime>, PathBuf)> {
     found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    found.into_iter().map(|(_, path)| path).collect()
+    found
 }
 
 /// The one socket in `candidates` that belongs to a running app. Studio's own headed socket
@@ -468,6 +641,14 @@ mod tests {
     }
 
     #[test]
+    fn watch_mode_follows_sources_and_manifests_but_not_build_output() {
+        assert!(is_source(Path::new("/w/examples/todo/src/lib.rs")));
+        assert!(is_source(Path::new("/w/Cargo.toml")));
+        assert!(!is_source(Path::new("/w/target/debug/build/x/out/gen.rs")));
+        assert!(!is_source(Path::new("/w/README.md")));
+    }
+
+    #[test]
     fn discovered_traces_come_newest_first() {
         let at = |s| Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(s));
         let found = vec![
@@ -477,7 +658,10 @@ mod tests {
             (at(30), PathBuf::from("also-new.iwtrace")),
         ];
         assert_eq!(
-            newest_first(found),
+            newest_first(found)
+                .into_iter()
+                .map(|(_, path)| path)
+                .collect::<Vec<_>>(),
             ["also-new", "new", "old", "unknown"]
                 .map(|n| PathBuf::from(format!("{n}.iwtrace")))
                 .to_vec()

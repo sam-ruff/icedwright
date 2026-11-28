@@ -27,6 +27,7 @@ icedwright-remote.workspace = true
 icedwright-semantics.workspace = true
 icedwright-trace.workspace = true
 icedwright-types.workspace = true
+notify = "8"
 png = "0.18.1"
 prettyplease = "0.3.0"
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
@@ -35,6 +36,7 @@ serde_json = "1.0.154"
 syn = { version = "3.0.10", default-features = false, features = ["full", "parsing", "printing"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["rt", "net", "io-util", "sync", "macros", "fs", "process"] }
+zbus = { version = "6.5.0", default-features = false, features = ["proxy", "tokio"] }
 
 [lints]
 workspace = true

@@ -29,7 +29,7 @@ use crate::studio::Message;
 use crate::style::{self, MONO, Tone, metric, size, space};
 use crate::viewer::{DetailTab, NarrowPane, SnapshotTab, Viewer, ViewerMessage};
 use crate::widgets::compare::{Mark, Outline, compare, mark_colour};
-use crate::widgets::timeline::{THUMB, Tick, thumb_width, thumbnails, tile_width, timeline};
+use crate::widgets::timeline::{Tick, ruler, thumb_width, thumbnails};
 
 /// What the headed view shows in place of a step: the frame the test shows now and, while it
 /// is paused, the node its next step names.
@@ -51,6 +51,8 @@ pub(crate) struct Steps<'a> {
     pub next: Option<&'a PausedAt>,
     /// The width it is laid out in.
     pub width: f32,
+    /// The window's theme, for code highlighting.
+    pub theme: iced::Theme,
 }
 
 /// The widths of the actions list's fixed parts: padding, number, icon, duration, outcome
@@ -81,12 +83,14 @@ impl<'a> Steps<'a> {
         let right: Element<'a, Message> = if self.viewer.details_open {
             split_pane(&self.viewer.details, self.snapshot(), self.details())
                 .axis(Axis::Vertical)
+                .grip(false)
                 .on_event(move |event| on(ViewerMessage::Details(event)))
                 .into()
         } else {
             column![self.snapshot(), self.closed_dock()].into()
         };
         let main = split_pane(&self.viewer.panes, self.actions(), right)
+            .grip(false)
             .on_event(move |event| on(ViewerMessage::Panes(event)));
         column![self.filmstrip(), parts::rule(), main]
             .height(Length::Fill)
@@ -114,7 +118,8 @@ impl<'a> Steps<'a> {
 
     fn filmstrip(&self) -> Element<'a, Message> {
         let on = self.on;
-        let ticks: Vec<Tick> = self
+        let next = self.next.is_some();
+        let mut ticks: Vec<Tick> = self
             .steps
             .iter()
             .map(|s| {
@@ -125,55 +130,36 @@ impl<'a> Steps<'a> {
                 }
             })
             .collect();
-        let frames: Vec<_> = self.steps.iter().map(|s| s.frame_after.as_ref()).collect();
-        let strip_width = self.width;
-        let tile = tile_width(self.steps.len(), strip_width, thumb_width(&frames));
-        let inset = (tile / 2.0).min(strip_width / 2.0).max(0.0);
-        let last = self.steps.len().saturating_sub(1);
-        let selected = self.viewer.selected;
-        let strip = thumbnails(frames, ticks.clone(), selected, move |i| {
-            on(ViewerMessage::Select(i))
-        })
-        .hovered(self.viewer.preview)
-        .on_hover(move |i| on(ViewerMessage::Preview(i)));
+        let mut frames: Vec<_> = self.steps.iter().map(|s| s.frame_after.as_ref()).collect();
+        if next {
+            ticks.push(Tick::Next);
+            frames.push(None);
+        }
+        let inset = thumb_width(&frames) / 2.0;
+        let places = crate::viewer::positions(self.steps, next);
+        let marks = crate::viewer::ruler_marks(self.steps, next);
+        // The slider's value is where the selected step sits along the ruler, 0 to 1.
+        let at = places
+            .get(self.viewer.selected)
+            .copied()
+            .unwrap_or_default();
+        let selected = (!self.steps.is_empty() && !self.showing_next())
+            .then_some(self.viewer.selected)
+            .or(self.showing_next().then_some(self.steps.len()));
+        let select = move |i: usize| on(ViewerMessage::Select(i));
+        let strip = thumbnails(frames, ticks.clone(), places.clone(), selected, select)
+            .inset(inset)
+            .hovered(self.viewer.preview)
+            .on_hover(move |i| on(ViewerMessage::Preview(i)));
         let track = semantic(
-            timeline(ticks, selected, move |i| on(ViewerMessage::Select(i)))
+            ruler(ticks, places, marks, selected, select)
                 .hovered(self.viewer.preview)
                 .on_hover(move |i| on(ViewerMessage::Preview(i))),
         )
         .role(role::Slider)
         .name("Timeline")
-        .range(selected as f64, 0.0..=last as f64);
-        let (start, end) = scale_labels(self.steps);
-        let caption = |label: String| {
-            text(label)
-                .size(size::CAPTION)
-                .font(MONO)
-                .style(style::muted)
-        };
-        let scale = row![
-            caption(start),
-            Space::new().width(Length::Fill),
-            caption(end)
-        ];
-        if self.steps.is_empty() {
-            return container(
-                text("The filmstrip fills in as steps run")
-                    .size(size::CAPTION)
-                    .style(style::muted),
-            )
-            .padding([space::SM, space::MD])
-            .height(Length::Fixed(THUMB + 8.0))
-            .center_y(Length::Fixed(THUMB + 8.0))
-            .into();
-        }
-        column![
-            strip,
-            container(track).padding([0.0, inset]),
-            container(scale).padding([0.0, (inset - 12.0).max(space::XS)]),
-        ]
-        .padding([0.0, 0.0])
-        .into()
+        .range(f64::from(at), 0.0..=1.0);
+        column![strip, container(track).padding([0.0, inset])].into()
     }
 
     fn actions(&self) -> Element<'a, Message> {
@@ -207,7 +193,12 @@ impl<'a> Steps<'a> {
             .padding([space::SM, space::MD])
             .into()
         };
-        let total = format!("{} of {}", visible.len(), self.steps.len());
+        let pending = usize::from(self.next.is_some());
+        let total = format!(
+            "{} of {}",
+            visible.len() + pending,
+            self.steps.len() + pending
+        );
         let head = parts::strip(
             row![
                 parts::title("Actions"),
@@ -224,9 +215,13 @@ impl<'a> Steps<'a> {
             none
         } else {
             scrollable(
-                semantic(column(items).width(Length::Fill))
-                    .role(role::List)
-                    .name("Steps"),
+                semantic(
+                    column(items)
+                        .width(Length::Fill)
+                        .padding(iced::Padding::default().bottom(space::LG)),
+                )
+                .role(role::List)
+                .name("Steps"),
             )
             .height(Length::Fill)
             .into()
@@ -239,6 +234,20 @@ impl<'a> Steps<'a> {
         .role(role::Region)
         .name("Actions")
         .into()
+    }
+
+    /// The room a property's value has in the details dock, after its label and padding.
+    fn property_room(&self) -> f32 {
+        self.snapshot_width() - 2.0 * space::MD - 96.0 - 2.0 * space::SM - space::MD
+    }
+
+    /// The snapshot's and the details dock's width.
+    fn snapshot_width(&self) -> f32 {
+        if self.narrow() {
+            self.width
+        } else {
+            self.width * (1.0 - self.viewer.panes.ratio())
+        }
     }
 
     /// The actions list's width.
@@ -264,12 +273,19 @@ impl<'a> Steps<'a> {
             Category::Other => lucide!(Activity),
         };
         let (verb, rest) = step.title();
-        let room = (width - ROW_CHROME).max(40.0);
-        let verb_chars = parts::chars_in(room, size::BODY, false).min(verb.chars().count());
-        let verb_width = verb_chars as f32 * size::BODY * 0.55;
+        // The verb and assertion stay whole; the selector gives way first.
+        let timed = timed(self.steps);
+        let chrome = if timed { ROW_CHROME } else { ROW_CHROME - 56.0 };
+        let room = (width - chrome).max(40.0);
+        let verb_chars = parts::chars_in(room, size::BODY, false);
+        let verb_width = verb.chars().count().min(verb_chars) as f32 * size::BODY * 0.55;
         let rest_chars = parts::chars_in(room - verb_width - space::SM, size::CODE, true);
-        let rest = if rest_chars < 4 { String::new() } else { rest };
-        let line = row![
+        let rest = if rest_chars < 4 {
+            String::new()
+        } else {
+            parts::ellipsize(&rest, rest_chars)
+        };
+        let mut line = row![
             text(format!("{}", index + 1))
                 .size(size::CAPTION)
                 .font(MONO)
@@ -281,7 +297,7 @@ impl<'a> Steps<'a> {
                 .font(iced_cube::theme::semibold())
                 .wrapping(Wrapping::None),
             container(
-                text(parts::ellipsize(&rest, rest_chars))
+                text(rest)
                     .size(size::CODE)
                     .font(MONO)
                     .style(style::toned(Tone::Info))
@@ -289,20 +305,24 @@ impl<'a> Steps<'a> {
             )
             .width(Length::Fill)
             .clip(true),
-            text(duration(step.duration()))
-                .size(size::CAPTION)
-                .font(MONO)
-                .style(style::muted)
-                .width(Length::Fixed(56.0))
-                .align_x(Alignment::End),
-            if failed {
-                parts::toned_icon(lucide!(CircleX), 14.0, Tone::Danger)
-            } else {
-                Space::new().width(14.0).into()
-            },
         ]
         .spacing(space::SM)
         .align_y(Alignment::Center);
+        if timed {
+            line = line.push(
+                text(duration(step.duration()))
+                    .size(size::CAPTION)
+                    .font(MONO)
+                    .style(style::muted)
+                    .width(Length::Fixed(56.0))
+                    .align_x(Alignment::End),
+            );
+        }
+        line = line.push(if failed {
+            parts::toned_icon(lucide!(CircleX), 14.0, Tone::Danger)
+        } else {
+            Space::new().width(14.0).into()
+        });
         let face = container(line)
             .padding([0.0, space::MD])
             .height(Length::Fixed(metric::ROW))
@@ -313,14 +333,19 @@ impl<'a> Steps<'a> {
             .padding(0)
             .style(|_: &iced::Theme, _| iced::widget::button::Style::default())
             .on_press(on(ViewerMessage::Select(index)));
-        let mut item = semantic(pressable)
+        // Hovering a row previews its step in the snapshot, whose caption gives the whole
+        // call, as Playwright's action list does.
+        let hover = mouse_area(pressable)
+            .on_enter(on(ViewerMessage::Preview(Some(index))))
+            .on_exit(on(ViewerMessage::Preview(None)));
+        let mut item = semantic(hover)
             .role(role::ListItem)
             .name(format!("{} {}", index + 1, step.label))
             .selected(selected);
         if failed {
             item = item.description("failed");
         }
-        parts::side_tip(item, step.label.clone())
+        item.into()
     }
 
     /// The step a paused test waits before, after the steps that ran.
@@ -354,7 +379,12 @@ impl<'a> Steps<'a> {
             .center_y(Length::Fixed(metric::ROW))
             .width(Length::Fill)
             .style(style::row(self.showing_next(), false, Tone::Warning));
-        semantic(face)
+        let on = self.on;
+        let pressable = iced::widget::button(face)
+            .padding(0)
+            .style(|_: &iced::Theme, _| iced::widget::button::Style::default())
+            .on_press(on(ViewerMessage::Select(self.steps.len())));
+        semantic(pressable)
             .role(role::ListItem)
             .name(format!("Next: {label}"))
             .selected(self.showing_next())
@@ -449,17 +479,30 @@ impl<'a> Steps<'a> {
         .role(role::Image)
         .name("Snapshot")
         .description(caption.clone());
+        let shown_label = match &self.live {
+            Some(_) => None,
+            None => self
+                .steps
+                .get(self.viewer.shown_index())
+                .map(|s| s.label.clone()),
+        };
+        let line = match shown_label {
+            Some(label) => format!("{caption}  ·  {label}"),
+            None => caption,
+        };
+        let marks = self.marks();
+        let pane_width = self.snapshot_width() - 2.0 * space::MD - 90.0 * marks.len() as f32;
         let footer = container(
             row![
-                container(
-                    text(caption)
-                        .size(size::CAPTION)
-                        .style(style::muted)
-                        .wrapping(Wrapping::None)
-                )
-                .width(Length::Fill)
-                .clip(true),
-                legend(self.marks()),
+                container(parts::clipped(
+                    &line,
+                    pane_width,
+                    size::CAPTION,
+                    false,
+                    Some(Tone::Neutral)
+                ))
+                .width(Length::Fill),
+                legend(marks),
             ]
             .spacing(space::SM)
             .align_y(Alignment::Center),
@@ -564,31 +607,54 @@ impl<'a> Steps<'a> {
     /// The tab strip over the details, with the button that folds the dock away.
     fn details_strip(&self) -> Element<'a, Message> {
         let on = self.on;
+        let (shown, more) = tabs_that_fit(self.snapshot_width(), self.viewer.tab);
         let strip = parts::tabs(
             "Details",
-            &DetailTab::ALL,
+            &shown,
             self.viewer.tab,
             DetailTab::label,
             move |tab| on(ViewerMessage::Tab(tab)),
         );
-        let tabs = scrollable(strip)
-            .direction(scrollable::Direction::Horizontal(
-                scrollable::Scrollbar::new().width(0).scroller_width(0),
-            ))
-            .width(Length::Fill);
-        parts::strip(
-            row![
-                tabs,
-                parts::icon_action(
-                    "Hide details",
-                    lucide!(PanelBottomClose),
-                    hint("Show or hide the details"),
-                    Some(on(ViewerMessage::ToggleDetails)),
-                ),
-            ]
+        let mut bar = row![container(strip).width(Length::Fill).clip(true)]
             .spacing(space::SM)
-            .align_y(Alignment::Center),
-        )
+            .align_y(Alignment::Center);
+        if !more.is_empty() {
+            let open = self.viewer.more_tabs;
+            let menu = column(more.iter().map(|tab| {
+                let tab = *tab;
+                semantic(
+                    iced::widget::button(text(tab.label()).size(size::BODY))
+                        .width(Length::Fill)
+                        .padding([space::XS, space::SM])
+                        .style(iced::widget::button::text)
+                        .on_press(on(ViewerMessage::Tab(tab))),
+                )
+                .role(role::MenuItem)
+                .name(tab.label())
+                .into()
+            }))
+            .spacing(space::XXS);
+            let trigger = parts::icon_toggle(
+                "More tabs",
+                lucide!(ChevronDown),
+                None,
+                Some(on(ViewerMessage::MoreTabs(!open))),
+                open,
+            );
+            bar = bar.push(
+                iced_cube::overlay::popover(trigger, menu)
+                    .open(open)
+                    .on_dismiss(on(ViewerMessage::MoreTabs(false)))
+                    .width(Length::Fixed(160.0))
+                    .padding(space::XS),
+            );
+        }
+        parts::strip(bar.push(parts::icon_action(
+            "Hide details",
+            lucide!(PanelBottomClose),
+            hint("Show or hide the details"),
+            Some(on(ViewerMessage::ToggleDetails)),
+        )))
     }
 
     /// The folded dock: one strip that opens it again.
@@ -626,13 +692,13 @@ impl<'a> Steps<'a> {
                 "Steps appear here as the test runs.",
                 None,
             ),
-            (DetailTab::Call, Some(step), _) => call_tab(step),
+            (DetailTab::Call, Some(step), _) => call_tab(step, self.property_room()),
             (DetailTab::Log, Some(step), _) => log_tab(step),
             (DetailTab::Tasks, Some(step), _) => tasks_tab(step),
             (DetailTab::Messages, Some(step), _) => messages_tab(step),
             (DetailTab::State, Some(step), _) => state_tab(step),
             (DetailTab::Tree, Some(step), _) => self.tree_tab(step),
-            (DetailTab::Source, Some(step), _) => source_tab(step),
+            (DetailTab::Source, Some(step), _) => source_tab(step, &self.theme),
         };
         let panel = semantic(
             container(content)
@@ -674,31 +740,46 @@ impl<'a> Steps<'a> {
             }
         };
         let picked: Element<'a, Message> = match &self.viewer.picked {
-            None => parts::empty(
-                lucide!(Crosshair),
-                "Pick a node",
-                "Press P, then click the snapshot to get the best locator for what is there.",
-                Some(parts::hinted(
+            None => row![
+                parts::hinted(
                     "Pick locator",
                     Some(lucide!(Crosshair)),
                     Variant::Primary,
                     hint("Pick a locator"),
                     Some(on(ViewerMessage::TogglePicking)),
-                )),
-            ),
+                ),
+                parts::quiet("then click the snapshot for the best locator there."),
+            ]
+            .spacing(space::SM)
+            .align_y(Alignment::Center)
+            .wrap()
+            .into(),
             Some(picked) => super::others::locators(picked),
         };
         scrollable(
-            column![
-                parts::eyebrow("Try a locator"),
-                field,
-                matches,
-                parts::rule(),
-                parts::eyebrow("Picked node"),
-                picked,
-            ]
+            // A picked node comes first, so its locators show without scrolling; until then
+            // the field for typing one does.
+            if self.viewer.picked.is_some() {
+                column![
+                    parts::eyebrow("Picked node"),
+                    picked,
+                    parts::rule(),
+                    parts::eyebrow("Try a locator"),
+                    field,
+                    matches,
+                ]
+            } else {
+                column![
+                    parts::eyebrow("Try a locator"),
+                    field,
+                    matches,
+                    parts::rule(),
+                    parts::eyebrow("Picked node"),
+                    picked,
+                ]
+            }
             .spacing(space::SM)
-            .padding(iced::Padding::default().right(space::MD)),
+            .padding(parts::SCROLL_END),
         )
         .height(Length::Fill)
         .into()
@@ -890,23 +971,38 @@ impl<'a> Steps<'a> {
     }
 }
 
-/// The labels at the ends of the filmstrip: virtual time when it moved, step numbers when
-/// every step ran at the same instant.
+/// Whether virtual time moved during the steps, so their durations say something; when every
+/// step took no virtual time the duration column is left out rather than reading `0 ms`.
 #[must_use]
-pub(crate) fn scale_labels(steps: &[StepModel]) -> (String, String) {
-    let Some(last) = steps.last() else {
-        return (String::new(), String::new());
-    };
-    let first = steps
-        .first()
-        .map_or(last.step.virtual_start, |s| s.step.virtual_start);
-    if last.step.virtual_end > first {
-        return (duration(first), duration(last.step.virtual_end));
+pub(crate) fn timed(steps: &[StepModel]) -> bool {
+    steps.iter().any(|s| s.duration().as_millis() > 0)
+}
+
+/// How many of the detail tabs fit in a strip `width` wide beside its two buttons; the rest
+/// go in the overflow menu. The selected tab always shows, in the last place if need be.
+#[must_use]
+pub(crate) fn tabs_that_fit(width: f32, selected: DetailTab) -> (Vec<DetailTab>, Vec<DetailTab>) {
+    let tab_width = |tab: DetailTab| tab.label().chars().count() as f32 * size::BODY * 0.6 + 20.0;
+    let mut room = width - 2.0 * 36.0 - 2.0 * space::SM;
+    let mut shown = Vec::new();
+    let mut more = Vec::new();
+    for tab in DetailTab::ALL {
+        let needed = tab_width(tab);
+        if more.is_empty() && needed <= room {
+            room -= needed;
+            shown.push(tab);
+        } else {
+            more.push(tab);
+        }
     }
-    if steps.len() == 1 {
-        return ("Step 1".to_owned(), String::new());
+    if more.contains(&selected) {
+        more.retain(|t| *t != selected);
+        if let Some(last) = shown.pop() {
+            more.insert(0, last);
+        }
+        shown.push(selected);
     }
-    ("Step 1".to_owned(), format!("Step {}", steps.len()))
+    (shown, more)
 }
 
 /// What the outline colours mean, for the marks the snapshot draws.
@@ -970,36 +1066,33 @@ fn failure_block(failure: &str) -> Element<'_, Message> {
     .into()
 }
 
-fn call_tab(step: &StepModel) -> Element<'_, Message> {
+fn call_tab(step: &StepModel, room: f32) -> Element<'_, Message> {
     let location = step.location();
     let mut page = column![].spacing(space::MD);
     if let Some(failure) = step.failure() {
         page = page.push(failure_block(failure));
     }
     let mut lines = column![
-        parts::property("Call", step.label.clone(), true),
+        parts::property_in("Call", step.label.clone(), true, room),
         parts::property(
             "Result",
             if step.failed() { "Failed" } else { "Passed" },
             false
         ),
-        parts::property("Started", duration(step.step.virtual_start), true),
+        parts::property("Started at", duration(step.step.virtual_start), true),
         parts::property("Took", duration(step.duration()), true),
-        parts::property(
+        parts::property_in(
             "Source",
             format!("{}:{}", location.file, location.line),
-            true
+            true,
+            room
         ),
     ];
     if let Some(locator) = step.locator() {
-        let code = text(locator.to_owned())
-            .size(size::CODE)
-            .font(MONO)
-            .wrapping(Wrapping::None);
         lines = lines.push(parts::property_with(
             "Locator",
             locator.to_owned(),
-            container(code).clip(true).into(),
+            parts::clipped(locator, room - 32.0, size::CODE, true, None),
             Some(parts::inline_icon(
                 "Copy locator",
                 lucide!(Copy),
@@ -1025,7 +1118,7 @@ fn call_tab(step: &StepModel) -> Element<'_, Message> {
         false,
     ));
     page = page.push(lines);
-    scrollable(page.padding(iced::Padding::default().right(space::MD)))
+    scrollable(page.padding(parts::SCROLL_END))
         .height(Length::Fill)
         .into()
 }
@@ -1077,7 +1170,7 @@ fn next_call(next: &PausedAt) -> Element<'_, Message> {
             false,
         ));
     }
-    scrollable(lines.padding(iced::Padding::default().right(space::MD)))
+    scrollable(lines.padding(parts::SCROLL_END))
         .height(Length::Fill)
         .into()
 }
@@ -1248,7 +1341,7 @@ fn state_tab(step: &StepModel) -> Element<'_, Message> {
     parts::code("State diff", column(lines).into())
 }
 
-fn source_tab(step: &StepModel) -> Element<'_, Message> {
+fn source_tab<'a>(step: &'a StepModel, theme: &iced::Theme) -> Element<'a, Message> {
     let location = step.location();
     let place = format!("{}:{}:{}", location.file, location.line, location.column);
     let Some(source) = &step.source else {
@@ -1259,37 +1352,17 @@ fn source_tab(step: &StepModel) -> Element<'_, Message> {
             None,
         );
     };
-    let lines = source.around(6, 6).into_iter().map(|(number, line)| {
-        let current = number == source.line;
-        let body = row![
-            text(format!("{number:>4}"))
-                .size(size::CODE)
-                .font(MONO)
-                .style(style::muted),
-            text(line.to_owned()).size(size::CODE).font(MONO),
-        ]
-        .spacing(space::MD);
-        let line: Element<'_, Message> = container(body)
-            .width(Length::Fill)
-            .padding([1.0, space::XS])
-            .style(style::row(current, false, Tone::Neutral))
-            .into();
-        if current {
-            semantic(line)
-                .role(role::Row)
-                .name(source.current().unwrap_or_default().to_owned())
-                .selected(true)
-                .into()
-        } else {
-            line
-        }
-    });
+    let lines: Vec<(u32, String)> = source
+        .around(6, 6)
+        .into_iter()
+        .map(|(number, line)| (number, line.to_owned()))
+        .collect();
     column![
         text(place)
             .size(size::CAPTION)
             .font(MONO)
             .style(style::muted),
-        parts::code("Source", column(lines).into()),
+        parts::code_view("Source", lines, Some(source.line), theme),
     ]
     .spacing(space::XS)
     .into()
