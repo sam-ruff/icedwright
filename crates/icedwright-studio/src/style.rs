@@ -151,8 +151,8 @@ pub fn app(theme: &Theme) -> container::Style {
     }
 }
 
-/// A raised panel: lighter than the page in dark themes, white with a soft shadow on the
-/// tinted page in light ones.
+/// A raised panel: lighter than the page in dark themes, white on the tinted page in light
+/// ones, with a hairline edge in both.
 pub fn panel(theme: &Theme) -> container::Style {
     let tokens = Tokens::of(theme);
     let background = surface(&tokens);
