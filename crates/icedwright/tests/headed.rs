@@ -93,7 +93,16 @@ fn answer(listener: &UnixListener) -> std::io::Result<Seen> {
         let message: serde_json::Value = serde_json::from_slice(&frame.payload)?;
         let kind = message["type"].as_str().unwrap_or_default().to_owned();
         match kind.as_str() {
-            "hello" => seen.hello = Some(message),
+            "hello" => {
+                if message["frame"] == true {
+                    let boot = read_frame(&mut stream)
+                        .filter(|png| png.kind == FrameKind::Binary)
+                        .filter(|png| png.payload.starts_with(b"\x89PNG"))
+                        .map_or("hello with a bad frame", |_| "boot frame");
+                    seen.log.push(boot.to_owned());
+                }
+                seen.hello = Some(message);
+            }
             "paused" => {
                 reply(&mut stream, "continue")?;
                 seen.log.push(kind);
@@ -157,7 +166,14 @@ fn step_mode_pauses_before_every_step_and_streams_each_frame() -> icedwright::Re
     assert_eq!(
         seen.log,
         [
-            "paused", "step+png", "paused", "step+png", "paused", "step+png", "finished"
+            "boot frame",
+            "paused",
+            "step+png",
+            "paused",
+            "step+png",
+            "paused",
+            "step+png",
+            "finished"
         ]
     );
     Ok(())
@@ -229,7 +245,10 @@ fn a_headed_run_in_slow_motion_traces_the_same_as_a_headless_one() -> icedwright
         .expect("the harness never greeted the stand-in studio");
     assert_eq!(hello["step_mode"], false);
     assert_eq!(hello["slow_mo_ms"], 250);
-    assert_eq!(seen.log.first().map(String::as_str), Some("step+png"));
+    assert_eq!(
+        seen.log.get(..2),
+        Some(["boot frame".to_owned(), "step+png".to_owned()].as_slice())
+    );
     assert_eq!(seen.log.last().map(String::as_str), Some("finished"));
     assert!(
         !seen.log.iter().any(|kind| kind == "paused"),

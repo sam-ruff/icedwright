@@ -85,6 +85,65 @@ fn a_failing_last_step_writes_its_trace() -> icedwright::Result {
     Ok(())
 }
 
+/// Sets 1, 2 and 3, then expects text that never appears.
+fn count_then_fail(mode: TraceMode, dir: &std::path::Path) -> icedwright::Result<TraceReader> {
+    let mut h = harness(mode, dir)?;
+    for value in 1..=3 {
+        h.dispatch(Message::Set(value))?;
+    }
+    assert!(expect(h.get_by_text("9")).to_be_visible().is_err());
+    drop(h);
+    let written = traces(dir);
+    let [path] = written.as_slice() else {
+        return Err(icedwright::Error::other(std::io::Error::other(format!(
+            "expected one trace, found {written:?}"
+        ))));
+    };
+    Ok(TraceReader::open(path)?)
+}
+
+#[test]
+fn a_failing_trace_keeps_every_steps_own_frame() -> icedwright::Result {
+    let reader = count_then_fail(TraceMode::OnFailure, &out("every-frame"))?;
+    let steps = reader.steps();
+    assert_eq!(steps.len(), 4);
+    let mut previous = None;
+    let mut seen = Vec::new();
+    for step in steps {
+        let Some(after) = step.frame_after else {
+            panic!("step {} has no frame after", step.index.get());
+        };
+        assert!(
+            step.frame_before.is_some(),
+            "step {} has no frame before",
+            step.index.get()
+        );
+        if previous.is_some() {
+            assert_eq!(
+                step.frame_before, previous,
+                "a step's frame before is the last one's after"
+            );
+        }
+        previous = Some(after);
+        seen.push(after);
+    }
+    seen.dedup();
+    assert_eq!(
+        seen.len(),
+        3,
+        "each set draws its own frame; the failed expect draws none"
+    );
+    Ok(())
+}
+
+#[test]
+fn on_failure_and_always_record_the_same_trace() -> icedwright::Result {
+    let failing = count_then_fail(TraceMode::OnFailure, &out("same-on-failure"))?;
+    let always = count_then_fail(TraceMode::Always, &out("same-always"))?;
+    assert_eq!(icedwright_trace::compare(&failing, &always)?, None);
+    Ok(())
+}
+
 #[test]
 fn always_mode_writes_a_passing_test() -> icedwright::Result {
     let dir = out("always");

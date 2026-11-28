@@ -42,9 +42,87 @@ struct Pending {
     end: VirtualDuration,
     messages: Vec<Message>,
     tree: Option<String>,
-    frame: Option<Arc<Frame>>,
+    frame: Option<FrameKey>,
     outcome: StepOutcome,
     real: RealSpan,
+}
+
+/// A frame in a [`FrameStore`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FrameKey(usize);
+
+#[derive(Debug)]
+enum Kept {
+    Raw(Arc<Frame>),
+    Encoded(Png),
+}
+
+/// The frames a trace keeps while its test runs. They stay raw, so a passing test never pays
+/// for encoding, until the raw bytes pass `limit`; then the oldest are encoded to PNG, so a
+/// long test's memory stays bounded. PNG encoding is pure, so when a frame is encoded never
+/// changes the trace.
+#[derive(Debug)]
+struct FrameStore {
+    frames: Vec<Kept>,
+    raw_bytes: u64,
+    limit: u64,
+    oldest_raw: usize,
+}
+
+impl FrameStore {
+    fn new(limit: u64) -> Self {
+        Self {
+            frames: Vec::new(),
+            raw_bytes: 0,
+            limit,
+            oldest_raw: 0,
+        }
+    }
+
+    fn push(&mut self, frame: Arc<Frame>) -> FrameKey {
+        let key = FrameKey(self.frames.len());
+        self.raw_bytes = self.raw_bytes.saturating_add(raw_len(&frame));
+        self.frames.push(Kept::Raw(frame));
+        self.encode_oldest();
+        key
+    }
+
+    fn png(&self, key: FrameKey) -> Option<Png> {
+        match self.frames.get(key.0)? {
+            Kept::Raw(frame) => Png::encode(frame).ok(),
+            Kept::Encoded(png) => Some(png.clone()),
+        }
+    }
+
+    fn encode_oldest(&mut self) {
+        while self.raw_bytes > self.limit && self.oldest_raw < self.frames.len() {
+            let index = self.oldest_raw;
+            self.oldest_raw += 1;
+            let Some(kept) = self.frames.get_mut(index) else {
+                continue;
+            };
+            let Kept::Raw(frame) = kept else {
+                continue;
+            };
+            let Ok(png) = Png::encode(frame) else {
+                continue;
+            };
+            self.raw_bytes = self.raw_bytes.saturating_sub(raw_len(frame));
+            *kept = Kept::Encoded(png);
+        }
+    }
+
+    #[cfg(test)]
+    fn raw_count(&self) -> usize {
+        self.frames
+            .iter()
+            .filter(|kept| matches!(kept, Kept::Raw(_)))
+            .count()
+    }
+}
+
+fn raw_len(frame: &Frame) -> u64 {
+    u64::try_from(frame.rgba().len()).unwrap_or(u64::MAX)
 }
 
 /// One test's trace while it runs.
@@ -55,11 +133,12 @@ pub(crate) struct TraceRecorder {
     real_start: Instant,
     boot: Option<BootInstant>,
     boot_tree: String,
-    boot_frame: Option<Arc<Frame>>,
+    boot_frame: Option<FrameKey>,
     windows: Vec<(u64, Logical<icedwright_types::Size>)>,
     scale: icedwright_types::ScaleFactor,
     steps: Vec<Pending>,
-    last_frame: Option<Arc<Frame>>,
+    frames: FrameStore,
+    last_frame: Option<FrameKey>,
     last_failure: Option<String>,
     widget_ids: BTreeMap<usize, usize>,
     /// Output directories whose paths failure messages may name.
@@ -147,10 +226,6 @@ fn trace_path(config: &TraceConfig, trace_dir: Option<PathBuf>) -> PathBuf {
     }
 }
 
-fn png(frame: Option<&Arc<Frame>>) -> Option<Png> {
-    frame.and_then(|frame| Png::encode(frame).ok())
-}
-
 impl TraceRecorder {
     /// Starts a trace from what the app shows at boot, or nothing when tracing is off.
     pub(crate) fn start<P: TestProgram>(
@@ -180,18 +255,22 @@ impl TraceRecorder {
             .tree()
             .map(|tree| tree_yaml(&tree, &mut widget_ids))
             .unwrap_or_default();
-        let boot_frame = match config.trace_mode() {
-            TraceMode::Always => harness.trace_frame(config.frame_policy(), true),
-            _ => None,
-        };
+        let mut frames = FrameStore::new(config.size_cap().get());
+        let boot_frame = harness
+            .trace_frame(config.frame_policy(), true)
+            .map(|frame| frames.push(frame));
+        if boot_frame.is_some() {
+            harness.traced_generation = Some(harness.generation);
+        }
         Some(Self {
             config: config.clone(),
             path: trace_path(config, trace_dir),
             real_start: harness.hang.now(),
             boot: BootInstant::from_std(&harness.clock.epoch().into_std()),
             boot_tree,
-            last_frame: boot_frame.clone(),
+            last_frame: boot_frame,
             boot_frame,
+            frames,
             windows: harness
                 .set
                 .windows
@@ -216,23 +295,6 @@ impl TraceRecorder {
     pub(crate) fn will_write(&self, panicking: bool) -> bool {
         let passed = !panicking && self.last_failure.is_none();
         self.config.trace_mode().writes(passed)
-    }
-
-    /// Under `on-failure`, steps keep no frames while the test runs, so the frame after the
-    /// last step is rendered when the trace is written.
-    pub(crate) fn needs_final_frame(&self) -> bool {
-        self.config.trace_mode() == TraceMode::OnFailure
-            && self.config.frame_policy() != FramePolicy::None
-    }
-
-    pub(crate) fn set_final_frame(&mut self, frame: Option<Arc<Frame>>) {
-        if let Some(last) = self.steps.last_mut() {
-            last.frame = frame;
-        }
-    }
-
-    pub(crate) fn frame_policy(&self) -> FramePolicy {
-        self.config.frame_policy()
     }
 
     /// Writes the trace if the mode asks for it.
@@ -272,27 +334,29 @@ impl TraceRecorder {
         let start = TraceStart {
             boot: self.boot,
             tree: self.boot_tree,
-            frame: png(self.boot_frame.as_ref()),
+            frame: self.boot_frame.and_then(|key| self.frames.png(key)),
         };
         let mut writer = TraceWriter::new(meta, &self.config, start);
         for (ordinal, size) in self.windows {
             let window = writer.ordinal(RawWindowId(ordinal));
             writer.meta_mut().windows.push(WindowMeta { window, size });
         }
-        let mut previous: Option<Arc<Frame>> = self.boot_frame;
+        let mut previous = self.boot_frame;
         for pending in self.steps {
-            let _ = write_pending(&mut writer, pending, &mut previous);
+            let _ = write_pending(&mut writer, pending, &self.frames, &mut previous);
         }
         Some(writer)
     }
 }
 
-/// Writes one recorded step. A frame is stored only when it differs from `previous`, the
-/// last one stored, and its PNG is returned.
+/// Writes one recorded step. A frame is encoded only when it differs from `previous`, the
+/// last one written, and its PNG is returned; otherwise the writer shows the step with the
+/// unchanged frame.
 fn write_pending(
     writer: &mut TraceWriter,
     pending: Pending,
-    previous: &mut Option<Arc<Frame>>,
+    frames: &FrameStore,
+    previous: &mut Option<FrameKey>,
 ) -> Option<Png> {
     let mut step = writer.begin_step(pending.kind, pending.location, pending.start);
     for message in pending.messages {
@@ -315,12 +379,11 @@ fn write_pending(
     if let Some(tree) = pending.tree {
         step.tree(tree);
     }
-    let changed = match (&pending.frame, &*previous) {
-        (Some(frame), Some(before)) => !Arc::ptr_eq(frame, before),
-        (Some(_), None) => true,
-        (None, _) => false,
-    };
-    let stored = changed.then(|| png(pending.frame.as_ref())).flatten();
+    let changed = pending.frame.is_some() && pending.frame != *previous;
+    let stored = pending
+        .frame
+        .filter(|_| changed)
+        .and_then(|key| frames.png(key));
     if let Some(frame) = &stored {
         step.frame(frame.clone());
     }
@@ -338,7 +401,8 @@ pub(crate) struct HeadedStream {
     session: HeadedSession,
     writer: TraceWriter,
     widget_ids: BTreeMap<usize, usize>,
-    previous: Option<Arc<Frame>>,
+    frames: FrameStore,
+    previous: Option<FrameKey>,
     last_failure: Option<String>,
     real_start: Instant,
 }
@@ -383,12 +447,19 @@ impl<P: TestProgram> Harness<P> {
             .values()
             .min_by_key(|state| state.ordinal)
             .map_or(1.0, |state| state.info.scale_factor.get());
+        // Headed frames are sent as soon as they are drawn, so they are encoded at once.
+        let mut frames = FrameStore::new(0);
+        let boot_key = self
+            .trace_frame(FramePolicy::EveryStep, true)
+            .map(|frame| frames.push(frame));
+        let boot_png = boot_key.and_then(|key| frames.png(key));
         let hello = Hello {
             test,
             mode,
             slow_mo,
             scale,
             answer_within,
+            boot_frame: boot_png.as_ref().map(Png::as_bytes),
         };
         let Some(session) = HeadedSession::start(link, hello) else {
             return;
@@ -410,14 +481,15 @@ impl<P: TestProgram> Harness<P> {
         let start = TraceStart {
             boot: BootInstant::from_std(&self.clock.epoch().into_std()),
             tree,
-            frame: None,
+            frame: boot_png,
         };
         let config = TraceConfig::new().frames(FramePolicy::EveryStep);
         self.headed = Some(HeadedStream {
             session,
             writer: TraceWriter::new(meta, &config, start),
             widget_ids,
-            previous: None,
+            frames,
+            previous: boot_key,
             last_failure: None,
             real_start: self.hang.now(),
         });
@@ -473,11 +545,16 @@ impl<P: TestProgram> Harness<P> {
             end: ended.since_boot(),
             messages,
             tree: tree.map(|tree| tree_yaml(&tree, &mut headed.widget_ids)),
-            frame,
+            frame: frame.map(|frame| headed.frames.push(frame)),
             outcome,
             real,
         };
-        let png = write_pending(&mut headed.writer, pending, &mut headed.previous);
+        let png = write_pending(
+            &mut headed.writer,
+            pending,
+            &headed.frames,
+            &mut headed.previous,
+        );
         let stalled = headed.writer.last_step().cloned().and_then(|step| {
             headed
                 .session
@@ -525,16 +602,12 @@ impl<P: TestProgram> Harness<P> {
 
     /// Writes the trace, if the test's outcome asks for one.
     pub(crate) fn finish_trace(&mut self) {
-        let Some(mut trace) = self.trace.take() else {
+        let Some(trace) = self.trace.take() else {
             return;
         };
         let panicking = std::thread::panicking();
         if !trace.will_write(panicking) {
             return;
-        }
-        if trace.needs_final_frame() {
-            let frame = self.trace_frame(trace.frame_policy(), true);
-            trace.set_final_frame(frame);
         }
         trace.finish(panicking);
     }
@@ -632,16 +705,16 @@ impl<P: TestProgram> Harness<P> {
             return;
         };
         let tree = tree.map(|tree| tree_yaml(&tree, &mut trace.widget_ids));
-        let frame = if trace.config.trace_mode() != TraceMode::Always {
-            None
-        } else if self.traced_generation == Some(self.generation) {
-            trace.last_frame.clone()
+        // Every mode records frames the same way; they differ only in what is written.
+        let frame = if self.traced_generation == Some(self.generation) {
+            trace.last_frame
         } else {
             self.trace_frame(trace.config.frame_policy(), kind.is_action())
+                .map(|frame| trace.frames.push(frame))
         };
         if frame.is_some() {
             self.traced_generation = Some(self.generation);
-            trace.last_frame = frame.clone();
+            trace.last_frame = frame;
         }
         let outcome = match result {
             Ok(_) => {
@@ -706,6 +779,39 @@ mod tests {
         fn view(&self) -> Element<'_, String> {
             column![text_input("Field", &self.typed).on_input(|typed| typed)].into()
         }
+    }
+
+    fn solid(shade: u8) -> std::result::Result<Arc<Frame>, Box<dyn std::error::Error>> {
+        let size = icedwright_types::units::Physical::new(icedwright_types::Size::new(4, 4));
+        let scale = icedwright_types::ScaleFactor::ONE;
+        Ok(Arc::new(Frame::new(vec![shade; 64], size, scale)?))
+    }
+
+    #[test]
+    fn frames_stay_raw_until_they_pass_the_limit_then_the_oldest_are_encoded()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let mut store = FrameStore::new(128);
+        let keys: Vec<FrameKey> = (0..4)
+            .map(|shade| Ok(store.push(solid(shade)?)))
+            .collect::<std::result::Result<_, Box<dyn std::error::Error>>>(
+        )?;
+        assert_eq!(store.raw_count(), 2, "two 64-byte frames fit 128 bytes");
+        for (shade, key) in keys.into_iter().enumerate() {
+            let expected = Png::encode(solid(u8::try_from(shade)?)?.as_ref())?;
+            assert_eq!(store.png(key), Some(expected), "frame {shade}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_zero_limit_encodes_every_frame_at_once()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let mut store = FrameStore::new(0);
+        let key = store.push(solid(7)?);
+        assert_eq!(store.raw_count(), 0);
+        assert_eq!(store.png(key), Some(Png::encode(solid(7)?.as_ref())?));
+        assert_eq!(store.png(FrameKey(9)), None);
+        Ok(())
     }
 
     #[test]

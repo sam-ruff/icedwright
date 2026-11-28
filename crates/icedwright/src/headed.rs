@@ -69,6 +69,7 @@ enum Outgoing<'a> {
         step_mode: bool,
         slow_mo_ms: Option<u64>,
         scale: f32,
+        frame: bool,
     },
     Paused {
         next: Option<&'a str>,
@@ -132,6 +133,8 @@ pub(crate) struct Hello<'a> {
     pub(crate) scale: f32,
     /// How long studio may take to acknowledge a step; `None` waits without a bound.
     pub(crate) answer_within: Option<Duration>,
+    /// The frame at boot, as PNG, which is the first step's frame before.
+    pub(crate) boot_frame: Option<&'a [u8]>,
 }
 
 /// How long studio may take to answer: the hang window, plus the slow-motion time studio
@@ -163,8 +166,9 @@ impl HeadedSession {
                 step_mode: session.step_mode,
                 slow_mo_ms,
                 scale: hello.scale,
+                frame: hello.boot_frame.is_some(),
             },
-            None,
+            hello.boot_frame,
         );
         session.link.is_some().then_some(session)
     }
@@ -386,6 +390,7 @@ mod tests {
             slow_mo: Some(Duration::from_millis(250)),
             scale: 1.0,
             answer_within: Some(BOUND),
+            boot_frame: None,
         }
     }
 
@@ -420,6 +425,32 @@ mod tests {
             .returning(|_| Ok(()));
         let session = HeadedSession::start(Box::new(link), hello(Headed::Step));
         assert!(session.is_some_and(|s| s.connected()));
+    }
+
+    #[test]
+    fn hello_carries_the_boot_frame_so_the_first_step_has_a_frame_before() {
+        let mut link = MockHeadedLink::new();
+        link.expect_send()
+            .withf(|bytes| {
+                let mut kinds = Vec::new();
+                let mut rest = bytes;
+                while let Some((frame, used)) = WireFrame::decode(rest).unwrap() {
+                    kinds.push((frame.kind, frame.payload));
+                    rest = rest.get(used..).unwrap();
+                }
+                let [(FrameKind::Json, json), (FrameKind::Binary, png)] = kinds.as_slice() else {
+                    return false;
+                };
+                let message: serde_json::Value = serde_json::from_slice(json).unwrap();
+                message["type"] == "hello" && message["frame"] == true && png == b"boot"
+            })
+            .times(1)
+            .returning(|_| Ok(()));
+        let hello = Hello {
+            boot_frame: Some(b"boot"),
+            ..hello(Headed::Watch)
+        };
+        assert!(HeadedSession::start(Box::new(link), hello).is_some());
     }
 
     #[test]
