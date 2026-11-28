@@ -305,7 +305,8 @@ jobs:
   release:
     name: Start release
     needs: [lint, deps, compile_fail, test, determinism, package, site]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Off until the owner sets the repository variable RELEASES to "on" (docs/plan/ci-release.md).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.RELEASES == 'on'
     runs-on: [self-hosted, sophie]
     timeout-minutes: 5
     permissions:
@@ -324,7 +325,8 @@ jobs:
   pages:
     name: Deploy docs site
     needs: [lint, deps, compile_fail, test, determinism, package, site]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Off until Pages is enabled for GitHub Actions and the repository variable PAGES is "on".
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PAGES == 'on'
     runs-on: [self-hosted, sophie]
     timeout-minutes: 15
     permissions:

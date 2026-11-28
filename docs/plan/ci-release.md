@@ -71,8 +71,10 @@ env:
 | `display` | tests that need a real window, under a headless display server, as a matrix over Wayland and X11 (below) |
 | `package` | `cargo package --locked` for each published crate, and a listing check |
 | `site` | docs check, strict Zensical build, lychee offline, Playwright at desktop and mobile widths (`docs-site.md`) |
-| `release` | push to `main` only, after the gating jobs: dispatches `release.yml` with the tested SHA. `permissions: actions: write` |
-| `pages` | push to `main` only, after the gating jobs: deploys the `site` artefact. `permissions: pages: write, id-token: write`, environment `github-pages` |
+| `release` | push to `main` only, after the gating jobs, and only while the repository variable `RELEASES` is `on`: dispatches `release.yml` with the tested SHA. `permissions: actions: write` |
+| `pages` | push to `main` only, after the gating jobs, and only while the repository variable `PAGES` is `on` (Pages must be enabled with GitHub Actions as its source): deploys the `site` artefact. `permissions: pages: write, id-token: write`, environment `github-pages` |
+
+Both variables are unset until the owner turns them on, so a green `main` publishes nothing before the first crates are published by hand and Pages exists.
 
 The gating jobs are `lint`, `deps`, `compile_fail`, `test`, `determinism`, `package` and `site`. There is no separate MSRV job: `rust-version` is the pinned toolchain, so every job above is the MSRV check. `display` joins them once the owner confirms the apt assumption below; until then it runs on every push and pull request but is left out of `release` and `pages`' `needs`.
 
