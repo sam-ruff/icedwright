@@ -63,9 +63,16 @@ fn png_of(frame: Option<&FrameImage>) -> Result<Option<icedwright_trace::Png>, S
 /// the source each step names.
 pub fn headed_trace(run: &HeadedRun) -> Result<Vec<u8>, StudioError> {
     use icedwright_trace::{RealSpan, TraceConfig, TraceMeta, TraceStart, TraceWriter};
+    let scale = run
+        .boot_frame
+        .iter()
+        .chain(run.steps.iter().filter_map(|s| s.frame_after.as_ref()))
+        .find_map(|frame| icedwright_types::ScaleFactor::try_from(frame.scale).ok())
+        .unwrap_or_default();
     let meta = TraceMeta {
         test: run.test.clone(),
         failure: run.failure.clone(),
+        scale_factor: scale,
         ..TraceMeta::default()
     };
     let start = TraceStart {
@@ -211,6 +218,39 @@ mod tests {
     use super::*;
     use crate::fixture;
     use crate::model::TraceModel;
+
+    #[test]
+    fn a_headed_run_saved_as_a_trace_keeps_the_scale_of_its_frames() -> Result<(), StudioError> {
+        let mut model = TraceModel::load(fixture::trace_bytes()?)?;
+        for step in &mut model.steps {
+            for frame in [&mut step.frame_before, &mut step.frame_after]
+                .into_iter()
+                .flatten()
+            {
+                frame.scale = 2.0;
+            }
+        }
+        let first = model
+            .steps
+            .first()
+            .ok_or(StudioError::NotBuilt("fixture has steps"))?;
+        let run = HeadedRun {
+            test: "ui::adds".to_owned(),
+            failure: None,
+            boot_frame: first.frame_before.clone(),
+            boot_tree: std::sync::Arc::clone(&first.tree_before),
+            steps: model.steps.clone(),
+        };
+        let saved = TraceModel::load(headed_trace(&run)?)?;
+        assert_eq!(saved.meta.scale_factor.get(), 2.0);
+        let scale = saved
+            .steps
+            .first()
+            .and_then(|s| s.frame_after.as_ref())
+            .map(|f| f.scale);
+        assert_eq!(scale, Some(2.0));
+        Ok(())
+    }
 
     #[test]
     fn a_headed_run_saved_as_a_trace_opens_with_the_same_steps_and_frames()
