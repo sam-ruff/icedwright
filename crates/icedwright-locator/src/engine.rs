@@ -325,15 +325,18 @@ impl Context<'_> {
                 Step::AsRole(narrow) => {
                     let role = narrow.role().unwrap_or(Role::Unknown);
                     let mut mapped = Vec::new();
+                    let mut mismatched = Vec::new();
                     for id in set {
                         match self.narrow(id, role) {
                             Some(target) if !mapped.contains(&target) => mapped.push(target),
                             Some(_) => {}
-                            None => {
-                                dropped_here += 1;
-                                dropped.push((id, role));
-                            }
+                            None => mismatched.push((id, role)),
                         }
+                    }
+                    dropped_here = mismatched.len();
+                    // A role mismatch explains an empty result only when nothing narrowed.
+                    if mapped.is_empty() {
+                        dropped.extend(mismatched);
                     }
                     mapped.retain(|id| {
                         self.tree

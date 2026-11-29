@@ -474,6 +474,14 @@ fn into_role_maps_to_content_named_ancestors() {
         &get_by_test_id("new-item").into_role::<role::CheckBox>(),
     );
     assert_eq!(all.steps[1].dropped_for_role, 1);
+    // One text maps to a checkbox and one does not; the pick after it is what finds nothing.
+    let picked = resolve(
+        &tree,
+        &get_by_text(TextMatch::regex("^(Buy milk|3)$"))
+            .into_role::<role::CheckBox>()
+            .nth(4),
+    );
+    assert!(matches!(picked, Err(Error::NotFound { .. })), "{picked:?}");
 
     let mismatch = TreeBuilder::window("W")
         .child(role::CheckBox, "Other words", |c| {
