@@ -14,6 +14,7 @@ use iced::{
     Border, Color, Element, Event, Length, Rectangle, Size, Theme, Vector, keyboard, mouse,
 };
 use iced_cube::theme::{Tokens, mix};
+use icedwright_insight::marks;
 use icedwright_types::{Point, Rect};
 
 use crate::frame::FrameImage;
@@ -21,9 +22,7 @@ use crate::frame::FrameImage;
 /// How close to the divider a press grabs it.
 const GRAB: f32 = 8.0;
 /// The gap kept around the frame inside the widget.
-const INSET: f32 = 8.0;
-/// The action point marker's radius.
-const MARKER: f32 = 6.0;
+const INSET: f32 = 4.0;
 /// How far one wheel line pans a zoomed frame.
 const LINE: f32 = 48.0;
 /// How opaque an overlay such as a diff is over the frame.
@@ -63,11 +62,17 @@ impl Outline {
     }
 }
 
-/// The colour each mark is drawn in.
+/// A colour of [`marks`] as iced draws it.
+fn rgba([r, g, b, a]: [u8; 4]) -> Color {
+    Color::from_rgba8(r, g, b, f32::from(a) / 255.0)
+}
+
+/// The colour each mark is drawn in. The step's target takes the red the CLI's frames use
+/// as well, since it is drawn over the app rather than studio.
 #[must_use]
 pub fn mark_colour(tokens: &Tokens, mark: Mark) -> Color {
     match mark {
-        Mark::Target => tokens.destructive,
+        Mark::Target => rgba(marks::RED),
         Mark::Hovered => mix(tokens.primary, tokens.background, 0.35),
         Mark::Picked => tokens.primary,
         Mark::Match | Mark::Closest => tokens.warning,
@@ -310,26 +315,43 @@ impl<'a, Message> Compare<'a, Message> {
 
 /// A dark pill with `label` in it, its right edge at `anchor` and its bottom just above it,
 /// kept inside `bounds`.
+/// Where a badge `size` goes for a step on `target` (the frame's top-left corner when there
+/// is none), inside `room`: under the target from its left edge, or over it when there is
+/// no room under it, so it covers the target's neighbours as little as it can.
+#[must_use]
+pub fn badge_place(target: Option<Rectangle>, size: Size, room: Rectangle) -> Rectangle {
+    const GAP: f32 = 4.0;
+    let target = target.unwrap_or(Rectangle::new(room.position(), Size::ZERO));
+    let below = target.y + target.height + GAP;
+    let y = if below + size.height <= room.y + room.height {
+        below
+    } else {
+        target.y - GAP - size.height
+    };
+    let fit = |start: f32, at: f32, length: f32, room: f32| {
+        at.clamp(start, (start + room - length).max(start))
+    };
+    Rectangle {
+        x: fit(room.x, target.x, size.width, room.width),
+        y: fit(room.y, y, size.height, room.height),
+        width: size.width,
+        height: size.height,
+    }
+}
+
 fn draw_badge(
     renderer: &mut iced::Renderer,
     tokens: &Tokens,
-    anchor: iced::Point,
+    target: Option<Rectangle>,
     label: &str,
-    bounds: Rectangle,
+    room: Rectangle,
 ) {
     use iced::advanced::text::Renderer as _;
     const SIZE: f32 = 12.0;
     let width = label.chars().count() as f32 * SIZE * 0.6 + 16.0;
     let height = SIZE + 10.0;
-    let x = (anchor.x - width).clamp(bounds.x, (bounds.x + bounds.width - width).max(bounds.x));
-    let y = (anchor.y - height - 4.0)
-        .clamp(bounds.y, (bounds.y + bounds.height - height).max(bounds.y));
-    let pill = Rectangle {
-        x,
-        y,
-        width,
-        height,
-    };
+    let pill = badge_place(target, Size::new(width, height), room);
+    let bounds = room;
     let (fill, ink) = if tokens.is_dark {
         (tokens.foreground, tokens.background)
     } else {
@@ -505,7 +527,7 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
                         bounds: from_frame(outline.rect, fitted, size),
                         border: Border {
                             color: colour,
-                            width: 2.0,
+                            width: marks::OUTLINE_WIDTH,
                             radius: 2.0.into(),
                         },
                         ..renderer::Quad::default()
@@ -550,33 +572,33 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
             }
             if let Some(point) = self.point {
                 let centre = at(point);
+                let red = rgba(marks::RED);
                 // The ripple of the press, then the press itself.
                 circle(
                     renderer,
                     centre,
-                    MARKER * 2.2,
+                    marks::RIPPLE,
                     Color {
-                        a: 0.15,
-                        ..tokens.destructive
+                        a: marks::RIPPLE_FILL,
+                        ..red
                     },
-                    tokens.destructive,
-                    1.5,
+                    red,
+                    marks::RIPPLE_EDGE,
                 );
                 circle(
                     renderer,
                     centre,
-                    MARKER,
-                    tokens.destructive,
-                    Color::WHITE,
-                    2.0,
+                    marks::DOT,
+                    red,
+                    rgba(marks::EDGE),
+                    marks::DOT_EDGE,
                 );
             }
-            if let Some((on, label)) = &self.badge {
-                let anchor = on.map_or(iced::Point::new(fitted.x + 8.0, fitted.y + 8.0), |rect| {
-                    let r = from_frame(rect, fitted, size);
-                    iced::Point::new(r.x + r.width, r.y)
-                });
-                draw_badge(renderer, &tokens, anchor, label, bounds);
+            if let Some((on, label)) = &self.badge
+                && let Some(room) = fitted.intersection(&bounds)
+            {
+                let target = on.map(|rect| from_frame(rect, fitted, size));
+                draw_badge(renderer, &tokens, target, label, room.shrink(4.0));
             }
         });
     }
@@ -740,6 +762,23 @@ mod tests {
     }
 
     #[test]
+    fn a_badge_sits_under_its_target_inside_the_frame() {
+        let room = area();
+        let pill = Size::new(80.0, 20.0);
+        let field = Rectangle::new(iced::Point::new(120.0, 100.0), Size::new(200.0, 30.0));
+        let under = badge_place(Some(field), pill, room);
+        assert_eq!((under.x, under.y), (120.0, 134.0));
+
+        let low = Rectangle::new(iced::Point::new(460.0, 420.0), Size::new(100.0, 20.0));
+        let over = badge_place(Some(low), pill, room);
+        assert_eq!((over.x, over.y), (420.0, 396.0));
+        assert!(room.contains(over.position()) && over.x + over.width <= room.x + room.width);
+
+        let corner = badge_place(None, pill, room);
+        assert_eq!((corner.x, corner.y), (100.0, 54.0));
+    }
+
+    #[test]
     fn a_wide_frame_fits_the_width_centred() {
         let fitted = fit(icedwright_types::Size::new(800.0, 400.0), area());
         assert_eq!(
@@ -791,12 +830,15 @@ mod tests {
     #[test]
     fn the_stage_keeps_a_gap_and_never_goes_negative() {
         let inside = stage(area());
-        assert_eq!((inside.x, inside.width), (108.0, 384.0));
+        assert_eq!(
+            (inside.x, inside.width),
+            (100.0 + INSET, 400.0 - 2.0 * INSET)
+        );
         let tiny = stage(Rectangle {
             x: 0.0,
             y: 0.0,
-            width: 10.0,
-            height: 10.0,
+            width: INSET,
+            height: INSET,
         });
         assert_eq!((tiny.width, tiny.height), (0.0, 0.0));
     }

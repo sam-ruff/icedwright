@@ -262,7 +262,8 @@ impl Default for Viewer {
             filter: String::new(),
             narrow: NarrowPane::Snapshot,
             panes: split_pane::State::new(0.3).min(Extent::Pixels(280.0), Extent::Pixels(360.0)),
-            details: split_pane::State::new(0.7).min(Extent::Pixels(200.0), Extent::Pixels(120.0)),
+            // The details keep room for four property rows; the snapshot takes the rest.
+            details: split_pane::State::new(0.8).min(Extent::Pixels(200.0), Extent::Pixels(150.0)),
             details_open: true,
             zoom: None,
             more_tabs: false,
@@ -281,7 +282,8 @@ pub struct Shown<'a> {
     pub tree: Option<&'a Arc<SemanticTree>>,
     /// The point the action used, on the action snapshot: a mouse press, never a key.
     pub point: Option<Point>,
-    /// Where the mouse rests in the frame shown, from the last pointer action up to it.
+    /// Where the mouse is in the frame shown, for a mouse step only: where the last pointer
+    /// action left it before the step, or where the step pressed after it.
     pub cursor: Option<Point>,
     /// The key chord or text a keyboard step entered, and the node it went to.
     pub badge: Option<(Option<icedwright_types::Rect>, String)>,
@@ -356,11 +358,11 @@ impl Viewer {
         } else {
             caption
         };
-        let before_step = crate::model::pointer_before(steps, index);
         let cursor = match self.snapshot {
-            SnapshotTab::Before => before_step,
+            _ if !step.uses_pointer() => None,
+            SnapshotTab::Before => crate::model::pointer_before(steps, index),
             SnapshotTab::Action => None,
-            SnapshotTab::After | SnapshotTab::Compare => step.action_point().or(before_step),
+            SnapshotTab::After | SnapshotTab::Compare => step.action_point(),
         };
         let badge = (self.snapshot != SnapshotTab::Before)
             .then(|| step.marker())
@@ -544,6 +546,21 @@ impl Viewer {
 /// `next`. Places follow time, but every step is kept at least half an even share from the
 /// one before, so steps at the same instant stay apart and each can be picked.
 fn anchors(steps: &[StepModel], next: bool) -> (Vec<(u128, f32)>, Option<f32>) {
+    let (points, next_place, _) = anchors_and_breaks(steps, next);
+    (points, next_place)
+}
+
+/// The stretches of the ruler where a step was pushed along to keep it apart from the one
+/// before, each a start and an end 0 to 1: there time does not run evenly, so the ruler marks
+/// them as breaks.
+#[must_use]
+pub fn ruler_breaks(steps: &[StepModel], next: bool) -> Vec<(f32, f32)> {
+    anchors_and_breaks(steps, next).2
+}
+
+type Anchors = (Vec<(u128, f32)>, Option<f32>, Vec<(f32, f32)>);
+
+fn anchors_and_breaks(steps: &[StepModel], next: bool) -> Anchors {
     let count = steps.len() + usize::from(next);
     let first = steps
         .first()
@@ -561,10 +578,17 @@ fn anchors(steps: &[StepModel], next: bool) -> (Vec<(u128, f32)>, Option<f32>) {
         if end == 0 { 0.0 } else { t as f32 / end as f32 }
     };
     let mut points: Vec<(u128, f32)> = Vec::with_capacity(steps.len() + 1);
+    let mut breaks: Vec<(f32, f32)> = Vec::new();
     let mut previous: Option<f32> = None;
     for step in steps {
         let t = step.step.virtual_start.as_millis().saturating_sub(first);
         let place = previous.map_or(raw(t), |p| raw(t).max(p + gap));
+        if end > 0
+            && let Some(p) = previous
+            && raw(t) < p + gap - f32::EPSILON
+        {
+            breaks.push((p, place));
+        }
         points.push((t, place));
         previous = Some(place);
     }
@@ -579,7 +603,11 @@ fn anchors(steps: &[StepModel], next: bool) -> (Vec<(u128, f32)>, Option<f32>) {
     let scale = if scale <= f32::EPSILON { 1.0 } else { scale };
     points.push((end, end_place));
     let points = points.into_iter().map(|(t, p)| (t, p / scale)).collect();
-    (points, next_place.map(|p| p / scale))
+    let breaks = breaks
+        .into_iter()
+        .map(|(a, b)| (a / scale, b / scale))
+        .collect();
+    (points, next_place.map(|p| p / scale), breaks)
 }
 
 /// Where each step sits along the filmstrip, 0 to 1: by when it started in virtual time,
@@ -691,6 +719,46 @@ mod tests {
         let numbered = ruler_marks(&steps, true);
         assert_eq!(numbered.first().map(|m| m.1.as_str()), Some("1"));
         assert_eq!(ruler_marks(&[], false), [(0.0, "0 ms".to_owned())]);
+        assert_eq!(ruler_breaks(&steps, true), []);
+        Ok(())
+    }
+
+    #[test]
+    fn the_mouse_is_drawn_only_on_mouse_steps() -> Result<(), StudioError> {
+        let steps = TraceModel::load(crate::fixture::trace_bytes()?)?.steps;
+        let fill = steps.iter().position(|s| s.label.starts_with("fill"));
+        let click = steps.iter().position(|s| s.label.starts_with("click"));
+        let (Some(fill), Some(click)) = (fill, click) else {
+            return Err(StudioError::Trace(
+                "the fixture has no fill or click".to_owned(),
+            ));
+        };
+        let mut viewer = Viewer::default();
+        for tab in SnapshotTab::ALL {
+            viewer.snapshot = tab;
+            viewer.selected = fill;
+            assert_eq!(viewer.shown(&steps).cursor, None, "{tab:?}");
+        }
+        viewer.snapshot = SnapshotTab::After;
+        viewer.selected = click;
+        assert!(viewer.shown(&steps).cursor.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn steps_at_one_instant_are_spread_and_marked_as_a_break() -> Result<(), StudioError> {
+        let mut steps = TraceModel::load(crate::fixture::trace_bytes()?)?.steps;
+        steps.truncate(3);
+        let times = [(0, 0), (0, 0), (0, 1000)];
+        for (step, (start, end)) in steps.iter_mut().zip(times) {
+            step.step.virtual_start = icedwright_types::VirtualDuration::from_millis(start);
+            step.step.virtual_end = icedwright_types::VirtualDuration::from_millis(end);
+        }
+        let at = positions(&steps, false);
+        let breaks = ruler_breaks(&steps, false);
+        assert_eq!(breaks.len(), 2, "{breaks:?}");
+        assert_eq!(breaks.first().map(|b| b.0), at.first().copied());
+        assert_eq!(breaks.last().map(|b| b.1), at.get(2).copied());
         Ok(())
     }
 }

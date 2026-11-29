@@ -88,19 +88,14 @@ impl Studio {
                 Tone::Neutral,
             ));
         }
-        let selected = headed.viewer.selected;
-        let status_line = if test.steps.is_empty() {
+        let status_line = if test.steps.is_empty() && test.paused.is_none() {
             self.listener_status(width)
         } else {
-            format!(
-                "Step {} of {}  ·  {}",
-                selected + 1,
+            headed_step_status(
+                headed.viewer.selected,
                 test.steps.len(),
-                if headed.follow {
-                    "following"
-                } else {
-                    "reviewing"
-                }
+                test.paused.is_some(),
+                headed.follow,
             )
         };
         let (module, name) = super::trace::split_test(&test.test);
@@ -605,6 +600,19 @@ impl Studio {
     }
 }
 
+/// The status bar's place for a headed test with `ran` steps behind it, counted as the step
+/// list counts them: a paused test's next step is one of them, and is the one shown while
+/// following.
+fn headed_step_status(selected: usize, ran: usize, paused: bool, follow: bool) -> String {
+    let total = ran + usize::from(paused);
+    if follow && paused {
+        return format!("Step {total} of {total}  ·  waiting to run");
+    }
+    let place = (selected + 1).min(total.max(1));
+    let mode = if follow { "following" } else { "reviewing" };
+    format!("Step {place} of {total}  ·  {mode}")
+}
+
 /// A binary's heading in the tests tree: a chevron that folds it, its name and how its tests
 /// went.
 fn binary_row<'a>(
@@ -777,4 +785,29 @@ fn connected_row(
     .name(test.test.as_str())
     .selected(active)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::headed_step_status;
+
+    #[test]
+    fn the_status_bar_counts_steps_as_the_list_does() {
+        assert_eq!(
+            headed_step_status(0, 1, true, true),
+            "Step 2 of 2  ·  waiting to run"
+        );
+        assert_eq!(
+            headed_step_status(0, 1, true, false),
+            "Step 1 of 2  ·  reviewing"
+        );
+        assert_eq!(
+            headed_step_status(2, 3, false, true),
+            "Step 3 of 3  ·  following"
+        );
+        assert_eq!(
+            headed_step_status(0, 0, true, true),
+            "Step 1 of 1  ·  waiting to run"
+        );
+    }
 }

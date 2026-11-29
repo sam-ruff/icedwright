@@ -1,27 +1,23 @@
 //! The marks `trace step --frame action` draws on a frame: an outline around what the step
-//! acted on and a cross at the point it pressed, as studio's Action tab shows them.
+//! acted on and the press at the point it used, in the style studio's snapshot draws them
+//! ([`icedwright_insight::marks`]).
 
 use icedwright_insight::InsightError;
 use icedwright_insight::frame::Rgba;
+use icedwright_insight::marks::{
+    DOT, DOT_EDGE, EDGE, OUTLINE_WIDTH, RED, RIPPLE, RIPPLE_EDGE, RIPPLE_FILL,
+};
 use icedwright_trace::Png;
 use icedwright_types::units::{Physical, ScaleFactor};
 use icedwright_types::{Frame, Point, Rect, Size};
 
 use crate::error::CliError;
 
-/// The outline's colour, an opaque magenta that no app's theme is likely to use.
-pub const OUTLINE: [u8; 4] = [236, 0, 140, 255];
+/// The outline's colour.
+pub const OUTLINE: [u8; 4] = RED;
 
-/// The cross's colour, an orange that shows on the blues and greys apps use for controls.
-pub const CROSS: [u8; 4] = [255, 110, 0, 255];
-
-/// The outline's and the cross's width, in logical pixels.
-const STROKE: f32 = 2.0;
-
-/// How far each arm of the cross reaches from its point, in logical pixels.
-const ARM: f32 = 8.0;
-
-fn put(rgba: &mut Rgba, x: i64, y: i64, colour: [u8; 4]) {
+/// Lays `colour` over the pixel at `alpha`, 0 to 1.
+fn blend(rgba: &mut Rgba, x: i64, y: i64, colour: [u8; 4], alpha: f32) {
     let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
         return;
     };
@@ -34,15 +30,50 @@ fn put(rgba: &mut Rgba, x: i64, y: i64, colour: [u8; 4]) {
     else {
         return;
     };
-    if let Some(pixel) = rgba.pixels.get_mut(index..index + 4) {
-        pixel.copy_from_slice(&colour);
+    let Some(pixel) = rgba.pixels.get_mut(index..index + 4) else {
+        return;
+    };
+    for (channel, value) in pixel.iter_mut().zip(colour).take(3) {
+        let mixed = f32::from(*channel) * (1.0 - alpha) + f32::from(value) * alpha;
+        *channel = mixed.round().clamp(0.0, 255.0) as u8;
+    }
+    if let Some(a) = pixel.get_mut(3) {
+        *a = (*a).max((alpha * 255.0).round() as u8);
     }
 }
 
 fn fill(rgba: &mut Rgba, x: (i64, i64), y: (i64, i64), colour: [u8; 4]) {
     for py in y.0..y.1 {
         for px in x.0..x.1 {
-            put(rgba, px, py, colour);
+            blend(rgba, px, py, colour, 1.0);
+        }
+    }
+}
+
+/// A disc of `radius` around `centre`, both in physical pixels: `inside` at `alpha` within
+/// it and a ring of `edge` `width` wide at its rim.
+fn disc(
+    rgba: &mut Rgba,
+    centre: (f32, f32),
+    radius: f32,
+    (inside, alpha): ([u8; 4], f32),
+    (edge, width): ([u8; 4], f32),
+) {
+    let reach = radius.ceil() as i64 + 1;
+    let (cx, cy) = (centre.0.round() as i64, centre.1.round() as i64);
+    for py in cy - reach..=cy + reach {
+        for px in cx - reach..=cx + reach {
+            let dx = px as f32 + 0.5 - centre.0;
+            let dy = py as f32 + 0.5 - centre.1;
+            let distance = (dx * dx + dy * dy).sqrt();
+            if distance > radius {
+                continue;
+            }
+            if distance > radius - width {
+                blend(rgba, px, py, edge, 1.0);
+            } else if alpha > 0.0 {
+                blend(rgba, px, py, inside, alpha);
+            }
         }
     }
 }
@@ -51,10 +82,10 @@ fn physical(value: f32, scale: f32) -> i64 {
     (value * scale).round() as i64
 }
 
-/// Draws `outline` and a cross at `point`, both in logical pixels, onto `rgba` drawn at
+/// Draws `outline` and the press at `point`, both in logical pixels, onto `rgba` drawn at
 /// `scale`. The outline lies inside the rectangle, so its top-left pixel is the rectangle's.
 pub fn mark(rgba: &mut Rgba, scale: f32, outline: Option<Rect>, point: Option<Point>) {
-    let stroke = physical(STROKE, scale).max(1);
+    let stroke = physical(OUTLINE_WIDTH, scale).max(1);
     if let Some(rect) = outline {
         let (left, top) = (physical(rect.x, scale), physical(rect.y, scale));
         let right = physical(rect.x + rect.width, scale);
@@ -65,20 +96,20 @@ pub fn mark(rgba: &mut Rgba, scale: f32, outline: Option<Rect>, point: Option<Po
         fill(rgba, (right - stroke, right), (top, bottom), OUTLINE);
     }
     if let Some(point) = point {
-        let (x, y) = (physical(point.x, scale), physical(point.y, scale));
-        let arm = physical(ARM, scale);
-        let half = stroke / 2;
-        fill(
+        let centre = (point.x * scale, point.y * scale);
+        disc(
             rgba,
-            (x - arm, x + arm + 1),
-            (y - half, y - half + stroke),
-            CROSS,
+            centre,
+            RIPPLE * scale,
+            (RED, RIPPLE_FILL),
+            (RED, RIPPLE_EDGE * scale),
         );
-        fill(
+        disc(
             rgba,
-            (x - half, x - half + stroke),
-            (y - arm, y + arm + 1),
-            CROSS,
+            centre,
+            DOT * scale,
+            (RED, 1.0),
+            (EDGE, DOT_EDGE * scale),
         );
     }
 }
@@ -133,12 +164,23 @@ mod tests {
     }
 
     #[test]
-    fn a_cross_off_the_frame_draws_only_what_fits() {
+    fn the_press_is_a_red_dot_with_a_white_edge_inside_a_faint_ripple() {
+        let mut rgba = blank();
+        mark(&mut rgba, 1.0, None, Some(Point::new(20.0, 10.0)));
+        assert_eq!(at(&rgba, 20, 10), RED, "the dot");
+        assert_eq!(at(&rgba, 25, 10), EDGE, "the dot's edge");
+        let ripple = at(&rgba, 28, 10);
+        assert!(ripple[0] > 0 && ripple[0] < RED[0], "{ripple:?}");
+        assert_eq!(at(&rgba, 32, 10), RED, "the ripple's ring");
+        assert_eq!(at(&rgba, 39, 0), [0; 4], "outside is left alone");
+    }
+
+    #[test]
+    fn a_press_off_the_frame_draws_only_what_fits() {
         let mut rgba = blank();
         mark(&mut rgba, 1.0, None, Some(Point::new(0.0, 0.0)));
-        assert_eq!(at(&rgba, 0, 0), CROSS);
-        assert_eq!(at(&rgba, 8, 0), CROSS);
-        assert_eq!(at(&rgba, 9, 5), [0; 4]);
+        assert_eq!(at(&rgba, 0, 0), RED);
+        assert_eq!(at(&rgba, 30, 15), [0; 4]);
     }
 
     #[test]

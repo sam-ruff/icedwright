@@ -166,7 +166,7 @@ The change: two generic components in iced-cube's `data` group, each with its do
 
 Why: studio, the trace viewer, needs both, and iced-cube's rule is that generic widgets live there.
 
-Before it lands: studio carries private stand-ins, a step list with a slider and two images side by side, inside `icedwright-studio`, and deletes them when iced-cube releases the components. Studio does not ship a release with the stand-ins and the real components both present.
+Before it lands: studio carries private stand-ins, a step list with a slider and two images side by side, inside `icedwright-studio`, and deletes them when iced-cube releases the components. Studio does not ship a release with the stand-ins and the real components both present. The same change exports iced-cube's single-line text that ends in a measured ellipsis, which its tables use privately; studio carries a copy for its action list until then.
 
 ## `upstream.toml`
 

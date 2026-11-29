@@ -58,7 +58,7 @@ Without flags it prints step `N` in full, as studio's detail tabs show it: the c
 
 `--tree` prints the semantic tree once the step settled as the YAML the trace stores, with bounds and ids, after a comment line with what changed; `--before` prints the tree before the step instead. `icedwright/trace-tree/1` is `{"file", "step", "moment", "diff", "yaml"}`, with `diff` shaped as `tree_diff` above.
 
-`--frame` writes one frame as a PNG to `--out`, creating its directory, and prints the path, so an agent can look at the image. `before` and `after` are the frames as the trace keeps them; `action` is the frame before the step with what it acted on outlined in magenta (or, when its locator found nothing, the node the failure names as closest) and an orange cross where it pressed, which is studio's Action tab without the key and text badges. A step that kept no frame of that kind exits 1. `icedwright/trace-frame/1` is `{"file", "step", "frame", "path", "width", "height", "scale", "outline", "point"}`, with the size in physical pixels.
+`--frame` writes one frame as a PNG to `--out`, creating its directory, and prints the path, so an agent can look at the image. `before` and `after` are the frames as the trace keeps them; `action` is the frame before the step with what it acted on outlined in red (or, when its locator found nothing, the node the failure names as closest) and, for a mouse step, a red dot in a faint ripple where it pressed: studio's Action tab, drawn in the same style, without the key and text badges. A step that kept no frame of that kind exits 1. `icedwright/trace-frame/1` is `{"file", "step", "frame", "path", "width", "height", "scale", "outline", "point"}`, with the size in physical pixels.
 
 ## `trace locate`
 

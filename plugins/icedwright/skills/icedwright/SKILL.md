@@ -110,10 +110,12 @@ cargo icedwright tests run <filter> --json              # run headless; failing 
 cargo icedwright trace show <trace> --json              # outcome, failure reason, closest node, every step
 cargo icedwright trace step <trace> <n> --json          # one step: call, log, attempts, tasks, messages, source
 cargo icedwright trace step <trace> <n> --tree          # the semantic tree after the step, as YAML
-cargo icedwright trace step <trace> <n> --frame action --out /tmp/step.png   # the frame it acted on, outlined
+cargo icedwright trace step <trace> <n> --frame action --out /tmp/step.png   # the frame it acted on, outlined, with the press marked
 cargo icedwright trace locate <trace> <n> --at x,y --json   # locators for the node at a point
 cargo icedwright trace query <trace> <n> '<selector>' --json  # what a selector matches, with bounds
 ```
+
+In the icedwright repository, `cargo test -p examples-todo --test studio_demo` writes a trace with every kind of step to try these on, `target/icedwright/traces/examples-todo/the_studio_demo.iwtrace`.
 
 Steps are numbered from 1, as `trace show` lists them; every `--json` report has a versioned `schema` field. Start with `trace show`, read the failing step with `trace step`, look at its `--frame action` PNG and its `--tree`, then use `trace query` to test a fixed locator against the tree before changing the test, and `trace locate` to get the recommended locator for what is on screen. `tests run` exits 3 when a test failed and `trace query` exits 4 when a selector does not parse. `cargo icedwright review list --json` lists pending visual snapshots with the paths of their actual, expected and diff images, and `coverage show --json` reads a coverage report. The [Command line](https://sam-ruff.github.io/icedwright/reference/command-line/) reference has every field.
 

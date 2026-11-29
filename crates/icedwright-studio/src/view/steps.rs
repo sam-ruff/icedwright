@@ -29,7 +29,8 @@ use crate::studio::Message;
 use crate::style::{self, MONO, Tone, metric, size, space};
 use crate::viewer::{DetailTab, NarrowPane, SnapshotTab, Viewer, ViewerMessage};
 use crate::widgets::compare::{Mark, Outline, compare, mark_colour};
-use crate::widgets::timeline::{Tick, ruler, thumb_width, thumbnails};
+use crate::widgets::ellipsis::ellipsis;
+use crate::widgets::timeline::{Tick, ruler, thumbnails};
 
 /// What the headed view shows in place of a step: the frame the test shows now and, while it
 /// is paused, the node its next step names.
@@ -135,9 +136,9 @@ impl<'a> Steps<'a> {
             ticks.push(Tick::Next);
             frames.push(None);
         }
-        let inset = thumb_width(&frames) / 2.0;
         let places = crate::viewer::positions(self.steps, next);
         let marks = crate::viewer::ruler_marks(self.steps, next);
+        let breaks = crate::viewer::ruler_breaks(self.steps, next);
         // The slider's value is where the selected step sits along the ruler, 0 to 1.
         let at = places
             .get(self.viewer.selected)
@@ -147,19 +148,20 @@ impl<'a> Steps<'a> {
             .then_some(self.viewer.selected)
             .or(self.showing_next().then_some(self.steps.len()));
         let select = move |i: usize| on(ViewerMessage::Select(i));
-        let strip = thumbnails(frames, ticks.clone(), places.clone(), selected, select)
-            .inset(inset)
+        let strip = thumbnails(frames, ticks.clone(), selected, select)
+            .inset(space::MD)
             .hovered(self.viewer.preview)
             .on_hover(move |i| on(ViewerMessage::Preview(i)));
         let track = semantic(
             ruler(ticks, places, marks, selected, select)
+                .breaks(breaks)
                 .hovered(self.viewer.preview)
                 .on_hover(move |i| on(ViewerMessage::Preview(i))),
         )
         .role(role::Slider)
         .name("Timeline")
         .range(f64::from(at), 0.0..=1.0);
-        column![strip, container(track).padding([0.0, inset])].into()
+        column![strip, container(track).padding([0.0, space::XL])].into()
     }
 
     fn actions(&self) -> Element<'a, Message> {
@@ -179,7 +181,7 @@ impl<'a> Steps<'a> {
             .map(|(index, step)| self.action_row(index, step, width))
             .collect();
         if let Some(next) = self.next {
-            items.push(self.next_row(next, width));
+            items.push(self.next_row(next));
         }
         let none: Element<'a, Message> = if self.steps.is_empty() {
             container(parts::quiet("No steps yet"))
@@ -265,7 +267,8 @@ impl<'a> Steps<'a> {
         let failed = step.failed();
         let tone = if failed { Tone::Danger } else { Tone::Neutral };
         let glyph = match step.category {
-            Category::Action => lucide!(MousePointerClick),
+            Category::Action if step.uses_pointer() => lucide!(MousePointerClick),
+            Category::Action => lucide!(Keyboard),
             Category::Expect => lucide!(Eye),
             Category::Advance => lucide!(Timer),
             Category::Task => lucide!(Workflow),
@@ -273,18 +276,11 @@ impl<'a> Steps<'a> {
             Category::Other => lucide!(Activity),
         };
         let (verb, rest) = step.title();
-        // The verb and assertion stay whole; the selector gives way first.
+        // The verb and assertion stay whole where they can; the selector takes what is left,
+        // measured, and gives way first.
         let timed = timed(self.steps);
         let chrome = if timed { ROW_CHROME } else { ROW_CHROME - 56.0 };
         let room = (width - chrome).max(40.0);
-        let verb_chars = parts::chars_in(room, size::BODY, false);
-        let verb_width = verb.chars().count().min(verb_chars) as f32 * size::BODY * 0.55;
-        let rest_chars = parts::chars_in(room - verb_width - space::SM, size::CODE, true);
-        let rest = if rest_chars < 4 {
-            String::new()
-        } else {
-            parts::ellipsize(&rest, rest_chars)
-        };
         let mut line = row![
             text(format!("{}", index + 1))
                 .size(size::CAPTION)
@@ -292,19 +288,11 @@ impl<'a> Steps<'a> {
                 .style(style::muted)
                 .width(Length::Fixed(20.0)),
             parts::toned_icon(glyph, 14.0, tone),
-            text(parts::ellipsize(&verb, verb_chars.max(4)))
-                .size(size::BODY)
-                .font(iced_cube::theme::semibold())
-                .wrapping(Wrapping::None),
-            container(
-                text(rest)
-                    .size(size::CODE)
-                    .font(MONO)
-                    .style(style::toned(Tone::Info))
-                    .wrapping(Wrapping::None),
-            )
-            .width(Length::Fill)
-            .clip(true),
+            container(ellipsis(verb, size::BODY, iced_cube::theme::semibold()).shrink())
+                .max_width(room),
+            container(ellipsis(rest, size::CODE, MONO).colour(|theme| Tone::Info.colour(theme)),)
+                .width(Length::Fill)
+                .clip(true),
         ]
         .spacing(space::SM)
         .align_y(Alignment::Center);
@@ -349,9 +337,8 @@ impl<'a> Steps<'a> {
     }
 
     /// The step a paused test waits before, after the steps that ran.
-    fn next_row(&self, next: &'a PausedAt, width: f32) -> Element<'a, Message> {
+    fn next_row(&self, next: &'a PausedAt) -> Element<'a, Message> {
         let label = next.label.clone().unwrap_or_else(|| "next step".to_owned());
-        let chars = parts::chars_in((width - ROW_CHROME + 56.0).max(40.0), size::BODY, false);
         let line = row![
             text(format!("{}", self.steps.len() + 1))
                 .size(size::CAPTION)
@@ -359,12 +346,11 @@ impl<'a> Steps<'a> {
                 .style(style::muted)
                 .width(Length::Fixed(20.0)),
             parts::toned_icon(lucide!(Pause), 14.0, Tone::Warning),
-            container(
-                text(parts::ellipsize(&label, chars))
-                    .size(size::BODY)
-                    .font(iced_cube::theme::semibold())
-                    .wrapping(Wrapping::None),
-            )
+            container(ellipsis(
+                label.clone(),
+                size::BODY,
+                iced_cube::theme::semibold()
+            ))
             .width(Length::Fill)
             .clip(true),
             text("next")
@@ -701,7 +687,9 @@ impl<'a> Steps<'a> {
         let content: Element<'a, Message> = match (self.viewer.tab, step, self.next) {
             (DetailTab::Locator, _, _) => self.locator_tab(),
             (DetailTab::Attachments, _, _) => self.attachments_tab(),
-            (DetailTab::Call, _, Some(next)) if self.showing_next() => next_call(next),
+            (DetailTab::Call, _, Some(next)) if self.showing_next() => {
+                next_call(next, self.property_room())
+            }
             (_, None, _) => parts::empty(
                 lucide!(ListChecks),
                 "No step selected",
@@ -1135,29 +1123,25 @@ fn call_tab(step: &StepModel, room: f32) -> Element<'_, Message> {
 }
 
 /// The Call tab while a headed test waits: the step it will run next.
-fn next_call(next: &PausedAt) -> Element<'_, Message> {
-    let mut lines = column![parts::property(
+fn next_call(next: &PausedAt, room: f32) -> Element<'_, Message> {
+    let mut lines = column![parts::property_in(
         "Next",
         next.label.clone().unwrap_or_else(|| "next step".to_owned()),
-        true
+        true,
+        room
     )]
     .spacing(0);
-    lines = lines.push(parts::property("State", "Paused before it runs", false));
-    if let Some(at) = &next.next {
-        lines = lines.push(parts::property("Source", at.clone(), true));
-    }
+    lines = lines.push(parts::property_in(
+        "State",
+        "Paused before it runs",
+        false,
+        room,
+    ));
     if let Some(locator) = &next.locator {
         lines = lines.push(parts::property_with(
             "Locator",
             locator.clone(),
-            container(
-                text(locator.clone())
-                    .size(size::CODE)
-                    .font(MONO)
-                    .wrapping(Wrapping::None),
-            )
-            .clip(true)
-            .into(),
+            parts::clipped(locator, room - 28.0, size::CODE, true, None),
             Some(parts::inline_icon(
                 "Copy locator",
                 lucide!(Copy),
@@ -1165,7 +1149,7 @@ fn next_call(next: &PausedAt) -> Element<'_, Message> {
             )),
         ));
     }
-    lines = lines.push(parts::property(
+    lines = lines.push(parts::property_in(
         "Resolves to",
         if next.target.is_some() {
             "the node outlined on the live frame"
@@ -1173,12 +1157,17 @@ fn next_call(next: &PausedAt) -> Element<'_, Message> {
             "nothing on screen yet"
         },
         false,
+        room,
     ));
+    if let Some(at) = &next.next {
+        lines = lines.push(parts::property_in("Source", at.clone(), true, room));
+    }
     if next.depth > 0 {
-        lines = lines.push(parts::property(
+        lines = lines.push(parts::property_in(
             "Depth",
             format!("inside a step, {} deep", next.depth),
             false,
+            room,
         ));
     }
     scrollable(lines.padding(parts::SCROLL_END))

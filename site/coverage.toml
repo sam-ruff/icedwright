@@ -254,6 +254,10 @@ path = "icedwright_insight::locate"
 page = "reference/studio.md"
 
 [[module]]
+path = "icedwright_insight::marks"
+page = "reference/studio.md"
+
+[[module]]
 path = "icedwright_insight::runner"
 page = "reference/studio.md"
 

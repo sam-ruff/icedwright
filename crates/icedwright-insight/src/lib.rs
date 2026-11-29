@@ -18,6 +18,7 @@ pub mod failure;
 pub mod fixture;
 pub mod frame;
 pub mod locate;
+pub mod marks;
 pub mod runner;
 pub mod step;
 pub mod trace;
