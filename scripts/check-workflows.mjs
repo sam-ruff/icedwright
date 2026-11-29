@@ -26,10 +26,55 @@ function expression(text) {
     .trim();
 }
 
+// Splits `text` at `operator` where it is outside parentheses and quotes.
+function topLevel(text, operator) {
+  const parts = [];
+  let depth = 0;
+  let quoted = false;
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === "'") quoted = !quoted;
+    if (quoted) continue;
+    if (c === "(") depth += 1;
+    if (c === ")") depth -= 1;
+    if (depth === 0 && text.startsWith(operator, i)) {
+      parts.push(text.slice(start, i).trim());
+      start = i + operator.length;
+      i += operator.length - 1;
+    }
+  }
+  parts.push(text.slice(start).trim());
+  return parts;
+}
+
+// `text` without parentheses that wrap all of it.
+function unwrap(text) {
+  const inner = text.trim();
+  if (!inner.startsWith("(")) return inner;
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < inner.length; i += 1) {
+    const c = inner[i];
+    if (c === "'") quoted = !quoted;
+    if (quoted) continue;
+    if (c === "(") depth += 1;
+    if (c === ")") depth -= 1;
+    if (depth === 0) return i === inner.length - 1 ? unwrap(inner.slice(1, -1)) : inner;
+  }
+  return inner;
+}
+
+// Guarded when the guard, or a push-only test, must hold: it is the whole condition or one of
+// its top-level `&&` terms, so no `||` can get round it.
 function guarded(condition) {
-  const text = expression(condition);
-  if (text.includes(GUARD)) return true;
-  return /github\.event_name == 'push'/.test(text) && !text.includes("||");
+  const text = unwrap(expression(condition));
+  if (text === GUARD) return true;
+  if (topLevel(text, "||").length > 1) return false;
+  return topLevel(text, "&&").some((term) => {
+    const inner = unwrap(term);
+    return inner === GUARD || inner === "github.event_name == 'push'";
+  });
 }
 
 export function checkRunsOn(where, runsOn) {
