@@ -21,6 +21,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::collect::Recording;
+use super::keys::KeyHub;
 use super::tasks::{TaskEvent, TaskHub};
 use crate::wire::to_iced;
 
@@ -78,6 +79,13 @@ pub enum Effect {
         /// Key presses, releases and modifier changes.
         events: Vec<WireEvent>,
     },
+}
+
+fn iced_status(status: WireStatus) -> iced_core::event::Status {
+    match status {
+        WireStatus::Captured => iced_core::event::Status::Captured,
+        WireStatus::Ignored => iced_core::event::Status::Ignored,
+    }
 }
 
 fn is_key_event(event: &WireEvent) -> bool {
@@ -165,6 +173,7 @@ pub struct ProbeState {
     highlight: BTreeMap<window::Id, Rect>,
     os_keyboard: BTreeSet<ClientId>,
     os_keyboard_support: Result<(), String>,
+    keys: Arc<KeyHub>,
 }
 
 const EMPTY: &[(u64, Event)] = &[];
@@ -202,7 +211,16 @@ impl ProbeState {
             os_keyboard_support: Err(
                 "this app was built without the probe's os-keyboard feature".to_owned()
             ),
+            keys: KeyHub::global(),
         }
+    }
+
+    /// Publishes the key events the roots deliver on `keys` instead of the process-wide hub
+    /// [`synthetic_keys`](super::synthetic_keys) reads.
+    #[must_use]
+    pub fn with_keys(mut self, keys: Arc<KeyHub>) -> Self {
+        self.keys = keys;
+        self
     }
 
     /// Whether clients may send keys through the OS keyboard, and why not.
@@ -509,6 +527,12 @@ impl ProbeState {
         cursors: Vec<CursorReading>,
     ) -> Vec<Effect> {
         if let Some(feed) = self.feeds.get_mut(&window) {
+            for (seq, event) in feed.events.iter().filter(|(seq, _)| *seq <= through) {
+                let Some((_, status)) = statuses.iter().find(|(s, _)| s == seq) else {
+                    continue;
+                };
+                self.keys.publish(window, event, iced_status(*status));
+            }
             feed.events.retain(|(seq, _)| *seq > through);
         }
         let mut effects = self.bump();
@@ -1723,5 +1747,56 @@ mod tests {
         assert!(call(&mut state, 1, 2, keys).is_empty());
         assert_eq!(state.feed(a).events.len(), 1);
         assert!(!state.feed(a).os_keyboard);
+    }
+
+    #[test]
+    fn delivered_keys_reach_key_listeners_with_their_status_and_pointer_events_do_not() {
+        use futures::{FutureExt, StreamExt};
+        use iced_core::event::Status;
+        use iced_program::futures::subscription;
+
+        let hub = Arc::new(KeyHub::new());
+        let mut listener = hub.subscribe();
+        let mut state = state().with_keys(Arc::clone(&hub));
+        hello(&mut state, 1);
+        let (a, _) = two_windows(&mut state);
+        let input = Input {
+            window: WindowOrdinal(0),
+            events: vec![
+                WireEvent::CursorMoved {
+                    position: Point::new(5.0, 5.0),
+                },
+                key(true),
+                key(false),
+            ],
+            guard: None,
+        };
+        assert!(call(&mut state, 1, 2, input).is_empty());
+        let queued: Vec<Event> = state
+            .feed(a)
+            .events
+            .iter()
+            .map(|(_, e)| e.clone())
+            .collect();
+        let mut next = || listener.next().now_or_never().flatten();
+        assert_eq!(next(), None);
+
+        let _ = state.delivered(
+            a,
+            2,
+            vec![(1, WireStatus::Ignored), (2, WireStatus::Ignored)],
+            Vec::new(),
+        );
+        let heard = |event: &Event, status| subscription::Event::Interaction {
+            window: a,
+            event: event.clone(),
+            status,
+        };
+        assert_eq!(next(), Some(heard(&queued[1], Status::Ignored)));
+        assert_eq!(next(), None);
+
+        let _ = state.delivered(a, 3, vec![(3, WireStatus::Captured)], Vec::new());
+        assert_eq!(next(), Some(heard(&queued[2], Status::Captured)));
+        assert_eq!(next(), None);
     }
 }

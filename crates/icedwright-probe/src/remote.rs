@@ -21,6 +21,8 @@ mod dispatch;
 #[cfg(unix)]
 mod endpoint;
 #[cfg(unix)]
+mod keys;
+#[cfg(unix)]
 mod oskeys;
 #[cfg(unix)]
 mod policy;
@@ -39,6 +41,8 @@ pub use crate::wire::{from_iced, to_iced};
 pub use dispatch::{ClientId, Effect, FeedView, ProbeState, dispatch};
 #[cfg(unix)]
 pub use endpoint::{Inbound, Outbox, serve};
+#[cfg(unix)]
+pub use keys::{KeyHub, synthetic_keys};
 #[cfg(unix)]
 pub use oskeys::{Backend, KeyInjector, OsKey, choose_backend, inject, os_keys};
 #[cfg(unix)]
