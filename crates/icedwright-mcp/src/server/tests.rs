@@ -406,6 +406,16 @@ async fn tools_need_an_app_first() {
     );
 }
 
+#[test]
+fn an_app_name_finds_only_its_own_sockets() {
+    assert!(is_socket_of("todo-4242.sock", "todo"));
+    assert!(!is_socket_of("todo-list-4242.sock", "todo"));
+    assert!(!is_socket_of("todo-.sock", "todo"));
+    assert!(!is_socket_of("todo-4242.sock.bak", "todo"));
+    assert!(!is_socket_of("client-12-0.sock", "client"));
+    assert!(is_socket_of("todo-list-4242.sock", "todo-list"));
+}
+
 #[tokio::test]
 async fn an_unknown_tool_is_an_invalid_params_error() {
     let server = Server::new(Arc::new(MockRemoteClient::new()), allow());

@@ -268,19 +268,30 @@ impl Server {
     }
 }
 
+/// Whether `file` is the socket the probe opens for `app`: `<app>-<pid>.sock`.
+fn is_socket_of(file: &str, app: &str) -> bool {
+    let Some(pid) = file
+        .strip_prefix(app)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .and_then(|rest| rest.strip_suffix(".sock"))
+    else {
+        return false;
+    };
+    !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// The one socket in `$XDG_RUNTIME_DIR/icedwright/` named for `app`.
 fn find_socket(app: &str) -> Result<PathBuf, String> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .ok_or_else(|| "app_attach.app: XDG_RUNTIME_DIR is not set".to_owned())?;
     let dir = PathBuf::from(runtime).join("icedwright");
-    let prefix = format!("{app}-");
     let found: Vec<PathBuf> = std::fs::read_dir(&dir)
         .map_err(|e| format!("app_attach.app: {} cannot be read: {e}", dir.display()))?
         .filter_map(|entry| entry.ok().map(|e| e.path()))
         .filter(|path| {
             path.file_name()
                 .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".sock"))
+                .is_some_and(|n| is_socket_of(n, app))
         })
         .collect();
     match found.as_slice() {
