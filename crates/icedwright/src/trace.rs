@@ -191,9 +191,34 @@ pub(crate) fn stable_message(message: &str, roots: &[PathBuf]) -> String {
         .collect();
     roots.sort_by_key(|root| std::cmp::Reverse(root.len()));
     roots.dedup();
-    roots.iter().fold(message.to_owned(), |text, root| {
-        text.replace(root.as_str(), OUT_PLACEHOLDER)
-    })
+    roots
+        .iter()
+        .fold(message.to_owned(), |text, root| replace_root(&text, root))
+}
+
+/// `text` with `root` replaced wherever it ends at a path boundary, so `/out/a` leaves
+/// `/out/ab` alone.
+fn replace_root(text: &str, root: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(root) {
+        let end = at + root.len();
+        let (before, after) = rest.split_at(end);
+        let boundary = after
+            .chars()
+            .next()
+            .is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '_' | '-')));
+        match before.get(..at) {
+            Some(head) if boundary => {
+                out.push_str(head);
+                out.push_str(OUT_PLACEHOLDER);
+            }
+            _ => out.push_str(before),
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A relative output directory under `target/` names the target directory the test binary
@@ -1044,6 +1069,13 @@ mod tests {
         assert_eq!(
             stable_message("/elsewhere/file", &[PathBuf::new()]),
             "/elsewhere/file"
+        );
+        assert_eq!(
+            stable_message(
+                "/work/target/icedwright/determinism/ab/x and /work/target/icedwright/determinism/a.",
+                &roots
+            ),
+            "/work/target/icedwright/determinism/ab/x and $ICEDWRIGHT_OUT_DIR."
         );
     }
 
