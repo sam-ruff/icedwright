@@ -26,7 +26,7 @@ cargo install icedwright-cli icedwright-studio
 - **Run tests and find their traces.** `cargo icedwright tests run [filter]` runs them headless through `cargo nextest` and prints each result and the traces written; `cargo icedwright tests list` lists them.
 - **Watch a test live.** Start `icedwright-studio headed`, then run tests with `ICEDWRIGHT_HEADED=1 cargo test`. `ICEDWRIGHT_HEADED=step` pauses before every action (Resume F8, Step over F10, Run to end Shift+F8), and `ICEDWRIGHT_SLOW_MO=250ms` holds each frame. The test still runs on virtual time, so a headed run writes the same trace as a headless one.
 - **Run tests from studio.** In Headed mode studio lists the workspace's tests through `cargo nextest list` (install `cargo-nextest`), and runs one or all of them headed, showing the command it runs.
-- **Review visual snapshots.** `cargo icedwright review`, or the Review mode in studio.
+- **Review visual snapshots.** `cargo icedwright review` in the terminal, or `cargo icedwright review --studio` for studio's Review mode.
 
 With `CI` set, or nothing listening on studio's socket, tests run headless and say so.
 
