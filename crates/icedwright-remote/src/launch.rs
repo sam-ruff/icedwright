@@ -94,7 +94,11 @@ pub(crate) fn spawn(mut command: Command, config: &RemoteConfig) -> Result<Launc
         let lines = Arc::clone(&stderr);
         thread::Builder::new()
             .name("icedwright-remote-stderr".to_owned())
-            .spawn(move || read_stderr(pipe, &lines, &ready))?;
+            .spawn(move || {
+                read_stderr(pipe, &lines, |readiness| {
+                    let _ = ready.send(readiness);
+                });
+            })?;
     }
     let waited = config.launch_timeout;
     let not_listening = |stderr: &Tail| RemoteError::NotListening {
@@ -133,18 +137,23 @@ pub(crate) fn spawn(mut command: Command, config: &RemoteConfig) -> Result<Launc
     }
 }
 
-fn read_stderr(pipe: impl std::io::Read, lines: &Tail, ready: &mpsc::Sender<Readiness>) {
+/// Keeps the tail of the app's stderr, and reports each line about the endpoint once it is
+/// in the tail, so an error built from the tail always holds it.
+fn read_stderr(pipe: impl std::io::Read, lines: &Tail, mut ready: impl FnMut(Readiness)) {
     for line in BufReader::new(pipe).lines() {
         let Ok(line) = line else {
             return;
         };
-        if let Some(readiness) = classify(&line) {
-            let _ = ready.send(readiness);
+        let readiness = classify(&line);
+        {
+            let mut lines = lines.lock().unwrap_or_else(PoisonError::into_inner);
+            lines.push_back(line);
+            while lines.len() > TAIL_LINES {
+                lines.pop_front();
+            }
         }
-        let mut lines = lines.lock().unwrap_or_else(PoisonError::into_inner);
-        lines.push_back(line);
-        while lines.len() > TAIL_LINES {
-            lines.pop_front();
+        if let Some(readiness) = readiness {
+            ready(readiness);
         }
     }
 }
@@ -207,7 +216,9 @@ mod tests {
         text.push_str("icedwright-remote: listening on /s\n");
         let lines: Tail = Arc::default();
         let (ready, readiness) = mpsc::channel();
-        read_stderr(text.as_bytes(), &lines, &ready);
+        read_stderr(text.as_bytes(), &lines, |r| {
+            let _ = ready.send(r);
+        });
         assert_eq!(
             readiness.try_recv().ok(),
             Some(Readiness::Listening("/s".into()))
@@ -215,5 +226,21 @@ mod tests {
         let kept = lines.lock().map(|l| l.len()).unwrap_or(0);
         assert_eq!(kept, TAIL_LINES);
         assert!(tail(&lines).ends_with("listening on /s"));
+    }
+
+    #[test]
+    fn the_tail_holds_the_refusal_before_it_is_reported() {
+        let lines: Tail = Arc::default();
+        let held = Arc::clone(&lines);
+        let mut tails = Vec::new();
+        read_stderr(
+            "starting\nicedwright-remote: refused: this is a release build\n".as_bytes(),
+            &lines,
+            |_| tails.push(tail(&held)),
+        );
+        assert_eq!(
+            tails,
+            ["starting\nicedwright-remote: refused: this is a release build"]
+        );
     }
 }
