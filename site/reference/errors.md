@@ -104,6 +104,7 @@ The report text is built by `icedwright_check::report`. `FailureReport` is a `Di
 | `UnknownTask` | No task with this id was started by this harness. | no task {0} |
 | `RejectedPayload` | A route or resolution made for another name reached a task. | task {task} was answered with a value made for {name} |
 | `HeldAtEnd` | Held tasks were still pending when the test finished. | held tasks were still pending at the end of the test: {0:?} |
+| `UnknownPreset` | The configuration names a preset the program does not have. | the program has no preset {name:?}; its presets are {available:?} |
 <!-- generated:harness-errors:end -->
 
 `HangCause` is `AppCall` (a call into app code that never returned), `BlockingWork` (a `spawn_blocking` job that never finished, with advice to declare a long-lived worker as an external source or fake it), or `ExternalSources` (the fixed real-time ceiling of a wait on declared sources). `ConfigError::Invalid` names the variable, its value and the accepted forms. Things the harness noticed without failing are `Diagnostic` values, listed on the [Harness](harness.md) reference.

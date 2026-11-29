@@ -226,6 +226,15 @@ pub enum HarnessError {
     /// Held tasks were still pending when the test finished.
     #[error("held tasks were still pending at the end of the test: {0:?}")]
     HeldAtEnd(Vec<UntypedTaskId>),
+    /// The configuration names a preset the program does not have.
+    #[error("the program has no preset {name:?}; its presets are {available:?}")]
+    #[non_exhaustive]
+    UnknownPreset {
+        /// The name asked for.
+        name: &'static str,
+        /// The program's presets, by name.
+        available: Vec<String>,
+    },
 }
 
 /// What a hung step was waiting for.

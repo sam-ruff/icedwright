@@ -355,6 +355,34 @@ fn the_longest_waits_end_at_the_horizon_instead_of_overflowing() -> Result {
 }
 
 #[test]
+fn a_preset_boots_by_name_and_an_unknown_name_is_an_error() -> Result {
+    let presets = || {
+        let seeded = || {
+            let app = App {
+                log: vec!["seeded".to_owned()],
+                ..App::default()
+            };
+            (app, Task::none())
+        };
+        iced::application(App::default, App::update, App::view)
+            .theme(Theme::Light)
+            .presets([iced::Preset::new("seeded", seeded)])
+    };
+    let h = Harness::builder(presets()).preset("seeded").build()?;
+    assert_eq!(log(&h), vec!["seeded"]);
+    let error = Harness::builder(presets()).preset("seedd").build().err();
+    assert!(
+        matches!(
+            &error,
+            Some(Error::Harness(HarnessError::UnknownPreset { name: "seedd", available }))
+                if available == &["seeded"]
+        ),
+        "{error:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn inside_another_runtime_the_harness_refuses() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
