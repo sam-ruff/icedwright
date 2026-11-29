@@ -85,8 +85,9 @@ struct Running {
 }
 
 impl Running {
-    fn deadline(&self) -> Instant {
-        self.started + self.budget
+    /// When the call runs out of budget, or `None` for a budget past the end of the clock.
+    fn deadline(&self) -> Option<Instant> {
+        self.started.checked_add(self.budget)
     }
 
     fn report(&self, now: Instant) -> HangReport {
@@ -111,7 +112,7 @@ struct Calls {
 /// What the watchdog thread does next.
 #[derive(Debug, PartialEq, Eq)]
 enum Next {
-    /// Nothing is running: wait until a call starts.
+    /// Nothing running can run out of budget: wait until a call starts or ends.
     Idle,
     /// Wait this long, or until a call starts or ends.
     Wait(Duration),
@@ -121,10 +122,15 @@ enum Next {
 
 impl Calls {
     fn next(&self, now: Instant) -> Next {
-        let Some(earliest) = self.running.values().min_by_key(|call| call.deadline()) else {
+        let Some((deadline, earliest)) = self
+            .running
+            .values()
+            .filter_map(|call| Some((call.deadline()?, call)))
+            .min_by_key(|(deadline, _)| *deadline)
+        else {
             return Next::Idle;
         };
-        match earliest.deadline().checked_duration_since(now) {
+        match deadline.checked_duration_since(now) {
             Some(left) if !left.is_zero() => Next::Wait(left),
             _ => Next::Abort(earliest.report(now)),
         }
@@ -486,6 +492,26 @@ mod tests {
         assert!(!watchdog.poll());
         assert!(reports.lock().unwrap().is_empty());
         assert_eq!(lock(&watchdog.calls).next(clock.now()), Next::Idle);
+    }
+
+    #[test]
+    fn a_budget_too_long_for_the_clock_never_runs_out() {
+        let clock = HandClock::new();
+        let (watchdog, reports) = watchdog(&clock);
+        let endless = context(&watchdog, Duration::MAX);
+        let quick = context(&watchdog, Duration::from_secs(2));
+        endless.run("view", || {
+            assert_eq!(lock(&watchdog.calls).next(clock.now()), Next::Idle);
+            quick.run("update", || {
+                assert_eq!(
+                    lock(&watchdog.calls).next(clock.now()),
+                    Next::Wait(Duration::from_secs(2))
+                );
+            });
+            clock.advance(Duration::from_secs(600));
+            assert!(!watchdog.poll());
+        });
+        assert!(reports.lock().unwrap().is_empty());
     }
 
     #[test]
