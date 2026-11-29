@@ -142,7 +142,8 @@ impl<T: Scalable> Div<ScaleFactor> for Physical<T> {
 }
 
 impl Logical<Size> {
-    /// The size in whole physical pixels, rounded the way winit rounds a window's size.
+    /// The size in whole physical pixels, rounded the way winit rounds a window's size. As
+    /// winit's cast does, a negative or NaN side becomes 0 and a huge one `u32::MAX`.
     #[must_use]
     pub fn to_physical_pixels(self, factor: ScaleFactor) -> Physical<Size<u32>> {
         let round = |value: f32| (f64::from(value) * f64::from(factor.0)).round() as u32;
