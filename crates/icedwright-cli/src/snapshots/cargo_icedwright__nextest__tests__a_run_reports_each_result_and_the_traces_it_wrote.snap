@@ -1,0 +1,13 @@
+---
+source: crates/icedwright-cli/src/nextest.rs
+expression: report.text()
+---
+
+FAIL  examples-todo::trace_records a_failed_expect
+--- STDERR:              examples-todo::trace_records a_failed_expect ---
+thread 'a_failed_expect' panicked at tests/trace_records.rs:9:5
+trace /out/traces/examples-todo/a_failed_expect.iwtrace
+
+1 passed, 1 failed
+traces written
+  /out/traces/examples-todo/a_failed_expect.iwtrace

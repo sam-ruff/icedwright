@@ -1786,14 +1786,19 @@ name = "icedwright-cli"
 version = "0.0.1"
 dependencies = [
  "clap",
+ "examples-todo",
  "icedwright",
  "icedwright-audit",
  "icedwright-insight",
- "icedwright-semantics",
+ "icedwright-locator",
+ "icedwright-probe",
+ "icedwright-trace",
  "icedwright-types",
  "insta",
  "mockall",
+ "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

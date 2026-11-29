@@ -1,0 +1,10 @@
+---
+source: crates/icedwright-cli/src/traces.rs
+expression: report.text()
+---
+node         window / button "Add"
+bounds       10,40 60x24
+recommended  get_by_role(role::Button).name("Add")  1 match
+alternatives
+  get_by_text("Add")  1 match
+  get_by_role(role::Button).name("Add").nth(0)  1 match

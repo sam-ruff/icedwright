@@ -1,0 +1,13 @@
+---
+source: crates/icedwright-cli/src/coverage.rs
+expression: report.text()
+---
+coverage    merged.json
+test        merged
+messages    2 of 3 variants produced
+  produced      Add  3
+  produced      Toggle  1
+  not produced  Delete
+nodes       3 seen, 1 acted on, 1 interactive untouched
+  acted on      window "Todo" / button "Add" (click, hover)
+  untouched     window "Todo" / checkbox "Milk"

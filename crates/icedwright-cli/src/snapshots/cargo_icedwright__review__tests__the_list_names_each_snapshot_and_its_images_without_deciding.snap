@@ -1,0 +1,14 @@
+---
+source: crates/icedwright-cli/src/review.rs
+expression: report.text()
+---
+2 changed visual snapshots in /out/snapshots-failed
+
+  ui::reader   reader@dark   score 0.031 > 0.010   changed
+      actual    /out/snapshots-failed/ui::reader/reader@dark/actual.png
+      expected  /out/snapshots-failed/ui::reader/reader@dark/expected.png
+      diff      /out/snapshots-failed/ui::reader/reader@dark/diff.png
+  ui::toast   toast@light   no baseline   new
+      actual    /out/snapshots-failed/ui::toast/toast@light/actual.png
+
+2 semantic snapshots wait for insta; review them with: cargo insta review

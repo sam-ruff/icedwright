@@ -1,0 +1,37 @@
+---
+source: crates/icedwright-cli/src/traces.rs
+expression: report.text()
+---
+step 2 of 3  click role=button[name="Add"]
+kind        action
+verb        click
+locator     role=button[name="Add"]
+target      10,40 60x24
+marker      pointer at 40,52
+at          tests/ui.rs:2:5
+time        16 ms to 32 ms, took 16 ms
+outcome     passed
+frames      before and after kept
+tree        1 added, 0 changed, 0 removed
+
+log         none
+
+tasks
+     16 ms  task 0 SaveTodos  spawned by message 0
+     20 ms  task 0 SaveTodos  finished
+
+messages
+     16 ms  input event 0  Add
+     20 ms  task 0  Saved(Ok(()))
+
+state
+  --- before
+  +++ after
+  @@ -1 +1 @@
+  -items: []
+  +items: ["Buy milk"]
+
+source tests/ui.rs
+       1  ui.get_by_role(role::TextBox).name("New todo").fill("Buy milk")?;
+  >    2  ui.get_by_role(role::Button).name("Add").click()?;
+       3  expect(ui.get_by_role(role::CheckBox).name("Buy milk")).to_be_checked()?;

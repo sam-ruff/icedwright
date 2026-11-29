@@ -21,8 +21,8 @@ An `ICEDWRIGHT_` variable the harness does not know is ignored and recorded as a
 | Variable | Values | Default | Read by | What it does |
 |---|---|---|---|---|
 | `ICEDWRIGHT_OUT_DIR` | a directory path | `target/icedwright` | `icedwright`, `icedwright-cli`, `icedwright-studio`, `icedwright-trace` | Everything icedwright writes goes under it, in `traces/`, `snapshots-failed/` and `coverage/`. A relative path under `target/` follows `CARGO_TARGET_DIR`. |
-| `ICEDWRIGHT_TRACE` | `off`, `on-failure`, `always` | `on-failure` | `icedwright`, `icedwright-trace` | When a test writes its `.iwtrace` file. |
-| `ICEDWRIGHT_TRACE_DIR` | a directory path | `<out>/traces` | `icedwright` | Where trace files go instead, one directory per module path. |
+| `ICEDWRIGHT_TRACE` | `off`, `on-failure`, `always` | `on-failure` | `icedwright`, `icedwright-cli`, `icedwright-trace` | When a test writes its `.iwtrace` file. |
+| `ICEDWRIGHT_TRACE_DIR` | a directory path | `<out>/traces` | `icedwright`, `icedwright-cli` | Where trace files go instead, one directory per module path. |
 | `ICEDWRIGHT_TRACE_MAX_MB` | a whole number of MiB above zero | `64` | `icedwright`, `icedwright-trace` | The largest a trace may be; frames are dropped to fit. |
 | `ICEDWRIGHT_WATCHDOG` | a duration such as `500ms`, `120s` or `2m`, or `off` | `120s` | `icedwright` | How long nothing may progress, in real time, before a step fails as hung. `off` is for debugger sessions. |
 | `ICEDWRIGHT_SCREENSHOTS` | `off` | on | `icedwright` | `off` stops the screenshot a failing expectation writes beside its trace. |

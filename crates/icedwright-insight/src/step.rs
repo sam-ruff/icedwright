@@ -73,6 +73,9 @@ pub struct Source {
 }
 
 impl Source {
+    /// How many lines either side of the step's line a source view shows.
+    pub const CONTEXT: u32 = 6;
+
     /// The step's line, trimmed.
     #[must_use]
     pub fn current(&self) -> Option<&str> {

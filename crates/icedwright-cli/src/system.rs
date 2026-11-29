@@ -3,9 +3,11 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::SystemTime;
 
 /// The files the commands read and write.
 #[cfg_attr(test, mockall::automock)]
@@ -18,6 +20,12 @@ pub trait Fs {
     fn write(&self, path: &Path, contents: &str) -> io::Result<()>;
     /// Every file under `dir` with this extension, sorted; empty when `dir` does not exist.
     fn files_under(&self, dir: &Path, extension: &str) -> io::Result<Vec<PathBuf>>;
+    /// The file's bytes.
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
+    /// Writes `contents` as they are, creating parent directories.
+    fn write_bytes(&self, path: &Path, contents: &[u8]) -> io::Result<()>;
+    /// When the file was last written.
+    fn modified(&self, path: &Path) -> io::Result<SystemTime>;
 }
 
 /// Starts other programs.
@@ -25,6 +33,38 @@ pub trait Fs {
 pub trait Launcher {
     /// Runs `program` with `args` to completion and returns its exit code.
     fn run(&self, program: &Path, args: &[OsString]) -> io::Result<i32>;
+}
+
+/// What a cargo command run to completion printed, and how it exited.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Captured {
+    /// The exit code; 1 when a signal ended it.
+    pub code: i32,
+    /// Standard output.
+    pub stdout: Vec<u8>,
+    /// Standard error.
+    pub stderr: String,
+}
+
+/// Takes the lines a running command prints, as they come.
+pub trait Lines {
+    /// One line, without its line ending.
+    fn line(&mut self, text: &str);
+}
+
+/// Runs cargo in the current directory.
+#[cfg_attr(test, mockall::automock)]
+pub trait Cargo {
+    /// Runs cargo with `args` to completion and keeps what it printed.
+    fn output(&self, args: &[String]) -> io::Result<Captured>;
+    /// Runs cargo with `env` and `args`, handing each line it prints on stdout or stderr to
+    /// `lines` as it comes, and returns its exit code.
+    fn stream(
+        &self,
+        env: &[(String, String)],
+        args: &[String],
+        lines: &mut dyn Lines,
+    ) -> io::Result<i32>;
 }
 
 /// The person at the terminal.
@@ -83,6 +123,16 @@ impl Env {
         Path::new(target).join("icedwright")
     }
 
+    /// Where test runs write traces: `ICEDWRIGHT_TRACE_DIR`, else `traces` under
+    /// [`Env::out_dir`].
+    #[must_use]
+    pub fn traces_dir(&self) -> PathBuf {
+        match self.get("ICEDWRIGHT_TRACE_DIR") {
+            Some(dir) => PathBuf::from(dir),
+            None => self.out_dir().join("traces"),
+        }
+    }
+
     /// The studio binary: `ICEDWRIGHT_STUDIO`, else `icedwright-studio` from `PATH`.
     #[must_use]
     pub fn studio(&self) -> PathBuf {
@@ -128,6 +178,97 @@ impl Fs for RealFs {
         }
         found.sort();
         Ok(found)
+    }
+
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        std::fs::read(path)
+    }
+
+    fn write_bytes(&self, path: &Path, contents: &[u8]) -> io::Result<()> {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, contents)
+    }
+
+    fn modified(&self, path: &Path) -> io::Result<SystemTime> {
+        std::fs::metadata(path)?.modified()
+    }
+}
+
+/// Runs the `cargo` on `PATH`, or `CARGO` when cargo started this program.
+#[derive(Debug, Clone, Default)]
+pub struct ProcessCargo {
+    program: PathBuf,
+}
+
+impl ProcessCargo {
+    /// Cargo from `env`.
+    #[must_use]
+    pub fn new(env: &Env) -> Self {
+        Self {
+            program: PathBuf::from(env.get("CARGO").unwrap_or("cargo")),
+        }
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        command.stdin(Stdio::null());
+        command
+    }
+}
+
+impl Cargo for ProcessCargo {
+    fn output(&self, args: &[String]) -> io::Result<Captured> {
+        let output = self.command().args(args).output()?;
+        Ok(Captured {
+            code: output.status.code().unwrap_or(1),
+            stdout: output.stdout,
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        })
+    }
+
+    fn stream(
+        &self,
+        env: &[(String, String)],
+        args: &[String],
+        lines: &mut dyn Lines,
+    ) -> io::Result<i32> {
+        let mut child = self
+            .command()
+            .envs(env.iter().map(|(k, v)| (k, v)))
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let (sender, receiver) = mpsc::channel::<String>();
+        let mut readers = Vec::new();
+        let stdout = child
+            .stdout
+            .take()
+            .map(|s| Box::new(s) as Box<dyn Read + Send>);
+        let stderr = child
+            .stderr
+            .take()
+            .map(|s| Box::new(s) as Box<dyn Read + Send>);
+        for pipe in [stdout, stderr].into_iter().flatten() {
+            let sender = sender.clone();
+            readers.push(std::thread::spawn(move || {
+                for text in BufReader::new(pipe).lines().map_while(Result::ok) {
+                    if sender.send(text).is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
+        drop(sender);
+        for text in receiver {
+            lines.line(&text);
+        }
+        for reader in readers {
+            let _ = reader.join();
+        }
+        Ok(child.wait()?.code().unwrap_or(1))
     }
 }
 
@@ -188,6 +329,26 @@ mod tests {
         assert_eq!(
             env(&[("ICEDWRIGHT_OUT_DIR", "")]).out_dir(),
             PathBuf::from("target/icedwright")
+        );
+    }
+
+    #[test]
+    fn traces_go_where_the_harness_writes_them() {
+        assert_eq!(
+            env(&[]).traces_dir(),
+            PathBuf::from("target/icedwright/traces")
+        );
+        assert_eq!(
+            env(&[("ICEDWRIGHT_OUT_DIR", "/out")]).traces_dir(),
+            PathBuf::from("/out/traces")
+        );
+        assert_eq!(
+            env(&[
+                ("ICEDWRIGHT_OUT_DIR", "/out"),
+                ("ICEDWRIGHT_TRACE_DIR", "/t")
+            ])
+            .traces_dir(),
+            PathBuf::from("/t")
         );
     }
 

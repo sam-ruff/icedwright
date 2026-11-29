@@ -5,12 +5,19 @@ use std::path::Path;
 
 use icedwright::snapshot::review::{FsPendingStore, PendingStore};
 use icedwright_audit::Rule;
+use serde::Serialize;
 
-use crate::cli::{AuditCommand, Command, CoverageCommand, MergeArgs, ReviewArgs, TraceCommand};
+use crate::cli::{
+    AuditCommand, Command, CoverageCommand, CoverageShowArgs, LocateArgs, MergeArgs, QueryArgs,
+    ReviewArgs, ReviewCommand, ReviewListArgs, ShowArgs, StepArgs, TestsCommand, TestsListArgs,
+    TestsRunArgs, TraceCommand,
+};
 use crate::coverage::{self, MergePaths};
 use crate::error::CliError;
+use crate::nextest::{self, ListReport, RunOptions};
 use crate::review::{self, Decision, ReviewOptions};
-use crate::system::{Env, Fs, Launcher, Terminal};
+use crate::system::{Cargo, Env, Fs, Launcher, Terminal};
+use crate::traces::{self, LocateReport, Opened, QueryReport, ShowReport, StepReport, TreeReport};
 
 /// What the commands run against.
 pub struct Deps<'a> {
@@ -18,6 +25,8 @@ pub struct Deps<'a> {
     pub fs: &'a dyn Fs,
     /// Child processes.
     pub launcher: &'a dyn Launcher,
+    /// Cargo, for the workspace's tests.
+    pub cargo: &'a dyn Cargo,
     /// The terminal.
     pub term: &'a mut dyn Terminal,
     /// The environment.
@@ -45,16 +54,138 @@ pub fn fs_pending(out: &Path) -> Box<dyn PendingStore> {
 /// Runs one parsed command.
 pub fn run(command: Command, deps: &mut Deps<'_>) -> Result<(), CliError> {
     match command {
+        Command::Review(ReviewArgs {
+            command: Some(ReviewCommand::List(args)),
+            ..
+        }) => review_list(&args, deps),
         Command::Review(args) => review_command(&args, deps),
         Command::Trace(TraceCommand::Open(args)) | Command::Open(args) => {
             open_trace(&args.trace, deps)
         }
+        Command::Trace(TraceCommand::Show(args)) => trace_show(&args, deps),
+        Command::Trace(TraceCommand::Step(args)) => trace_step(&args, deps),
+        Command::Trace(TraceCommand::Locate(args)) => trace_locate(&args, deps),
+        Command::Trace(TraceCommand::Query(args)) => trace_query(&args, deps),
+        Command::Tests(TestsCommand::List(args)) => tests_list(&args, deps),
+        Command::Tests(TestsCommand::Run(args)) => tests_run(&args, deps),
         Command::Coverage(CoverageCommand::Merge(args)) => merge_command(&args, deps),
+        Command::Coverage(CoverageCommand::Show(args)) => coverage_show(&args, deps),
         Command::Audit(AuditCommand::Rules) => {
             deps.term.print(&audit_rules());
             Ok(())
         }
     }
+}
+
+/// Prints `report` as pretty JSON when `json` is set, or as `text` otherwise.
+fn emit(
+    term: &mut dyn Terminal,
+    json: bool,
+    report: &impl Serialize,
+    text: impl FnOnce() -> String,
+) -> Result<(), CliError> {
+    if json {
+        let mut out = serde_json::to_string_pretty(report)?;
+        out.push('\n');
+        term.print(&out);
+        return Ok(());
+    }
+    term.print(&text());
+    Ok(())
+}
+
+fn trace_show(args: &ShowArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
+    let trace = Opened::read(deps.fs, &args.trace)?;
+    let report = ShowReport::new(&trace);
+    emit(deps.term, args.json, &report, || report.text())
+}
+
+fn trace_step(args: &StepArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
+    let trace = Opened::read(deps.fs, &args.trace)?;
+    if let (Some(choice), Some(out)) = (args.frame, &args.out) {
+        let report = traces::write_frame(deps.fs, &trace, args.step, choice, out)?;
+        return emit(deps.term, args.json, &report, || report.text());
+    }
+    if args.tree {
+        let report = TreeReport::new(&trace, args.step, args.before)?;
+        let step = trace.step(args.step)?;
+        return emit(deps.term, args.json, &report, || report.text(step));
+    }
+    let report = StepReport::new(&trace, args.step)?;
+    emit(deps.term, args.json, &report, || report.text())
+}
+
+fn trace_locate(args: &LocateArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
+    let trace = Opened::read(deps.fs, &args.trace)?;
+    let report = LocateReport::new(&trace, args.step, args.at, args.before)?;
+    emit(deps.term, args.json, &report, || report.text())
+}
+
+fn trace_query(args: &QueryArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
+    let trace = Opened::read(deps.fs, &args.trace)?;
+    let report = QueryReport::new(&trace, args.step, &args.locator, args.before)?;
+    emit(deps.term, args.json, &report, || report.text())?;
+    match report.error {
+        Some(reason) => Err(CliError::BadLocator {
+            locator: report.locator,
+            reason,
+        }),
+        None => Ok(()),
+    }
+}
+
+fn tests_list(args: &TestsListArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
+    let tests = nextest::matching(nextest::list(deps.cargo)?, args.filter.as_deref());
+    let report = ListReport::new(&tests);
+    emit(deps.term, args.json, &report, || report.text())
+}
+
+fn tests_run(args: &TestsRunArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
+    let tests = match &args.filter {
+        None => Vec::new(),
+        Some(filter) => {
+            let chosen = nextest::matching(nextest::list(deps.cargo)?, Some(filter));
+            if chosen.is_empty() {
+                return Err(CliError::NoTests(filter.clone()));
+            }
+            chosen
+        }
+    };
+    let traces_dir = deps.env.traces_dir();
+    let options = RunOptions {
+        tests: &tests,
+        trace: args.trace,
+        traces_dir: &traces_dir,
+        stream: !args.json,
+    };
+    let report = nextest::run(deps.cargo, deps.fs, deps.term, &options)?;
+    emit(deps.term, args.json, &report, || report.text())?;
+    nextest::outcome(&report)
+}
+
+fn review_list(args: &ReviewListArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
+    let out = args.out_dir.clone().unwrap_or_else(|| deps.env.out_dir());
+    let store = (deps.pending)(&out);
+    let report = review::ListReport::new(
+        store.as_ref(),
+        args.filter.as_deref(),
+        &out.join("snapshots-failed"),
+        (deps.insta_pending)()?,
+    )?;
+    emit(deps.term, args.json, &report, || report.text())
+}
+
+fn coverage_show(args: &CoverageShowArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
+    let file = match &args.file {
+        Some(file) => file.clone(),
+        None => args
+            .out_dir
+            .clone()
+            .unwrap_or_else(|| deps.env.out_dir())
+            .join("coverage-merged.json"),
+    };
+    let report = coverage::ShowReport::read(deps.fs, &file)?;
+    emit(deps.term, args.json, &report, || report.text())
 }
 
 fn review_command(args: &ReviewArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
@@ -156,11 +287,12 @@ mod tests {
 
     use super::*;
     use crate::cli::OpenArgs;
-    use crate::system::{MockFs, MockLauncher, MockTerminal};
+    use crate::system::{Captured, MockCargo, MockFs, MockLauncher, MockTerminal};
 
     struct Fixture {
         fs: MockFs,
         launcher: MockLauncher,
+        cargo: MockCargo,
         term: MockTerminal,
         env: Env,
     }
@@ -170,9 +302,29 @@ mod tests {
             Self {
                 fs: MockFs::new(),
                 launcher: MockLauncher::new(),
+                cargo: MockCargo::new(),
                 term: MockTerminal::new(),
                 env: Env::from_vars(env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))),
             }
+        }
+
+        /// A file system holding the fixture trace at every path.
+        fn with_trace(mut self) -> Result<Self, CliError> {
+            let bytes = icedwright_insight::fixture::trace_bytes()?;
+            self.fs.expect_is_file().returning(|_| true);
+            self.fs.expect_read().returning(move |_| Ok(bytes.clone()));
+            Ok(self)
+        }
+
+        /// A terminal that keeps everything printed in `printed`.
+        fn printing(mut self, printed: &std::sync::Arc<std::sync::Mutex<String>>) -> Self {
+            let keep = std::sync::Arc::clone(printed);
+            self.term.expect_print().returning(move |text| {
+                if let Ok(mut all) = keep.lock() {
+                    all.push_str(text);
+                }
+            });
+            self
         }
 
         fn run(&mut self, command: Command) -> Result<(), CliError> {
@@ -183,6 +335,7 @@ mod tests {
             let mut deps = Deps {
                 fs: &self.fs,
                 launcher: &self.launcher,
+                cargo: &self.cargo,
                 term: &mut self.term,
                 env: &self.env,
                 pending: &pending,
@@ -285,5 +438,180 @@ mod tests {
     #[test]
     fn the_audit_rule_table_is_stable() {
         insta::assert_snapshot!(audit_rules());
+    }
+
+    fn printed() -> std::sync::Arc<std::sync::Mutex<String>> {
+        std::sync::Arc::default()
+    }
+
+    fn text(printed: &std::sync::Arc<std::sync::Mutex<String>>) -> String {
+        printed.lock().map(|p| p.clone()).unwrap_or_default()
+    }
+
+    fn show(json: bool) -> Command {
+        Command::Trace(TraceCommand::Show(ShowArgs {
+            trace: PathBuf::from("t.iwtrace"),
+            json,
+        }))
+    }
+
+    #[test]
+    fn trace_show_prints_text_or_json() -> Result<(), CliError> {
+        let out = printed();
+        Fixture::new(&[])
+            .with_trace()?
+            .printing(&out)
+            .run(show(false))?;
+        assert!(text(&out).starts_with("trace       t.iwtrace\n"));
+        let out = printed();
+        Fixture::new(&[])
+            .with_trace()?
+            .printing(&out)
+            .run(show(true))?;
+        let json: serde_json::Value = serde_json::from_str(&text(&out))?;
+        assert_eq!(json["schema"], traces::SHOW_SCHEMA);
+        Ok(())
+    }
+
+    #[test]
+    fn trace_step_picks_the_report_its_flags_ask_for() -> Result<(), CliError> {
+        let step = |tree: bool| {
+            Command::Trace(TraceCommand::Step(StepArgs {
+                trace: PathBuf::from("t.iwtrace"),
+                step: 2,
+                tree,
+                before: false,
+                frame: None,
+                out: None,
+                json: true,
+            }))
+        };
+        for (tree, schema) in [(false, traces::STEP_SCHEMA), (true, traces::TREE_SCHEMA)] {
+            let out = printed();
+            Fixture::new(&[])
+                .with_trace()?
+                .printing(&out)
+                .run(step(tree))?;
+            let json: serde_json::Value = serde_json::from_str(&text(&out))?;
+            assert_eq!(json["schema"], schema);
+        }
+        let mut f = Fixture::new(&[]).with_trace()?;
+        f.fs.expect_write_bytes().times(1).returning(|_, _| Ok(()));
+        let out = printed();
+        f.printing(&out)
+            .run(Command::Trace(TraceCommand::Step(StepArgs {
+                trace: PathBuf::from("t.iwtrace"),
+                step: 1,
+                tree: false,
+                before: false,
+                frame: Some(crate::cli::FrameChoice::Before),
+                out: Some(PathBuf::from("before.png")),
+                json: false,
+            })))?;
+        assert_eq!(text(&out), "before.png\n");
+        Ok(())
+    }
+
+    #[test]
+    fn a_step_past_the_end_is_an_error() -> Result<(), CliError> {
+        let mut f = Fixture::new(&[]).with_trace()?;
+        let result = f.run(Command::Trace(TraceCommand::Locate(LocateArgs {
+            trace: PathBuf::from("t.iwtrace"),
+            step: 9,
+            at: crate::cli::At { x: 1.0, y: 1.0 },
+            before: false,
+            json: false,
+        })));
+        assert!(matches!(
+            result,
+            Err(CliError::NoSuchStep { step: 9, count: 3 })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_locator_that_does_not_parse_prints_why_and_exits_with_its_own_code() -> Result<(), CliError>
+    {
+        let out = printed();
+        let result = Fixture::new(&[])
+            .with_trace()?
+            .printing(&out)
+            .run(Command::Trace(TraceCommand::Query(QueryArgs {
+                trace: PathBuf::from("t.iwtrace"),
+                step: 2,
+                locator: "role=nonsense".to_owned(),
+                before: false,
+                json: true,
+            })));
+        let error = result.err();
+        assert_eq!(error.as_ref().map(CliError::exit_code), Some(4));
+        let json: serde_json::Value = serde_json::from_str(&text(&out))?;
+        assert!(json["error"].is_string());
+        Ok(())
+    }
+
+    #[test]
+    fn a_filter_that_matches_no_test_never_runs_nextest() {
+        let mut f = Fixture::new(&[]);
+        f.cargo.expect_output().returning(|_| {
+            Ok(Captured {
+                code: 0,
+                stdout: br#"{"rust-suites":{"a":{"testcases":{"one":{}}}}}"#.to_vec(),
+                stderr: String::new(),
+            })
+        });
+        f.cargo.expect_stream().never();
+        let result = f.run(Command::Tests(TestsCommand::Run(TestsRunArgs {
+            filter: Some("nothing".to_owned()),
+            ..TestsRunArgs::default()
+        })));
+        assert!(matches!(result, Err(CliError::NoTests(filter)) if filter == "nothing"));
+    }
+
+    #[test]
+    fn tests_run_watches_the_trace_directory_the_environment_names() -> Result<(), CliError> {
+        let mut f = Fixture::new(&[("ICEDWRIGHT_TRACE_DIR", "/traces")]);
+        f.fs.expect_files_under()
+            .with(eq(PathBuf::from("/traces")), eq("iwtrace"))
+            .times(2)
+            .returning(|_, _| Ok(Vec::new()));
+        f.cargo.expect_stream().times(1).returning(|_, _, _| Ok(0));
+        let out = printed();
+        f.printing(&out)
+            .run(Command::Tests(TestsCommand::Run(TestsRunArgs::default())))?;
+        assert!(text(&out).contains("0 passed, 0 failed\nno traces written\n"));
+        Ok(())
+    }
+
+    #[test]
+    fn coverage_show_reads_the_merged_report_by_default() {
+        let mut f = Fixture::new(&[("ICEDWRIGHT_OUT_DIR", "/out")]);
+        f.fs.expect_is_file()
+            .with(eq(PathBuf::from("/out/coverage-merged.json")))
+            .returning(|_| false);
+        let result = f.run(Command::Coverage(CoverageCommand::Show(
+            CoverageShowArgs::default(),
+        )));
+        assert!(
+            matches!(result, Err(CliError::NotFound(path)) if path == Path::new("/out/coverage-merged.json"))
+        );
+    }
+
+    #[test]
+    fn review_list_decides_nothing() -> Result<(), CliError> {
+        let out = printed();
+        Fixture::new(&[("ICEDWRIGHT_OUT_DIR", "/nowhere")])
+            .printing(&out)
+            .run(Command::Review(ReviewArgs {
+                command: Some(ReviewCommand::List(ReviewListArgs {
+                    json: true,
+                    ..ReviewListArgs::default()
+                })),
+                ..ReviewArgs::default()
+            }))?;
+        let json: serde_json::Value = serde_json::from_str(&text(&out))?;
+        assert_eq!(json["count"], 0);
+        assert_eq!(json["root"], "/nowhere/snapshots-failed");
+        Ok(())
     }
 }

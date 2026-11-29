@@ -23,7 +23,7 @@ use crate::frame::FrameImage;
 use crate::headed::PausedAt;
 use crate::keys::hint;
 use crate::model::{
-    Attachment, Category, FailureSummary, StepModel, origin_label, task_change_label,
+    Attachment, Category, FailureSummary, Source, StepModel, origin_label, task_change_label,
 };
 use crate::studio::Message;
 use crate::style::{self, MONO, Tone, metric, size, space};
@@ -1364,7 +1364,7 @@ fn source_tab<'a>(step: &'a StepModel, theme: &iced::Theme) -> Element<'a, Messa
         );
     };
     let lines: Vec<(u32, String)> = source
-        .around(6, 6)
+        .around(Source::CONTEXT, Source::CONTEXT)
         .into_iter()
         .map(|(number, line)| (number, line.to_owned()))
         .collect();

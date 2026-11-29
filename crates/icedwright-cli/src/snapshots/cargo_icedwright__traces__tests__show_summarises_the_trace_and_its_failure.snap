@@ -1,0 +1,16 @@
+---
+source: crates/icedwright-cli/src/traces.rs
+expression: report.text()
+---
+trace       t.iwtrace
+test        fixture::adds_an_item
+outcome     failed at step 3
+steps       3
+duration    5000 ms of virtual time
+written by  icedwright 0.0.1
+
+failure     expect timed out
+
+   1  fill                  role=textbox[name="New todo"]   at 0 ms      took 16 ms     passed    tests/ui.rs:1:5
+   2  click                 role=button[name="Add"]         at 16 ms     took 16 ms     passed    tests/ui.rs:2:5
+   3  expect to_be_checked  role=checkbox[name="Buy milk"]  at 32 ms     took 4968 ms   failed    tests/ui.rs:3:5

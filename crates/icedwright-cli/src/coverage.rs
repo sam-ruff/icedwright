@@ -1,5 +1,6 @@
 //! `cargo icedwright coverage merge`: unions per-test coverage files into one report and a
 //! Markdown summary of the variants no test produced and the interactive nodes no test acted on.
+//! `coverage show` prints one file as studio's coverage view reads it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -7,7 +8,8 @@ use std::path::{Path, PathBuf};
 
 use icedwright::CoverageFile;
 use icedwright::testing::{MessageCoverageFile, NodeCoverage};
-use icedwright_insight::coverage::interactive;
+use icedwright_insight::coverage::{CoverageReport, interactive};
+use serde::Serialize;
 
 use crate::error::CliError;
 use crate::system::Fs;
@@ -182,6 +184,154 @@ fn read(fs: &dyn Fs, path: &Path) -> Result<CoverageFile, CliError> {
         path: path.to_path_buf(),
         reason: error.to_string(),
     })
+}
+
+/// The schema of `coverage show --json`.
+pub const SHOW_SCHEMA: &str = "icedwright/coverage-show/1";
+
+/// A message variant and how often the tests produced it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VariantEntry {
+    /// The variant, nested ones as `Editor::Bold`.
+    pub name: String,
+    /// How many times it was seen.
+    pub count: u64,
+}
+
+/// The message section of a coverage file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[must_use]
+pub struct MessagesReport {
+    /// Variants produced at least once, sorted.
+    pub produced: Vec<VariantEntry>,
+    /// Variants no test produced, sorted.
+    pub unproduced: Vec<String>,
+}
+
+/// A node the tests acted on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ActedEntry {
+    /// Its stable path.
+    pub path: String,
+    /// The actions performed on it.
+    pub actions: Vec<String>,
+}
+
+/// The node section of a coverage file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[must_use]
+pub struct NodesReport {
+    /// Every node the tests saw.
+    pub seen: usize,
+    /// Nodes acted on.
+    pub acted: Vec<ActedEntry>,
+    /// Interactive nodes nothing acted on.
+    pub untouched: Vec<String>,
+}
+
+/// `coverage show`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[must_use]
+pub struct ShowReport {
+    /// [`SHOW_SCHEMA`].
+    pub schema: &'static str,
+    /// The coverage file.
+    pub file: String,
+    /// The test's path, or `merged`.
+    pub test: String,
+    /// What the tests did with the app's messages; `None` when the file has no message
+    /// section, because the message type does not derive `Messages`.
+    pub messages: Option<MessagesReport>,
+    /// What the tests did with the app's nodes.
+    pub nodes: NodesReport,
+}
+
+impl ShowReport {
+    /// The report studio's coverage view shows, for the file at `path`.
+    pub fn read(fs: &dyn Fs, path: &Path) -> Result<Self, CliError> {
+        if !fs.is_file(path) {
+            return Err(CliError::NotFound(path.to_path_buf()));
+        }
+        let text = fs.read_to_string(path)?;
+        let report =
+            CoverageReport::load(text.as_bytes()).map_err(|error| CliError::BadCoverage {
+                path: path.to_path_buf(),
+                reason: error.to_string(),
+            })?;
+        Ok(Self {
+            schema: SHOW_SCHEMA,
+            file: path.display().to_string(),
+            test: report.test,
+            messages: report.produced.map(|produced| MessagesReport {
+                produced: produced
+                    .into_iter()
+                    .map(|v| VariantEntry {
+                        name: v.name,
+                        count: v.count,
+                    })
+                    .collect(),
+                unproduced: report.unproduced,
+            }),
+            nodes: NodesReport {
+                seen: report.seen,
+                acted: report
+                    .acted
+                    .into_iter()
+                    .map(|row| ActedEntry {
+                        path: row.path,
+                        actions: row.acted,
+                    })
+                    .collect(),
+                untouched: report.untouched.into_iter().map(|row| row.path).collect(),
+            },
+        })
+    }
+
+    /// The report for a person.
+    #[must_use]
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        let _ = writeln!(out, "coverage    {}", self.file);
+        let _ = writeln!(out, "test        {}", self.test);
+        match &self.messages {
+            None => out.push_str(
+                "messages    not recorded; derive `Messages` on the message type to count them\n",
+            ),
+            Some(messages) => {
+                let known = messages.produced.len() + messages.unproduced.len();
+                let _ = writeln!(
+                    out,
+                    "messages    {} of {known} variants produced",
+                    messages.produced.len()
+                );
+                for variant in &messages.produced {
+                    let _ = writeln!(out, "  produced      {}  {}", variant.name, variant.count);
+                }
+                for variant in &messages.unproduced {
+                    let _ = writeln!(out, "  not produced  {variant}");
+                }
+            }
+        }
+        let _ = writeln!(
+            out,
+            "nodes       {} seen, {} acted on, {} interactive untouched",
+            self.nodes.seen,
+            self.nodes.acted.len(),
+            self.nodes.untouched.len()
+        );
+        for node in &self.nodes.acted {
+            let _ = writeln!(
+                out,
+                "  acted on      {} ({})",
+                node.path,
+                node.actions.join(", ")
+            );
+        }
+        for path in &self.nodes.untouched {
+            let _ = writeln!(out, "  untouched     {path}");
+        }
+        out
+    }
 }
 
 #[cfg(test)]
@@ -396,5 +546,47 @@ mod tests {
             },
         );
         assert!(matches!(result, Err(CliError::NotFound(path)) if path == Path::new("gone.json")));
+    }
+
+    #[test]
+    fn show_splits_a_report_into_exercised_and_missed() -> Result<(), CliError> {
+        let merged = merge(&two())
+            .report
+            .to_json()
+            .map_err(|e| CliError::BadCoverage {
+                path: PathBuf::from("merged.json"),
+                reason: e.to_string(),
+            })?;
+        let mut fs = MockFs::new();
+        fs.expect_is_file().returning(|_| true);
+        fs.expect_read_to_string()
+            .with(eq(PathBuf::from("merged.json")))
+            .return_once(move |_| Ok(merged));
+        let report = ShowReport::read(&fs, Path::new("merged.json"))?;
+        assert_eq!(report.test, "merged");
+        assert_eq!(
+            report.messages.as_ref().map(|m| m.unproduced.clone()),
+            Some(vec!["Delete".to_owned()])
+        );
+        insta::assert_snapshot!(report.text());
+        let json = serde_json::to_value(&report)?;
+        assert_eq!(json["schema"], SHOW_SCHEMA);
+        assert_eq!(
+            json["nodes"]["untouched"].as_array().map(Vec::len),
+            Some(report.nodes.untouched.len())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn show_refuses_a_file_that_is_not_coverage() {
+        let mut fs = MockFs::new();
+        fs.expect_is_file().returning(|_| true);
+        fs.expect_read_to_string()
+            .returning(|_| Ok("{\"version\": 9}".to_owned()));
+        let result = ShowReport::read(&fs, Path::new("odd.json"));
+        assert!(
+            matches!(result, Err(CliError::BadCoverage { path, .. }) if path == Path::new("odd.json"))
+        );
     }
 }

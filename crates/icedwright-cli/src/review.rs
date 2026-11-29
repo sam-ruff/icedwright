@@ -1,9 +1,11 @@
 //! `cargo icedwright review`: lists pending visual snapshots and accepts or rejects them through
 //! the library's `snapshot::review`, asking at the terminal unless told what to do.
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use icedwright::snapshot::review::{self, PendingSnapshot, PendingStore};
+use serde::Serialize;
 
 use crate::error::CliError;
 use crate::system::Terminal;
@@ -47,20 +49,135 @@ pub struct ReviewOptions<'a> {
     pub insta_pending: usize,
 }
 
+/// The changed share of a changed snapshot's pixels; `None` for one with no baseline.
+fn score(entry: &PendingSnapshot) -> Option<f64> {
+    let record = &entry.record;
+    match (record.changed, record.total) {
+        (Some(changed), Some(total)) if total > 0 => Some(f64::from(changed) / f64::from(total)),
+        _ => None,
+    }
+}
+
 /// One line of the listing.
 fn line(entry: &PendingSnapshot) -> String {
-    let record = &entry.record;
-    let score = match (record.changed, record.total) {
-        (Some(changed), Some(total)) if total > 0 => {
-            let ratio = f64::from(changed) / f64::from(total);
-            format!("score {ratio:.3} > {:.3}", record.max_diff_ratio)
+    PendingEntry::new(entry).line()
+}
+
+/// The schema of `review list --json`.
+pub const LIST_SCHEMA: &str = "icedwright/review-list/1";
+
+/// One pending visual snapshot and where its images are.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PendingEntry {
+    /// The test's path.
+    pub test: String,
+    /// `name@variant`.
+    pub snapshot: String,
+    /// `new`, `changed` or `resized`.
+    pub kind: String,
+    /// The changed share of its pixels, for a changed snapshot.
+    pub score: Option<f64>,
+    /// The largest changed share allowed.
+    pub max_diff_ratio: f32,
+    /// Changed pixels, for a changed snapshot.
+    pub changed_pixels: Option<u32>,
+    /// The baseline accepting it would write, in the source tree.
+    pub baseline: String,
+    /// What the test drew.
+    pub actual: String,
+    /// The baseline it was compared with, when there was one.
+    pub expected: String,
+    /// The difference image.
+    pub diff: String,
+}
+
+impl PendingEntry {
+    fn new(entry: &PendingSnapshot) -> Self {
+        let record = &entry.record;
+        Self {
+            test: record.test.clone(),
+            snapshot: record.snapshot.clone(),
+            kind: record.kind.clone(),
+            score: score(entry),
+            max_diff_ratio: record.max_diff_ratio,
+            changed_pixels: record.changed,
+            baseline: record.baseline.display().to_string(),
+            actual: entry.actual().display().to_string(),
+            expected: entry.expected().display().to_string(),
+            diff: entry.diff().display().to_string(),
         }
-        _ => "no baseline".to_owned(),
-    };
-    format!(
-        "  {}   {}   {}   {}\n",
-        record.test, record.snapshot, score, record.kind
-    )
+    }
+
+    fn line(&self) -> String {
+        let score = match self.score {
+            Some(ratio) => format!("score {ratio:.3} > {:.3}", self.max_diff_ratio),
+            None => "no baseline".to_owned(),
+        };
+        format!(
+            "  {}   {}   {}   {}\n",
+            self.test, self.snapshot, score, self.kind
+        )
+    }
+}
+
+/// `review list`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[must_use]
+pub struct ListReport {
+    /// [`LIST_SCHEMA`].
+    pub schema: &'static str,
+    /// Where pending snapshots are kept.
+    pub root: String,
+    /// How many are listed.
+    pub count: usize,
+    /// Each one, sorted by test.
+    pub snapshots: Vec<PendingEntry>,
+    /// How many semantic snapshots wait for `cargo insta review`.
+    pub insta_pending: usize,
+}
+
+impl ListReport {
+    /// The pending snapshots in `store` whose test path contains `filter`.
+    pub fn new(
+        store: &dyn PendingStore,
+        filter: Option<&str>,
+        root: &Path,
+        insta_pending: usize,
+    ) -> Result<Self, CliError> {
+        let entries = review::pending(store, filter)?;
+        Ok(Self {
+            schema: LIST_SCHEMA,
+            root: root.display().to_string(),
+            count: entries.len(),
+            snapshots: entries.iter().map(PendingEntry::new).collect(),
+            insta_pending,
+        })
+    }
+
+    /// The listing `review` prints, with each snapshot's images beneath it.
+    #[must_use]
+    pub fn text(&self) -> String {
+        let mut out = format!(
+            "{} changed visual snapshots in {}\n\n",
+            self.count, self.root
+        );
+        for listed in &self.snapshots {
+            out.push_str(&listed.line());
+            let _ = writeln!(out, "      actual    {}", listed.actual);
+            if listed.score.is_some() {
+                let _ = writeln!(out, "      expected  {}", listed.expected);
+                let _ = writeln!(out, "      diff      {}", listed.diff);
+            }
+        }
+        if self.insta_pending > 0 {
+            let _ = writeln!(
+                out,
+                "\n{} semantic snapshots wait for insta; review them with: cargo insta review",
+                self.insta_pending
+            );
+        }
+        out
+    }
 }
 
 /// Applies one decision and reports a refusal without stopping the review.
@@ -423,5 +540,27 @@ mod tests {
             &options(Decision::Ask, false),
         );
         assert!(matches!(result, Err(CliError::Io(_))));
+    }
+
+    #[test]
+    fn the_list_names_each_snapshot_and_its_images_without_deciding() -> Result<(), CliError> {
+        let changed = entry("ui::reader", "reader@dark", Some(31));
+        let new = entry("ui::toast", "toast@light", None);
+        let mut store = store(vec![new, changed]);
+        store.expect_accept().never();
+        store.expect_reject().never();
+        let report = ListReport::new(&store, None, Path::new("/out/snapshots-failed"), 2)?;
+        assert_eq!(report.count, 2);
+        assert_eq!(report.snapshots[0].test, "ui::reader");
+        assert_eq!(report.snapshots[0].score, Some(0.031));
+        assert_eq!(report.snapshots[1].score, None);
+        insta::assert_snapshot!(report.text());
+        let json = serde_json::to_value(&report)?;
+        assert_eq!(json["schema"], LIST_SCHEMA);
+        assert_eq!(
+            json["snapshots"][0]["actual"],
+            "/out/snapshots-failed/ui::reader/reader@dark/actual.png"
+        );
+        Ok(())
     }
 }
