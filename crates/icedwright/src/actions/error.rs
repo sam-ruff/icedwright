@@ -46,7 +46,7 @@ pub enum ActionFailure {
         /// The node.
         node: NodePath,
     },
-    /// The action clicked, and the state did not change.
+    /// The action sent its input, a click, a drag or typing, and the state did not change.
     StateDidNotChange {
         /// The node.
         node: NodePath,
@@ -215,7 +215,7 @@ impl fmt::Display for ActionFailure {
                 wanted,
             } => write!(
                 f,
-                "The click was sent, but {state} of {node} never read {wanted}. The app may \
+                "The input was sent, but {state} of {node} never read {wanted}. The app may \
                  not apply the message the widget publishes."
             ),
             ActionFailure::StateUnknown { node, state } => write!(
