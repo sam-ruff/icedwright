@@ -278,6 +278,14 @@ fn step_mode_pauses_before_each_step_and_pause_stops_a_resumed_test() -> icedwri
             );
         }
     }
+    // The same session in studio lists every step it ran.
+    let (mut ui, _) = open_headed(session.events)?;
+    expect(
+        ui.get_by_role(role::List)
+            .name("Steps")
+            .get_by_role(role::ListItem),
+    )
+    .to_have_count(steps)?;
     Ok(())
 }
 

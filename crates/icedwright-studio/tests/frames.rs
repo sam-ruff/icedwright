@@ -42,14 +42,6 @@ enum Session {
 }
 
 impl Session {
-    const ALL: [Session; 5] = [
-        Session::TodoLong,
-        Session::ZooForms,
-        Session::Motion,
-        Session::Windows,
-        Session::TodoOnFailure,
-    ];
-
     fn name(self) -> &'static str {
         match self {
             Session::TodoLong => "todo_long",
@@ -80,11 +72,12 @@ impl Session {
         }
     }
 
-    /// How many tests of [`CHUNK`] steps cover it, which `chunks_cover_every_step` checks.
+    /// How many tests of [`CHUNK`] steps cover it; each walk checks this matches the trace.
     fn chunks(self) -> usize {
         match self {
-            Session::TodoLong => 10,
-            _ => 4,
+            Session::TodoLong => 4,
+            Session::ZooForms => 2,
+            _ => 1,
         }
     }
 }
@@ -284,11 +277,29 @@ fn after_caption(expected: &Recorded, index: usize) -> String {
 /// Walks chunk `chunk` of `session` by `pass`.
 fn part(session: Session, pass: Pass, chunk: usize) -> icedwright::Result {
     let bytes = trace(session)?;
-    let count = TraceReader::from_bytes(bytes.clone())?.steps().len();
+    let reader = TraceReader::from_bytes(bytes.clone())?;
+    let count = reader.steps().len();
+    // The tests cover the session exactly: none walks nothing, and none is missing.
+    assert!(count >= 4, "{} has {count} steps", session.name());
+    assert!(
+        count > (session.chunks() - 1) * CHUNK && count <= session.chunks() * CHUNK,
+        "{} has {count} steps, which {} tests of {CHUNK} do not fit; change its chunks",
+        session.name(),
+        session.chunks()
+    );
+    let distinct: std::collections::BTreeSet<_> = reader
+        .steps()
+        .iter()
+        .filter_map(|s| s.frame_after.map(|b| b.hash))
+        .collect();
+    assert!(
+        distinct.len() >= session.frames(),
+        "{} draws {} different frames, fewer than {}",
+        session.name(),
+        distinct.len(),
+        session.frames()
+    );
     let range = (chunk * CHUNK).min(count)..((chunk + 1) * CHUNK).min(count);
-    if range.is_empty() {
-        return Ok(());
-    }
     let expected = recorded(&bytes, &range)?;
     match pass {
         Pass::Keys => keys(bytes, &expected, range, session),
@@ -432,35 +443,6 @@ fn click_tick(
     Err(refused.unwrap_or_else(|| other("no point to click".to_owned())))
 }
 
-// milestone: Traces and studio
-#[test]
-fn chunks_cover_every_step_and_sessions_draw_distinct_frames() -> icedwright::Result {
-    for session in Session::ALL {
-        let reader = TraceReader::from_bytes(trace(session)?)?;
-        let count = reader.steps().len();
-        assert!(count >= 4, "{} has {count} steps", session.name());
-        assert!(
-            count <= session.chunks() * CHUNK,
-            "{} has {count} steps; add chunk tests to cover more than {}",
-            session.name(),
-            session.chunks() * CHUNK
-        );
-        let distinct: std::collections::BTreeSet<_> = reader
-            .steps()
-            .iter()
-            .filter_map(|s| s.frame_after.map(|b| b.hash))
-            .collect();
-        assert!(
-            distinct.len() >= session.frames(),
-            "{} draws {} different frames, fewer than {}",
-            session.name(),
-            distinct.len(),
-            session.frames()
-        );
-    }
-    Ok(())
-}
-
 macro_rules! walks {
     ($($test:ident: $session:ident $pass:ident $chunk:literal;)*) => {
         $(
@@ -478,78 +460,27 @@ walks! {
     todo_long_keys_1: TodoLong Keys 1;
     todo_long_keys_2: TodoLong Keys 2;
     todo_long_keys_3: TodoLong Keys 3;
-    todo_long_keys_4: TodoLong Keys 4;
-    todo_long_keys_5: TodoLong Keys 5;
-    todo_long_keys_6: TodoLong Keys 6;
-    todo_long_keys_7: TodoLong Keys 7;
-    todo_long_keys_8: TodoLong Keys 8;
-    todo_long_keys_9: TodoLong Keys 9;
     todo_long_list_0: TodoLong List 0;
     todo_long_list_1: TodoLong List 1;
     todo_long_list_2: TodoLong List 2;
     todo_long_list_3: TodoLong List 3;
-    todo_long_list_4: TodoLong List 4;
-    todo_long_list_5: TodoLong List 5;
-    todo_long_list_6: TodoLong List 6;
-    todo_long_list_7: TodoLong List 7;
-    todo_long_list_8: TodoLong List 8;
-    todo_long_list_9: TodoLong List 9;
     todo_long_filmstrip_0: TodoLong Filmstrip 0;
     todo_long_filmstrip_1: TodoLong Filmstrip 1;
     todo_long_filmstrip_2: TodoLong Filmstrip 2;
     todo_long_filmstrip_3: TodoLong Filmstrip 3;
-    todo_long_filmstrip_4: TodoLong Filmstrip 4;
-    todo_long_filmstrip_5: TodoLong Filmstrip 5;
-    todo_long_filmstrip_6: TodoLong Filmstrip 6;
-    todo_long_filmstrip_7: TodoLong Filmstrip 7;
-    todo_long_filmstrip_8: TodoLong Filmstrip 8;
-    todo_long_filmstrip_9: TodoLong Filmstrip 9;
     zoo_keys_0: ZooForms Keys 0;
     zoo_keys_1: ZooForms Keys 1;
-    zoo_keys_2: ZooForms Keys 2;
-    zoo_keys_3: ZooForms Keys 3;
     zoo_list_0: ZooForms List 0;
     zoo_list_1: ZooForms List 1;
-    zoo_list_2: ZooForms List 2;
-    zoo_list_3: ZooForms List 3;
     zoo_filmstrip_0: ZooForms Filmstrip 0;
     zoo_filmstrip_1: ZooForms Filmstrip 1;
-    zoo_filmstrip_2: ZooForms Filmstrip 2;
-    zoo_filmstrip_3: ZooForms Filmstrip 3;
-    motion_keys_0: Motion Keys 0;
-    motion_keys_1: Motion Keys 1;
-    motion_keys_2: Motion Keys 2;
-    motion_keys_3: Motion Keys 3;
-    motion_list_0: Motion List 0;
-    motion_list_1: Motion List 1;
-    motion_list_2: Motion List 2;
-    motion_list_3: Motion List 3;
-    motion_filmstrip_0: Motion Filmstrip 0;
-    motion_filmstrip_1: Motion Filmstrip 1;
-    motion_filmstrip_2: Motion Filmstrip 2;
-    motion_filmstrip_3: Motion Filmstrip 3;
-    windows_keys_0: Windows Keys 0;
-    windows_keys_1: Windows Keys 1;
-    windows_keys_2: Windows Keys 2;
-    windows_keys_3: Windows Keys 3;
-    windows_list_0: Windows List 0;
-    windows_list_1: Windows List 1;
-    windows_list_2: Windows List 2;
-    windows_list_3: Windows List 3;
-    windows_filmstrip_0: Windows Filmstrip 0;
-    windows_filmstrip_1: Windows Filmstrip 1;
-    windows_filmstrip_2: Windows Filmstrip 2;
-    windows_filmstrip_3: Windows Filmstrip 3;
-    on_failure_keys_0: TodoOnFailure Keys 0;
-    on_failure_keys_1: TodoOnFailure Keys 1;
-    on_failure_keys_2: TodoOnFailure Keys 2;
-    on_failure_keys_3: TodoOnFailure Keys 3;
-    on_failure_list_0: TodoOnFailure List 0;
-    on_failure_list_1: TodoOnFailure List 1;
-    on_failure_list_2: TodoOnFailure List 2;
-    on_failure_list_3: TodoOnFailure List 3;
-    on_failure_filmstrip_0: TodoOnFailure Filmstrip 0;
-    on_failure_filmstrip_1: TodoOnFailure Filmstrip 1;
-    on_failure_filmstrip_2: TodoOnFailure Filmstrip 2;
-    on_failure_filmstrip_3: TodoOnFailure Filmstrip 3;
+    motion_keys: Motion Keys 0;
+    motion_list: Motion List 0;
+    motion_filmstrip: Motion Filmstrip 0;
+    windows_keys: Windows Keys 0;
+    windows_list: Windows List 0;
+    windows_filmstrip: Windows Filmstrip 0;
+    on_failure_keys: TodoOnFailure Keys 0;
+    on_failure_list: TodoOnFailure List 0;
+    on_failure_filmstrip: TodoOnFailure Filmstrip 0;
 }
