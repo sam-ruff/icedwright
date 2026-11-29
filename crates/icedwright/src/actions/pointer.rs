@@ -1006,6 +1006,16 @@ pub(crate) fn drag_to<P: TestProgram>(
         drop_plan.force = options.force;
         let to = actionable(h, target, &drop_plan, "drag_to", &no_refusal)?;
         let window = from.found.window;
+        if to.found.window != window {
+            return Err(failed(
+                "drag_to",
+                target,
+                ActionFailure::OtherWindow {
+                    source: from.found.path().clone(),
+                    target: to.found.path().clone(),
+                },
+            ));
+        }
         let placement = place_press(
             &h.devices.history,
             &from.found.tree,

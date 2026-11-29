@@ -147,6 +147,26 @@ fn preferences_opens_in_its_own_window_and_closing_it_returns_focus() -> icedwri
 }
 
 #[test]
+fn a_drag_onto_another_window_is_refused() -> icedwright::Result {
+    let mut h = harness()?;
+    common::click(h.get_by_role(role::Button).name("Preferences"))?;
+    let _ = h.wait_for_window(|info| info.title == "Preferences")?;
+    let result = h
+        .get_by_role(role::Button)
+        .name("Preferences")
+        .drag_to(get_by_role(role::Button).name("Done"));
+    let Err(icedwright::Error::Action(error)) = result else {
+        panic!("expected an action error, got {result:?}");
+    };
+    assert!(
+        matches!(error.reason, icedwright::ActionFailure::OtherWindow { .. }),
+        "{error}"
+    );
+    assert!(error.is_refusal());
+    Ok(())
+}
+
+#[test]
 fn the_page_is_the_focused_windows_root() -> icedwright::Result {
     let mut h = harness()?;
     let main = h.state().main.expect("boot opened a window");

@@ -104,6 +104,13 @@ pub enum ActionFailure {
     },
     /// The pointer is outside the window, so there is nothing to press.
     NoPointer,
+    /// A drag whose target is in another window than its source.
+    OtherWindow {
+        /// The source.
+        source: NodePath,
+        /// The target.
+        target: NodePath,
+    },
     /// Input method events were sent to a window whose widgets have not enabled the input
     /// method, which winit never does.
     ImeNotEnabled {
@@ -149,7 +156,9 @@ impl ActionError {
     pub fn is_refusal(&self) -> bool {
         matches!(
             self.reason,
-            ActionFailure::Refused(_) | ActionFailure::RealClockTooltip { .. }
+            ActionFailure::Refused(_)
+                | ActionFailure::RealClockTooltip { .. }
+                | ActionFailure::OtherWindow { .. }
         )
     }
 
@@ -261,6 +270,12 @@ impl fmt::Display for ActionFailure {
             ActionFailure::NotActionable(check) => write!(f, "{check}"),
             ActionFailure::NoPointer => f.write_str(
                 "The pointer is outside the window. Move it with mouse().move_to(..) first.",
+            ),
+            ActionFailure::OtherWindow { source, target } => write!(
+                f,
+                "The drag would start at {source} and end at {target}, in another window. A \
+                 drag cannot cross windows, because the pointer belongs to one window at a \
+                 time; scope both locators to one window with window(id)."
             ),
             ActionFailure::ImeNotEnabled { window } => write!(
                 f,
