@@ -119,7 +119,7 @@ fn slider_points_map_values_along_the_track() {
 }
 
 #[test]
-fn a_byte_range_becomes_character_counts() {
+fn a_byte_range_becomes_grapheme_counts() {
     let text = "héllo wörld";
     assert_eq!(
         char_span(text, Bound::Unbounded, Bound::Unbounded),
@@ -138,6 +138,17 @@ fn a_byte_range_becomes_character_counts() {
     assert_eq!(
         char_span(text, Bound::Included(&0), Bound::Excluded(&99)),
         None
+    );
+    // A decomposed é is one grapheme, which the caret crosses in one step.
+    let decomposed = "e\u{301}x";
+    assert_eq!(
+        char_span(decomposed, Bound::Included(&3), Bound::Excluded(&4)),
+        Some((1, 1))
+    );
+    assert_eq!(
+        char_span(decomposed, Bound::Included(&1), Bound::Unbounded),
+        None,
+        "inside the grapheme"
     );
 }
 

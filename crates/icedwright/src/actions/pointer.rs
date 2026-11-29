@@ -5,6 +5,8 @@ use std::num::NonZeroU16;
 use std::ops::Bound;
 use std::path::PathBuf;
 
+use unicode_segmentation::UnicodeSegmentation as _;
+
 use iced_core::event::Status;
 use iced_core::{Event, mouse, window};
 use icedwright_check::actionability::{ActionKind, Cover, NotActionable, obscured_by};
@@ -1131,7 +1133,8 @@ fn is_text_field(node: &Node) -> bool {
         || matches!(node.kind, Kind::Inferred(OperationKind::TextInput))
 }
 
-/// A byte range of `text` as character counts: the characters before it and in it.
+/// A byte range of `text` as grapheme counts, the steps iced's caret takes: the graphemes
+/// before it and in it. `None` when either end is not on a grapheme boundary.
 pub(crate) fn char_span(
     text: &str,
     start: Bound<&usize>,
@@ -1147,9 +1150,20 @@ pub(crate) fn char_span(
         Bound::Excluded(e) => *e,
         Bound::Unbounded => text.len(),
     };
-    let before = text.get(..from)?;
-    let inside = text.get(from..to)?;
-    Some((before.chars().count(), inside.chars().count()))
+    if from > to || to > text.len() {
+        return None;
+    }
+    let mut boundaries = text
+        .grapheme_indices(true)
+        .map(|(at, _)| at)
+        .chain(std::iter::once(text.len()));
+    let before = boundaries.position(|at| at == from)?;
+    let inside = if from == to {
+        0
+    } else {
+        boundaries.position(|at| at == to)? + 1
+    };
+    Some((before, inside))
 }
 
 fn field_text(found: &Found) -> String {
