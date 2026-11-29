@@ -210,7 +210,12 @@ jobs:
           persist-credentials: false
       - name: Display server
         run: |
-          # A fresh runner may still be running its own apt at boot, so wait for the dpkg lock.
+          # A fresh runner may still be running its own apt at boot. The lock timeout covers dpkg's
+          # lock but not the package lists', so wait up to ten minutes for that apt to finish first.
+          for _ in $(seq 120); do
+            pgrep -x 'apt|apt-get|dpkg|unattended-upgr' >/dev/null || break
+            sleep 5
+          done
           if ! { sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends weston xvfb xauth libxkbcommon0 libxkbcommon-x11-0 libwayland-client0; }; then
             echo "::error::display tests need weston and Xvfb; apt-get install failed on this runner, see ci-release.md"
             exit 1
