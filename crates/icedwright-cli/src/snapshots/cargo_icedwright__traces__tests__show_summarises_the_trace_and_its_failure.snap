@@ -1,13 +1,13 @@
 ---
 source: crates/icedwright-cli/src/traces.rs
-expression: report.text()
+expression: "report.text().replace(env!(\"CARGO_PKG_VERSION\"), \"[version]\")"
 ---
 trace       t.iwtrace
 test        fixture::adds_an_item
 outcome     failed at step 3
 steps       3
 duration    5000 ms of virtual time
-written by  icedwright 0.0.1
+written by  icedwright [version]
 
 failure     expect timed out
 

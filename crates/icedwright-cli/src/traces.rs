@@ -1331,7 +1331,12 @@ mod tests {
         assert_eq!(report.steps[1].verb, "click");
         assert_eq!(report.steps[1].target, "role=button[name=\"Add\"]");
         assert_eq!(report.steps[2].outcome, "failed");
-        insta::assert_snapshot!(report.text());
+        // The trace records the version that wrote it, which moves with every release.
+        insta::assert_snapshot!(
+            report
+                .text()
+                .replace(env!("CARGO_PKG_VERSION"), "[version]")
+        );
         Ok(())
     }
 
