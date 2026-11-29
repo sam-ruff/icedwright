@@ -116,7 +116,7 @@ The change, as [remote.md](remote.md) sketches it: `iced_runtime::window::simula
 
 Why: a probe inside a running app can deliver events to widgets through its root widget, but nothing it does reaches subscriptions, so shortcuts handled by `keyboard::listen` or iced-cube's `keys::subscription()` cannot be driven remotely. The in-process harness does not need this, because it performs the broadcast itself.
 
-Before it lands: iced-cube apps get `cube-keys`; other apps can opt into OS-level keyboard input, and without it a key that only a subscription handles is refused by the remote client with an error naming this change.
+Before it lands: iced-cube apps get `cube-keys`; other apps can merge the probe's `synthetic_keys()` into their key subscriptions or opt into OS-level keyboard input on X11. Without either, a key that only a subscription handles reaches the widgets and nothing else, and the guide says so.
 
 ### Keyboard focus for buttons, checkboxes and togglers (id `button-focus`)
 
@@ -158,7 +158,9 @@ The change: under a new `icedwright-remote` feature, which enables the probe's `
 
 Why: it gives remote sessions working shortcuts in every iced-cube app before `window-simulate` exists upstream.
 
-Before it lands: the remote client refuses keys that only a subscription handles, as above.
+The probe half is built: `icedwright_probe::remote::synthetic_keys() -> BoxStream<subscription::Event>`, behind `remote`, yields each key event a window's root delivered as a `subscription::Event::Interaction` with the status the widgets gave it, which is the item type of the `EventStream` iced-cube's `Listen` recipe already reads. So the iced-cube change is one merge in `Listen::stream`, `stream::select(input, synthetic_keys())`, ahead of the existing `Tracker`, and the same tracker then sees real and remote keys alike. A separate `Subscription::batch` entry would need a second tracker, since a subscription's `map` cannot hold state. Keys sent through the OS keyboard reach the real broadcast and are not repeated in the stream, so nothing is heard twice.
+
+Before it lands: iced-cube shortcuts hear remote keys only through the OS keyboard on X11. An app can merge `synthetic_keys()` itself through iced-cube's public `keys::Tracker`, which is what `remote-demo` does ([remote.md](remote.md)). The remote client does not refuse these keys, because it cannot tell which keys only a subscription handles, so a key no listener hears is delivered to the widgets and the `expect` that follows fails on its timeout.
 
 ### `timeline` and `image_compare` (id `cube-timeline`)
 
@@ -182,8 +184,8 @@ This is the content `upstream.toml` starts with. The `before` and `after` senten
 | `overlay-operate` | iced | Pick list options, tooltips and floated content are not in the tree. | They are in the tree. |
 | `operation-transform` | iced | Click nudges inside scaled floats assume `max_widget_scale`. | Click nudges use each widget's real scale. |
 | `role-reports` | iced | Plain buttons, checkboxes, togglers, radios and sliders need annotations for their role and state. | Their role and state are inferred. |
-| `window-simulate` | iced | Remote sessions cannot send keys that only a subscription handles, except in iced-cube apps or through the OS keyboard. | Remote sessions send any key. |
-| `cube-keys` | iced-cube | Remote sessions refuse iced-cube shortcuts. | iced-cube shortcuts work in remote sessions. |
+| `window-simulate` | iced | Remote sessions cannot send keys that only a subscription handles, except to apps that merge the probe's synthetic_keys() or through the OS keyboard on X11. | Remote sessions send any key. |
+| `cube-keys` | iced-cube | iced-cube shortcuts hear remote keys only through the OS keyboard on X11, or when the app merges the probe's synthetic_keys() itself. | iced-cube shortcuts work in remote sessions. |
 | `cube-timeline` | iced-cube | The studio draws its own filmstrip and image compare with iced-cube's tokens. | The studio uses iced-cube's components. |
 | `button-focus` | iced | Plain iced buttons, checkboxes and togglers cannot be reached with Tab. | They take keyboard focus. |
 | `accesskit` | iced | The tree comes from annotations and inference. | AccessKit nodes are a further source. |

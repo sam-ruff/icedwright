@@ -34,8 +34,8 @@ icedwright works on unmodified iced 0.14 from crates.io. Where it needs somethin
 | Overlay::operate for iced's overlays (`overlay-operate`) | iced | proposed | Pick list options, tooltips and floated content are not in the tree. | They are in the tree. |
 | Transformations in Operation::container (`operation-transform`) | iced | proposed | Click nudges inside scaled floats assume max_widget_scale. | Click nudges use each widget's real scale. |
 | Role, state and value reports in built-in operate (`role-reports`) | iced | proposed | Plain buttons, checkboxes, togglers, radios and sliders need annotations for their role and state. | Their role and state are inferred. |
-| window::simulate (`window-simulate`) | iced | proposed | Remote sessions cannot send keys that only a subscription handles, except in iced-cube apps or through the OS keyboard. | Remote sessions send any key. |
-| Keys bridge for remote sessions (`cube-keys`) | iced-cube | proposed | Remote sessions refuse iced-cube shortcuts. | iced-cube shortcuts work in remote sessions. |
+| window::simulate (`window-simulate`) | iced | proposed | Remote sessions cannot send keys that only a subscription handles, except to apps that merge the probe's synthetic_keys() or through the OS keyboard on X11. | Remote sessions send any key. |
+| Keys bridge for remote sessions (`cube-keys`) | iced-cube | proposed | iced-cube shortcuts hear remote keys only through the OS keyboard on X11, or when the app merges the probe's synthetic_keys() itself. | iced-cube shortcuts work in remote sessions. |
 | timeline and image_compare components (`cube-timeline`) | iced-cube | proposed | The studio draws its own filmstrip and image compare with iced-cube's tokens. | The studio uses iced-cube's components. |
 | Keyboard focus for buttons, checkboxes and togglers (`button-focus`) | iced | proposed | Plain iced buttons, checkboxes and togglers cannot be reached with Tab. | They take keyboard focus. |
 | AccessKit (`accesskit`) | iced | proposed | The tree comes from annotations and inference. | AccessKit nodes are a further source. |

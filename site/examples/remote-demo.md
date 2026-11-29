@@ -30,4 +30,4 @@ cargo build -p examples-remote-demo --features remote
 scripts/with-display.sh wayland cargo nextest run -p icedwright-remote --profile display --run-ignored only
 ```
 
-They cover adding an item, picking "Newest first" in the dropdown overlay, the iced-cube shortcut, loading through the socket, holding and resolving the task, a screenshot of the second window, and a second client that can read the tree but gets `busy` when it tries to drive.
+They cover adding an item, picking "Newest first" in the dropdown overlay, the iced-cube shortcut through the OS keyboard and through the probe's `synthetic_keys()`, loading through the socket, holding and resolving the task, a screenshot of the second window, and a second client that can read the tree but gets `busy` when it tries to drive.

@@ -73,11 +73,23 @@ Before it acts, the client scrolls the node into view, as the harness does. `ice
 
 `focus` clicks the node and is refused on roles without `Editable`, `set_value` clicks the track at the value's fraction of the range, and `select_option` clicks the combo box and then the option with that name. Characters the keyboard layout cannot type are refused, because the wire has no input method commit.
 
-Two clicks in one place are a real double click here, since a live app's widgets read the real clock. Keys a subscription reads rather than a widget (iced's `keyboard::listen`, iced-cube's `keys::subscription()`) never see input the probe delivers through the window root. On X11 the OS keyboard fallback reaches them; on Wayland they wait for `window-simulate` to land upstream, and the [Status](../status.md) page tracks it.
+Two clicks in one place are a real double click here, since a live app's widgets read the real clock. Keys a subscription reads rather than a widget (iced's `keyboard::listen`, iced-cube's `keys::subscription()`) never see input the probe delivers through the window root, because iced 0.14 only broadcasts real input to subscriptions. An app can merge the probe's copy of those keys into its own subscription, as the next section shows, and on X11 the OS keyboard fallback reaches them too. Everything else waits for `window-simulate` to land upstream, and the [Status](../status.md) page tracks it.
 
 `RemoteError` says which way a wait failed. `NoProgress` means the event loop did not answer a snapshot within the timeout, which points at a blocked `update` or a hidden window rather than a wrong locator. `AppExited` carries the exit status and the tail of stderr, `NotReady` a minimised or zero-sized window, `Busy` another client holding the window, and `NotListening` an app that never printed its listening line, with the usual causes in the message.
 
 A test that drives a harness and a remote app together can return `icedwright::Result` and use one `?` for both. Turn on `icedwright-remote`'s `icedwright` feature, which gives `From<RemoteError> for icedwright::Error`: `Check`, `Protocol`, `Io` and `Json` become the variants of the same name, and every other `RemoteError` is kept whole inside `icedwright::Error::Other`, where `downcast_ref::<RemoteError>()` finds it. Both preludes export `expect`, so a test that globs both calls `icedwright_remote::expect(..)` by path.
+
+## Keys for subscriptions
+
+`icedwright_probe::remote::synthetic_keys()` is a stream of every key press, release and modifier change a client sends through a window, each after the widgets had it and with the status they gave it. Its items are `subscription::Event::Interaction`s, the same type a subscription recipe reads from its `EventStream`, so a shortcut subscription can merge it into the stream it already reads. Batch `Subscription::run(synthetic_keys)` beside an app's own subscriptions for a plain subscription of the same events. Outside a remote session it yields nothing, and keys sent through the OS keyboard are not repeated in it.
+
+`remote-demo` merges it into iced-cube's shortcut handling, feeding it through iced-cube's `keys::Tracker` so a remote Ctrl+K arrives as the `keys::Event` that `keys::subscription()` would give:
+
+```rust
+--8<-- "remote-demo/src/lib.rs:synthetic-keys"
+```
+
+iced-cube's planned `icedwright-remote` feature (`cube-keys` on the [Status](../status.md) page) does the same inside `keys::subscription()`, so iced-cube apps will not need these lines.
 
 ## The OS keyboard
 
@@ -120,7 +132,7 @@ Underneath, a `Transport` sends and receives frames (`UnixTransport` is the one 
 
 ## Inside the endpoint
 
-These types are public so the endpoint's logic can be unit tested with the network mocked, and are of interest only if you are working on the probe. `Root` is the widget wrapped around every window's view; it delivers synthetic events, keeps the synthetic cursor and records which cursor each layer saw. `dispatch` is the pure handler for one request over `ProbeState`, keyed by `ClientId`, returning `Effect`s, and reads each window's queue through a `FeedView`. The socket side is a `Listener` that accepts `Socket`s (`UnixEndpoint` and `UnixSocket` in production), and `serve` runs one connection, sending replies through an `Outbox` and passing `Inbound` items to the app. `decide` returns a `Decision` (`Off`, or `Listen` with a `SocketPlan`) from `Startup` facts, and `check_dir` takes `DirFacts`. Named tasks report to a process-wide `TaskHub` as `TaskEvent`s; `RemoteExecutor` wraps the app's executor so the endpoint's task controller is installed around every poll, and a `Resolver` rebuilds a task's output from JSON for each name `resolvable` registered. `to_iced` and `from_iced`, in the probe's `wire` module, convert between `WireEvent` and iced's `Event`.
+These types are public so the endpoint's logic can be unit tested with the network mocked, and are of interest only if you are working on the probe. `Root` is the widget wrapped around every window's view; it delivers synthetic events, keeps the synthetic cursor and records which cursor each layer saw. `dispatch` is the pure handler for one request over `ProbeState`, keyed by `ClientId`, returning `Effect`s, and reads each window's queue through a `FeedView`. The socket side is a `Listener` that accepts `Socket`s (`UnixEndpoint` and `UnixSocket` in production), and `serve` runs one connection, sending replies through an `Outbox` and passing `Inbound` items to the app. `decide` returns a `Decision` (`Off`, or `Listen` with a `SocketPlan`) from `Startup` facts, and `check_dir` takes `DirFacts`. Named tasks report to a process-wide `TaskHub` as `TaskEvent`s; `RemoteExecutor` wraps the app's executor so the endpoint's task controller is installed around every poll, and a `Resolver` rebuilds a task's output from JSON for each name `resolvable` registered. Each key event a root delivers is published on the process-wide `KeyHub`, which `synthetic_keys` subscribes to; `ProbeState::with_keys` points a state at a hub of its own for tests. `to_iced` and `from_iced`, in the probe's `wire` module, convert between `WireEvent` and iced's `Event`.
 
 The OS keyboard fallback is in the same module. `os_keys` turns wire key events into X11 keysym presses and releases (`OsKey`), and `inject` sends them through a `KeyInjector`, which under the `os-keyboard` feature is XTest over a pure-Rust X11 connection. `choose_backend` picks the `Backend` from the environment winit used: with `WAYLAND_DISPLAY` set it refuses, because Wayland has no client-side injection and its RemoteDesktop portal asks a person to approve each session; with only `DISPLAY` set it is `X11`.
 

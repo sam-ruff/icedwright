@@ -80,7 +80,7 @@ title = "window::simulate"
 repository = "iced"
 upstream = ""
 state = "proposed"
-before = "Remote sessions cannot send keys that only a subscription handles, except in iced-cube apps or through the OS keyboard."
+before = "Remote sessions cannot send keys that only a subscription handles, except to apps that merge the probe's synthetic_keys() or through the OS keyboard on X11."
 after = "Remote sessions send any key."
 
 [[change]]
@@ -89,7 +89,7 @@ title = "Keys bridge for remote sessions"
 repository = "iced-cube"
 upstream = ""
 state = "proposed"
-before = "Remote sessions refuse iced-cube shortcuts."
+before = "iced-cube shortcuts hear remote keys only through the OS keyboard on X11, or when the app merges the probe's synthetic_keys() itself."
 after = "iced-cube shortcuts work in remote sessions."
 
 [[change]]
