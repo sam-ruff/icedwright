@@ -166,6 +166,32 @@ fn rejecting_calls_reject_and_a_refusal_is_reported() {
 }
 
 #[test]
+fn a_decision_waits_for_the_list_to_reload_after_the_last_one() {
+    let mut mocks = Mocks::new();
+    mocks
+        .snapshots
+        .expect_list()
+        .times(1)
+        .returning(|_| async { Ok(pending(&["b"])) }.boxed());
+    mocks
+        .snapshots
+        .expect_accept()
+        .withf(|entry| entry.record.snapshot == "a")
+        .times(1)
+        .returning(|_| async { Ok(()) }.boxed());
+    let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::PendingLoaded(Ok(Arc::new(pending(&["a", "b"])))));
+    let _ = studio.update(Message::Accept);
+    let _ = studio.update(Message::Decided {
+        snapshot: "ui::t a".to_owned(),
+        accepted: true,
+        result: Ok(()),
+    });
+    let _ = studio.update(Message::Accept);
+    assert!(!studio.review().deciding);
+}
+
+#[test]
 fn deciding_with_nothing_pending_does_nothing() {
     let mut mocks = Mocks::new();
     mocks.snapshots.expect_accept().never();

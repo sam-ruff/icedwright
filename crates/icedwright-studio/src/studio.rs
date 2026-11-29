@@ -1012,7 +1012,8 @@ impl Studio {
     }
 
     fn decide(&mut self, accepted: bool) -> Task<Message> {
-        if self.review.deciding {
+        // While the list reloads after a decision it still holds the entry just decided.
+        if self.review.deciding || self.review.loading {
             return Task::none();
         }
         let Some(entry) = self.review.chosen() else {
