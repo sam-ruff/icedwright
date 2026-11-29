@@ -317,13 +317,16 @@ impl<'a> Scanner<'a> {
         let regex_like = rest.len() > 1 && rest.starts_with('/') && rest.ends_with('/');
         if rest.starts_with('"') || regex_like {
             let text = self.text_match()?;
-            if !self.rest().is_empty() {
-                return Err((
-                    self.offset,
-                    "unexpected text after the closing quote".into(),
-                ));
+            if self.rest().is_empty() {
+                return Ok(text);
             }
-            return Ok(text);
+            let message = if rest.starts_with('"') {
+                "unexpected text after the closing quote"
+            } else {
+                "unexpected text after the closing `/` of the regex; quote text that starts and \
+                 ends with `/`"
+            };
+            return Err((self.offset, message.into()));
         }
         self.offset = self.input.len();
         Ok(TextMatch::exact(rest))

@@ -502,6 +502,14 @@ fn parse_errors_point_at_the_problem() {
     let error = parse_error("- button /unclosed");
     assert_eq!(error.message, "unterminated `/regex/`");
 
+    let error = parse_error("- text: /a/b/");
+    assert_eq!(
+        error.message,
+        "unexpected text after the closing `/` of the regex; quote text that starts and ends with `/`"
+    );
+    let error = parse_error("- text: \"a\" b");
+    assert_eq!(error.message, "unexpected text after the closing quote");
+
     let error = parse_error("- button /(/");
     assert_eq!(error.column, 10);
 
