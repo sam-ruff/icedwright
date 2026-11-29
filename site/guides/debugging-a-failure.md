@@ -72,7 +72,7 @@ Type a selector string such as `role=button[name="Save"]` into the Locator tab a
 Everything the trace viewer shows can be read without a window, which is how an agent in a terminal debugs a test. `cargo icedwright tests run` runs the tests headless and prints the trace each failing one wrote; `trace show` gives the failure and the step list; `trace step` gives one step's call, log, tasks, messages and source, `--tree` its semantic tree as YAML, and `--frame action --out step.png` the frame it acted on, outlined, as a PNG to look at. `trace locate --at x,y` and `trace query` do what the locator picker does. Add `--json` to any of them for a report with a versioned `schema` field:
 
 ```sh
-cargo test -p examples-todo --test studio_demo
+TODO_RUN_STUDIO_DEMO=1 cargo test -p examples-todo --test studio_demo
 cargo icedwright trace show target/icedwright/traces/examples-todo/the_studio_demo.iwtrace
 cargo icedwright trace step target/icedwright/traces/examples-todo/the_studio_demo.iwtrace 6 --json
 cargo icedwright trace step target/icedwright/traces/examples-todo/the_studio_demo.iwtrace 6 --frame action --out step6.png
