@@ -17,8 +17,9 @@ fn undersized(rect: Rect) -> bool {
 
 /// The distance from a point to the nearest point of a rectangle, zero inside it.
 fn distance_to(point: Point, rect: Rect) -> f32 {
-    let x = point.x.clamp(rect.x, rect.x + rect.width);
-    let y = point.y.clamp(rect.y, rect.y + rect.height);
+    // `f32::clamp` panics on a negative size or NaN bounds.
+    let x = point.x.max(rect.x).min(rect.x + rect.width);
+    let y = point.y.max(rect.y).min(rect.y + rect.height);
     point.distance(Point::new(x, y))
 }
 
@@ -78,4 +79,21 @@ pub(super) fn target_size(tree: &SemanticTree) -> Vec<Finding> {
         );
     }
     findings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use icedwright_types::Size;
+
+    #[test]
+    fn distance_to_a_malformed_rectangle_does_not_panic() {
+        let point = Point::new(5.0, 5.0);
+        let negative = Rect::new(Point::new(10.0, 0.0), Size::new(-4.0, 10.0));
+        assert!(distance_to(point, negative).is_finite());
+        let nan = Rect::new(Point::new(f32::NAN, 0.0), Size::new(1.0, 1.0));
+        let _ = distance_to(point, nan);
+        let plain = Rect::new(Point::new(10.0, 0.0), Size::new(4.0, 10.0));
+        assert_eq!(distance_to(point, plain), 5.0);
+    }
 }

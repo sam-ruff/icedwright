@@ -60,8 +60,8 @@ const DEFAULT_THRESHOLD: Ratio = match Ratio::new(0.1) {
 #[must_use]
 pub struct Screenshot {
     pub(crate) threshold: Ratio,
-    pub(crate) max_diff_pixels: u32,
-    pub(crate) max_diff_ratio: Ratio,
+    max_diff_pixels: Option<u32>,
+    max_diff_ratio: Option<Ratio>,
     pub(crate) include_anti_aliased: bool,
     pub(crate) mask: Vec<Locator<AnyRole>>,
     pub(crate) mask_colour: Rgba,
@@ -80,8 +80,8 @@ impl Default for Screenshot {
     fn default() -> Self {
         Self {
             threshold: DEFAULT_THRESHOLD,
-            max_diff_pixels: 0,
-            max_diff_ratio: Ratio::ZERO,
+            max_diff_pixels: None,
+            max_diff_ratio: None,
             include_anti_aliased: false,
             mask: Vec::new(),
             mask_colour: Rgba::MASK,
@@ -108,16 +108,27 @@ impl Screenshot {
         self
     }
 
-    /// The most changed pixels that still match.
+    /// The most changed pixels that still match. Set alone, it is the only limit; set with
+    /// [`max_diff_ratio`](Self::max_diff_ratio), both must hold.
     pub fn max_diff_pixels(mut self, pixels: u32) -> Self {
-        self.max_diff_pixels = pixels;
+        self.max_diff_pixels = Some(pixels);
         self
     }
 
-    /// The largest share of changed pixels that still matches.
+    /// The largest share of changed pixels that still matches. Set alone, it is the only
+    /// limit; set with [`max_diff_pixels`](Self::max_diff_pixels), both must hold.
     pub fn max_diff_ratio(mut self, ratio: Ratio) -> Self {
-        self.max_diff_ratio = ratio;
+        self.max_diff_ratio = Some(ratio);
         self
+    }
+
+    /// The pixel and ratio limits: a limit left unset allows anything once the other is set,
+    /// and with neither set no pixel may change.
+    pub(crate) fn limits(&self) -> (u32, Ratio) {
+        match (self.max_diff_pixels, self.max_diff_ratio) {
+            (None, None) => (0, Ratio::ZERO),
+            (pixels, ratio) => (pixels.unwrap_or(u32::MAX), ratio.unwrap_or(Ratio::ONE)),
+        }
     }
 
     /// Counts changed pixels on anti-aliased edges as changed.
@@ -194,13 +205,40 @@ impl Screenshot {
     }
 
     pub(crate) fn diff_options(&self, mask: PixelMask) -> DiffOptions {
+        let (max_diff_pixels, max_diff_ratio) = self.limits();
         DiffOptions {
             threshold: self.threshold,
             include_anti_aliased: self.include_anti_aliased,
-            max_diff_pixels: self.max_diff_pixels,
-            max_diff_ratio: self.max_diff_ratio,
+            max_diff_pixels,
+            max_diff_ratio,
             mask,
             mask_colour: self.mask_colour,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_limit_set_alone_is_the_only_limit() {
+        let half = Ratio::new(0.5).unwrap();
+        assert_eq!(Screenshot::new().limits(), (0, Ratio::ZERO));
+        assert_eq!(
+            Screenshot::new().max_diff_pixels(50).limits(),
+            (50, Ratio::ONE)
+        );
+        assert_eq!(
+            Screenshot::new().max_diff_ratio(half).limits(),
+            (u32::MAX, half)
+        );
+        assert_eq!(
+            Screenshot::new()
+                .max_diff_pixels(50)
+                .max_diff_ratio(half)
+                .limits(),
+            (50, half)
+        );
     }
 }

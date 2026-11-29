@@ -169,13 +169,16 @@ pub(crate) fn finish(windows: Vec<Draft>, mode: Mode) -> SemanticTree {
         .collect();
 
     let mut label_for: Vec<Vec<NodeId>> = vec![Vec::new(); tree.nodes.len()];
-    if mode == Mode::Derive {
+    let blocks = if mode == Mode::Derive {
         resolve_keys(&mut tree, &keys, &mut label_for, &mut pending);
-        derive_hidden(&mut tree);
+        let blocks = derive_hidden(&mut tree);
         derive_offscreen(&mut tree);
         derive_inert(&mut tree);
-    }
-    compute_texts(&mut tree, &own_texts);
+        blocks
+    } else {
+        tree.nodes.iter().map(|node| node.states.hidden).collect()
+    };
+    compute_texts(&mut tree, &own_texts, &blocks);
     if mode == Mode::Derive {
         compute_names(&mut tree, &label_for);
     }
@@ -279,7 +282,9 @@ fn reaches(tree: &SemanticTree, from: NodeId, target: NodeId) -> bool {
     false
 }
 
-fn derive_hidden(tree: &mut SemanticTree) {
+/// Derives each node's hidden state, returning which nodes hide their children: all hidden
+/// nodes but a zero-size generic, which only groups what it holds.
+fn derive_hidden(tree: &mut SemanticTree) -> Vec<bool> {
     let mut blocks = vec![false; tree.nodes.len()];
     for index in 0..tree.nodes.len() {
         let node = &tree.nodes[index];
@@ -301,6 +306,7 @@ fn derive_hidden(tree: &mut SemanticTree) {
             source.unwrap_or(StateSource::Derived),
         );
     }
+    blocks
 }
 
 fn derive_offscreen(tree: &mut SemanticTree) {
@@ -346,7 +352,8 @@ fn derive_inert(tree: &mut SemanticTree) {
     }
 }
 
-fn compute_texts(tree: &mut SemanticTree, own_texts: &[Option<String>]) {
+/// Joins each node's own text with its children's, leaving out children in `blocks`.
+fn compute_texts(tree: &mut SemanticTree, own_texts: &[Option<String>], blocks: &[bool]) {
     let mut texts = vec![String::new(); tree.nodes.len()];
     for index in (0..tree.nodes.len()).rev() {
         let node = &tree.nodes[index];
@@ -355,8 +362,7 @@ fn compute_texts(tree: &mut SemanticTree, own_texts: &[Option<String>]) {
             parts.push(own);
         }
         for child in &node.children {
-            let child_node = &tree.nodes[child.index()];
-            if child_node.states.hidden {
+            if blocks.get(child.index()).copied().unwrap_or(false) {
                 continue;
             }
             parts.push(texts[child.index()].as_str());

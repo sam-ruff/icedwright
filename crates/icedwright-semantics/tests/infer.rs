@@ -481,6 +481,10 @@ fn derive_hidden_from_zero_size_explicit_and_ancestors() {
         hidden_of("Plain"),
         Some((false, Some(StateSource::Derived)))
     );
+    assert_eq!(
+        tree.text_content(tree.roots()[0]),
+        "Under a zero generic Plain"
+    );
 }
 
 fn modal_tree() -> SemanticTree {

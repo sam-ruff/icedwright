@@ -49,14 +49,22 @@ impl FromStr for BlobHash {
         }
         let mut bytes = [0u8; 32];
         let (pairs, _) = text.as_bytes().as_chunks::<2>();
-        for (byte, pair) in bytes.iter_mut().zip(pairs) {
-            let digits = core::str::from_utf8(pair).map_err(|_| bad())?;
-            if digits.bytes().any(|d| d.is_ascii_uppercase()) {
+        for (byte, [high, low]) in bytes.iter_mut().zip(pairs) {
+            let (Some(high), Some(low)) = (nibble(*high), nibble(*low)) else {
                 return Err(bad());
-            }
-            *byte = u8::from_str_radix(digits, 16).map_err(|_| bad())?;
+            };
+            *byte = high << 4 | low;
         }
         Ok(Self(bytes))
+    }
+}
+
+/// One lower-case hex digit.
+fn nibble(digit: u8) -> Option<u8> {
+    match digit {
+        b'0'..=b'9' => Some(digit - b'0'),
+        b'a'..=b'f' => Some(digit - b'a' + 10),
+        _ => None,
     }
 }
 
@@ -259,6 +267,7 @@ mod tests {
         assert!("abc".parse::<BlobHash>().is_err());
         assert!(text.to_uppercase().parse::<BlobHash>().is_err());
         assert!("zz".repeat(32).parse::<BlobHash>().is_err());
+        assert!("+a".repeat(32).parse::<BlobHash>().is_err());
         Ok(())
     }
 

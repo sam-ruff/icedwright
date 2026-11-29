@@ -277,6 +277,66 @@ fn a_teardown_error_fails_a_passing_test_and_is_appended_to_a_failing_one() {
     assert!(first < then, "{text}");
 }
 
+fn traces_in(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|e| e == "iwtrace") {
+                found.push(path);
+            }
+        }
+    }
+    found
+}
+
+fn set(value: &mut u32, new: u32) {
+    *value = new;
+}
+
+fn show(value: &u32) -> iced::Element<'_, u32> {
+    iced::widget::text(value.to_string()).into()
+}
+
+/// A body that fails after its steps passed, as with a plain `assert!`, through the same calls
+/// `#[icedwright::test]` makes.
+fn fail_after_passing_steps(dir: &std::path::Path, body: fn() -> crate::Result) {
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run(INFO, ENV, |ctx| {
+            let program = iced::application(u32::default, set, show).theme(iced::Theme::Light);
+            let config = super::support::config_for(&program, ctx).trace(
+                icedwright_trace::TraceConfig::new()
+                    .mode(icedwright_trace::TraceMode::OnFailure)
+                    .out_dir(dir),
+            );
+            let mut ui = ctx.boot(program, config)?;
+            let caught = ctx.call(|_| {
+                ui.dispatch(1)?;
+                body()
+            });
+            ctx.finish(ui, None, caught)
+        })
+    }));
+}
+
+#[test]
+fn a_body_that_fails_after_its_steps_passed_writes_its_trace() {
+    let dir = std::env::temp_dir().join(format!("icedwright-body-{}", std::process::id()));
+    fail_after_passing_steps(&dir.join("panic"), || panic!("assertion failed"));
+    fail_after_passing_steps(&dir.join("error"), || {
+        Err(crate::Error::other(std::io::Error::other(
+            "checked by hand",
+        )))
+    });
+    assert_eq!(traces_in(&dir.join("panic")).len(), 1);
+    assert_eq!(traces_in(&dir.join("error")).len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_fixture_read_before_it_is_built_is_an_error() {
     let ctx = Context::new(INFO, Environment::new("case"));

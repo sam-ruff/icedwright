@@ -537,7 +537,10 @@ fn match_image<P: TestProgram, R: RoleKind>(
             actual: &shot.frame,
             metadata: &shot.metadata,
             baseline: baseline.as_ref(),
-            limits: (options.max_diff_pixels, options.max_diff_ratio.get()),
+            limits: (
+                diff_options.max_diff_pixels,
+                diff_options.max_diff_ratio.get(),
+            ),
             notes: shot.notes,
         };
         return finish.apply(writes(&verdict, env.update, env.ci));

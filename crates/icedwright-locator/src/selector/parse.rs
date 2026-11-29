@@ -585,11 +585,16 @@ impl<'a> Parser<'a> {
             _ => {
                 let start = self.pos;
                 let rest = self.rest();
-                let end = [rest.find(">>"), rest.find(')'), rest.find('[')]
-                    .into_iter()
-                    .flatten()
-                    .min()
-                    .unwrap_or(rest.len());
+                let end = [
+                    rest.find(">>"),
+                    rest.find(')'),
+                    rest.find('['),
+                    rest.find(']'),
+                ]
+                .into_iter()
+                .flatten()
+                .min()
+                .unwrap_or(rest.len());
                 let bare = rest.get(..end).unwrap_or_default();
                 let trimmed = bare.trim_end();
                 self.pos += trimmed.len();
@@ -657,6 +662,11 @@ mod tests {
     fn loose_forms_parse_to_the_canonical_one() {
         for (loose, canonical) in [
             ("text=Sign in", r#"text="Sign in""#),
+            ("role=button[name=Delete]", r#"role=button[name="Delete"]"#),
+            (
+                "role=button[name=Delete all][disabled] >> first",
+                r#"role=button[name="Delete all"][disabled] >> first"#,
+            ),
             ("role=TextInput", "role=textbox"),
             ("role=button  >>  first", "role=button >> first"),
             ("role=button[disabled=true]", "role=button[disabled]"),

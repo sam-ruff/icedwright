@@ -877,7 +877,8 @@ pub trait Scope: Sized {
         self.map_locator(|l| l.push(Step::And(other)))
     }
 
-    /// The matches of both, in order. Both sides have the same role type.
+    /// The matches of both, in order. Both sides have the same role type. `other` searches
+    /// from where the whole locator does: the roots, or each candidate inside [`has`].
     fn or(self, other: impl IntoLocator<Self::Role>) -> Self::With<Self::Role> {
         let other = other.into_locator().any_role();
         self.map_locator(|l| l.push(Step::Or(other)))
@@ -933,17 +934,23 @@ pub trait Scope: Sized {
         )
     }
 
-    /// Matches within `distance` of an anchor, nearest first.
+    /// Matches within `distance` of an anchor, nearest first. A negative or NaN distance is
+    /// zero and an infinite one is [`f32::MAX`], so the locator still prints as a selector.
     fn near_within<A: RoleKind>(
         self,
         anchor: impl IntoLocator<A>,
         distance: Logical<f32>,
     ) -> Self::With<Self::Role> {
+        let distance = if distance.0 > 0.0 {
+            distance.0.min(f32::MAX)
+        } else {
+            0.0
+        };
         layout(
             self,
             AstRelation::Near,
             anchor.into_locator().any_role(),
-            Some(Distance(distance.0)),
+            Some(Distance(distance)),
         )
     }
 

@@ -86,6 +86,20 @@ fn a_failing_last_step_writes_its_trace() -> icedwright::Result {
 }
 
 /// Sets 1, 2 and 3, then expects text that never appears.
+#[test]
+fn a_finish_that_reports_soft_failures_writes_the_trace() -> icedwright::Result {
+    let dir = out("soft");
+    let mut h = harness(TraceMode::OnFailure, &dir)?;
+    expect(h.get_by_text("missing"))
+        .timeout(VirtualDuration::ZERO)
+        .soft()
+        .to_be_visible()?;
+    h.dispatch(Message::Set(1))?;
+    assert!(h.finish().is_err());
+    assert_eq!(traces(&dir).len(), 1);
+    Ok(())
+}
+
 fn count_then_fail(mode: TraceMode, dir: &std::path::Path) -> icedwright::Result<TraceReader> {
     let mut h = harness(mode, dir)?;
     for value in 1..=3 {

@@ -110,6 +110,17 @@ fn a_clock_subscription_ticks_while_subscriptions_are_a_declared_source() -> ice
     Ok(())
 }
 
+#[test]
+fn advance_returns_at_its_target_while_a_declared_source_is_live() -> icedwright::Result {
+    let mut h = with_live_source()?;
+    h.dispatch(Message::Edited("Dig".to_owned()))?;
+    h.advance(ms(500))?;
+    assert_eq!(h.state().saved.as_deref(), Some("Dig"));
+    assert_eq!(format!("{:?}", h.now()), "@+0.500s");
+    h.next_frame()?;
+    Ok(())
+}
+
 fn ms(ms: u64) -> VirtualDuration {
     VirtualDuration::from_millis(ms)
 }

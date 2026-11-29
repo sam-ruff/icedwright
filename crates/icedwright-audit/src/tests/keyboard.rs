@@ -47,6 +47,7 @@ fn at(x: f32) -> Option<icedwright_types::Logical<icedwright_types::Rect>> {
 fn the_chain_and_its_nodes() {
     let tree = row();
     let walk = FocusWalk {
+        window: None,
         start: None,
         steps: vec![at(0.0), at(80.0), at(40.0), None],
     };
@@ -58,6 +59,7 @@ fn the_chain_and_its_nodes() {
         .collect();
     assert_eq!(names, ["A", "C", "B"]);
     let unrestored = FocusWalk {
+        window: None,
         start: None,
         steps: vec![at(0.0)],
     };
@@ -68,6 +70,7 @@ fn the_chain_and_its_nodes() {
 fn a_control_missing_from_the_chain_is_unreachable() {
     let tree = row();
     let walk = FocusWalk {
+        window: None,
         start: None,
         steps: vec![at(0.0), at(80.0), None],
     };
@@ -86,6 +89,7 @@ fn a_control_missing_from_the_chain_is_unreachable() {
     );
 
     let full = FocusWalk {
+        window: None,
         start: None,
         steps: vec![at(0.0), at(40.0), at(80.0), None],
     };
@@ -94,9 +98,36 @@ fn a_control_missing_from_the_chain_is_unreachable() {
 }
 
 #[test]
+fn only_the_walked_window_is_checked_for_reachability() {
+    let tree = TreeBuilder::window("Main")
+        .size(200.0, 100.0)
+        .child(role::Button, "A", |b| b.bounds(0.0, 0.0, 30.0, 30.0))
+        .and_window("Other")
+        .size(200.0, 100.0)
+        .child(role::Button, "Elsewhere", |b| {
+            b.bounds(0.0, 40.0, 30.0, 30.0)
+        })
+        .build();
+    let main = tree
+        .roots()
+        .first()
+        .and_then(|id| tree.get(*id))
+        .map(|n| n.window);
+    let walk = FocusWalk {
+        window: main,
+        start: None,
+        steps: vec![at(0.0), None],
+    };
+    let input = AuditInput::new(&tree).focus_walk(&walk);
+    let findings = run(Rule::KeyboardReachable, &input).findings;
+    assert!(findings.is_empty(), "{findings:#?}");
+}
+
+#[test]
 fn focus_order_against_reading_order_is_reported() {
     let tree = row();
     let backwards = FocusWalk {
+        window: None,
         start: None,
         steps: vec![at(0.0), at(80.0), at(40.0), None],
     };
@@ -111,6 +142,7 @@ fn focus_order_against_reading_order_is_reported() {
     );
 
     let forwards = FocusWalk {
+        window: None,
         start: None,
         steps: vec![at(0.0), at(40.0), at(80.0), None],
     };
@@ -132,6 +164,7 @@ fn focus_order_between_containers_is_not_compared() {
         })
         .build();
     let walk = FocusWalk {
+        window: None,
         start: None,
         steps: vec![at(100.0), at(0.0), None],
     };
@@ -143,6 +176,7 @@ fn focus_order_between_containers_is_not_compared() {
 fn tab_that_moves_nothing_is_reported() {
     let tree = row();
     let walk = FocusWalk {
+        window: None,
         start: None,
         steps: vec![at(0.0), at(40.0), at(80.0), None],
     };

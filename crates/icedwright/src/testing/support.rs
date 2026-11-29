@@ -275,7 +275,8 @@ impl Context {
     ) -> crate::Result {
         let (outcome, result, panic) = split(caught);
         let mut notes = Vec::new();
-        if !outcome.passed() {
+        if let TestOutcome::Failed(message) = &outcome {
+            harness.mark_failed(message);
             notes.extend(theme_note(&harness, self.env.theme));
         }
         let mut problems: Vec<crate::Error> = Vec::new();

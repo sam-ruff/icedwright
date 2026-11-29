@@ -159,6 +159,12 @@ fn read_keeps_every_field_the_format_carries() -> Result<(), Error> {
         assert_eq!(other.test_id, node.test_id);
         assert_eq!(other.props, node.props);
         assert_eq!(
+            back.text_content(other.id),
+            tree.text_content(node.id),
+            "{}",
+            node.path
+        );
+        assert_eq!(
             other.states.known().collect::<Vec<_>>(),
             node.states.known().collect::<Vec<_>>()
         );

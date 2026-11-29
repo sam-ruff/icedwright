@@ -9,7 +9,9 @@
 //!   also a modifier.
 //! - A physical key, `Code(KeyK)`.
 //! - A single letter or digit, such as `K` or `1`, meaning that character.
-//! - A quoted character such as `"é"`, with Rust's escapes (`\"`, `\\`, `\n`, `\u{..}`).
+//! - A quoted character such as `"é"`, with the escapes `\"`, `\'`, `\\`, `\n`, `\r`, `\t`,
+//!   `\0` and `\u{..}` of one to six hex digits. Rust's `\x..` and `_` inside `\u{..}` are
+//!   refused.
 //! - `Plus` for the `+` key.
 //!
 //! Errors carry a byte range into the input, so a macro can point at the offending token.
@@ -277,7 +279,7 @@ impl fmt::Display for ChordErrorKind {
             ChordErrorKind::UnexpectedCharacter { found } => write!(
                 f,
                 "unexpected `{found}`; write a character key in quotes, such as `\"{}\"`",
-                found.escape_default()
+                found.escape_debug()
             ),
             ChordErrorKind::UnterminatedQuote => {
                 f.write_str("quoted character has no closing `\"`")
@@ -312,7 +314,8 @@ impl fmt::Display for ChordErrorKind {
             ),
             ChordErrorKind::ModifierLast { name, modifier } => {
                 write!(f, "`{name}` is a modifier, and a chord must end with a key")?;
-                match modifier.key() {
+                // An alias such as `Super` names a key of its own, apart from the modifier's.
+                match NamedKey::from_name(name).or_else(|| modifier.key()) {
                     Some(key) => write!(f, "; write `Key({key})` for the {key} key itself"),
                     None => Ok(()),
                 }
@@ -895,6 +898,13 @@ mod tests {
             error("ControlOrMeta").map(|e| e.to_string()).as_deref(),
             Some("`ControlOrMeta` is a modifier, and a chord must end with a key")
         );
+        // `Super` is a key of its own, apart from `Meta`.
+        assert_eq!(
+            error("Shift+Super").map(|e| e.to_string()).as_deref(),
+            Some(
+                "`Super` is a modifier, and a chord must end with a key; write `Key(Super)` for the Super key itself"
+            )
+        );
     }
 
     #[test]
@@ -1011,6 +1021,14 @@ mod tests {
             Some("unexpected `,`; write a character key in quotes, such as `\",\"`")
         );
         assert_eq!(span("Ctrl+é"), Some(5..7));
+        assert_eq!(
+            error("Ctrl+é").map(|e| e.to_string()).as_deref(),
+            Some("unexpected `é`; write a character key in quotes, such as `\"é\"`")
+        );
+        assert_eq!(
+            error("Ctrl+\"\"\"").map(|e| e.to_string()).as_deref(),
+            Some("quotes must hold exactly one character, but these hold 0")
+        );
     }
 
     #[test]

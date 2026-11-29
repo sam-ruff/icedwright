@@ -42,12 +42,12 @@ group       = "(" selector ")"
 pick        = "first" | "last" | "nth=" integer
 
 text        = string { "c" | "i" | "w" } | regex | bare
-regex       = "/" source "/" { "i" | "m" | "s" | "x" }
+regex       = "/" source "/" { "i" | "m" | "s" | "x" | "w" }
 ```
 
 A selector, and every group inside one, starts with a scope step, so `first` or `has-text=..` on its own is a parse error. Role names are the selector names in [Roles and states](roles-and-states.md), and AccessKit names are accepted as aliases. State attributes use the same names as YAML snapshots, so `[expanded=false]` means the same in a selector, a snapshot and a template, and `[disabled]` with no value means `[disabled=true]`. Constraints after `as-role=` apply to the narrowed node. `page` is the root of each current match's window, so a selector starting with it is the window roots, and `page[name="Settings"]` is the window titled Settings.
 
-A quoted string with no flag is the same as a bare `&str` in Rust: the whole text, case-sensitive, whitespace normalised. Each flag changes one thing: `c` is contains, `i` ignores case, `w` preserves whitespace. Playwright's `s` flag is refused, because quoted strings are already exact. A bare value (`text=Sign in`) is accepted so people can type selectors into the inspector; the printer always quotes. Regexes match anywhere unless anchored.
+A quoted string with no flag is the same as a bare `&str` in Rust: the whole text, case-sensitive, whitespace normalised. Each flag changes one thing: `c` is contains, `i` ignores case, `w` preserves whitespace. Playwright's `s` flag is refused, because quoted strings are already exact. A bare value (`text=Sign in`, `[name=Delete]`) is accepted so people can type selectors into the inspector; it ends at `>>`, a bracket or `)`, and the printer always quotes. Regexes match anywhere unless anchored, and take `w` as quoted strings do.
 
 The printer writes attributes in a fixed order (`name`, `description`, states, `level`, `include-hidden`), flags in the order `c`, `i`, `w`, and never shortens `nth=0` to `first`. A selector is not type-checked for capabilities at run time: `role=button[checked=true]` parses and never matches, and the diagnosis says buttons have no checked state.
 

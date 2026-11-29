@@ -65,6 +65,19 @@ fn rust_built_locators_print_as_selectors() {
 }
 
 #[test]
+fn every_near_distance_prints_a_selector_that_parses_back() {
+    for distance in [-5.0, -0.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let built = get_by_role(role::Button).near_within("x", Logical(distance));
+        let printed = built.to_string();
+        assert_eq!(
+            printed.parse::<Locator>().ok(),
+            Some(built.any_role()),
+            "{printed}"
+        );
+    }
+}
+
+#[test]
 fn try_into_role_recovers_the_type() -> Result<(), Error> {
     let typed = get_by_role(role::Dialog)
         .name("Move")

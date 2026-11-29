@@ -180,6 +180,7 @@ fn walk(
             continue;
         };
         let one = FocusWalk {
+            window: Some(window),
             start: None,
             steps: vec![Some(bounds)],
         };
@@ -193,7 +194,12 @@ fn walk(
         let after = driver.render(window)?;
         pairs.push((node, before, after));
     }
-    Ok((FocusWalk { start, steps }, pairs))
+    let walk = FocusWalk {
+        window: Some(window),
+        start,
+        steps,
+    };
+    Ok((walk, pairs))
 }
 
 /// Presses Tab once, then walks back to the focus the press started from.

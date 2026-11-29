@@ -303,6 +303,27 @@ fn order_dedupe_and_or() {
         .len(),
         2
     );
+    // Both sides of an `or` inside `has` look only inside each row.
+    assert_eq!(
+        found(
+            &tree,
+            &rows.clone().filter(has(get_by_role(role::Button)
+                .disabled(true)
+                .or(get_by_role(role::Button).name("Nowhere"))))
+        )
+        .len(),
+        1
+    );
+    assert_eq!(
+        found(
+            &tree,
+            &rows.clone().filter(has(get_by_role(role::CheckBox)
+                .name("Nowhere")
+                .or(get_by_role(role::CheckBox).name("Buy milk"))))
+        )
+        .len(),
+        1
+    );
     assert_eq!(found(&tree, &rows.clone().filter(visible(true))).len(), 3);
     assert_eq!(
         found(
@@ -395,6 +416,13 @@ fn strict_resolution() {
         whole_name.map(|l| l.to_string()).as_deref(),
         Some(r#"role=button[name="Delete"]"#)
     );
+    let Err(Error::Ambiguous { whole_name, .. }) = resolve(
+        &tree,
+        &get_by_role(role::CheckBox).name(TextMatch::contains("a")),
+    ) else {
+        panic!("not ambiguous");
+    };
+    assert!(whole_name.is_none(), "the whole name matches nothing");
     assert!(matches!(
         resolve(&tree, &get_by_text(TextMatch::regex("("))),
         Err(Error::BadPattern { .. })
@@ -453,6 +481,14 @@ fn into_role_maps_to_content_named_ancestors() {
         &get_by_test_id("new-item").into_role::<role::CheckBox>(),
     );
     assert_eq!(all.steps[1].dropped_for_role, 1);
+    // One text maps to a checkbox and one does not; the pick after it is what finds nothing.
+    let picked = resolve(
+        &tree,
+        &get_by_text(TextMatch::regex("^(Buy milk|3)$"))
+            .into_role::<role::CheckBox>()
+            .nth(4),
+    );
+    assert!(matches!(picked, Err(Error::NotFound { .. })), "{picked:?}");
 
     let mismatch = TreeBuilder::window("W")
         .child(role::CheckBox, "Other words", |c| {

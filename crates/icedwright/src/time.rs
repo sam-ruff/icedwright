@@ -56,6 +56,9 @@ pub struct RealDeadline {
 
 pub use icedwright_check::Waited;
 
+/// Thirty years of virtual time.
+const HORIZON_SECS: u64 = 86_400 * 365 * 30;
+
 /// The virtual clock of one harness: tokio's paused clock, measured from the boot epoch.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct VirtualClock {
@@ -78,8 +81,14 @@ impl VirtualClock {
         ))
     }
 
+    /// The latest instant a wait can reach, as tokio's own far future is: later instants,
+    /// such as one built from [`VirtualDuration::MAX`], overflow the clock.
+    pub(crate) fn horizon() -> VirtualInstant {
+        VirtualInstant::__from_offset(VirtualDuration::from_secs(HORIZON_SECS))
+    }
+
     pub(crate) fn to_tokio(self, instant: VirtualInstant) -> tokio::time::Instant {
-        self.epoch + instant.since_boot().as_std()
+        self.epoch + instant.min(Self::horizon()).since_boot().as_std()
     }
 
     pub(crate) fn to_iced(self, instant: VirtualInstant) -> Instant {
@@ -165,12 +174,18 @@ pub(crate) fn next_wake_up(
     // A window waiting for a frame gets its widget timers on that frame: a timer between
     // frames, such as a caret blink whose phase comes from the real clock, would otherwise
     // split a step of anything that advances on every redraw, such as autoscroll.
+    // A timer at or before now is a redraw as soon as possible, which iced draws on the next
+    // frame; delivering it at once would spin for ever on a widget that asks again each time.
     let timer = windows
         .iter()
         .filter(|(_, redraw)| !redraw.frame)
         .filter_map(|(id, redraw)| {
             redraw.next_timer().map(|at| WakeUp {
-                at: at.max(now),
+                at: if at > now {
+                    at
+                } else {
+                    next_frame_boundary(now, interval)
+                },
                 kind: WakeKind::WidgetTimer(*id),
             })
         })

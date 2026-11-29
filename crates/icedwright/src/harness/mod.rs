@@ -411,11 +411,22 @@ impl<P: TestProgram> Harness<P> {
 
         let settings = program.settings();
         crate::snapshot::fonts::load_program_fonts(&settings.fonts)?;
+        let preset = match config.preset {
+            Some(name) => {
+                let presets = program.presets();
+                let Some(preset) = presets.iter().find(|p| p.name() == name) else {
+                    return Err(HarnessError::UnknownPreset {
+                        name,
+                        available: presets.iter().map(|p| p.name().to_owned()).collect(),
+                    }
+                    .into());
+                };
+                Some(preset)
+            }
+            None => None,
+        };
         let (state, task) = {
             let _enter = tokio.enter();
-            let preset = config
-                .preset
-                .and_then(|name| program.presets().iter().find(|p| p.name() == name));
             crate::watchdog::app_call("boot", || match preset {
                 Some(preset) => preset.boot(),
                 None => program.boot(),
@@ -725,6 +736,14 @@ impl<P: TestProgram> Harness<P> {
     /// Checks the end of a test: soft expectation failures and held tasks still pending are
     /// errors, and unused task patterns become warnings.
     pub fn finish(mut self) -> Result {
+        let result = self.check_finished();
+        if let Err(error) = &result {
+            self.mark_failed(&error.to_string());
+        }
+        result
+    }
+
+    fn check_finished(&mut self) -> Result {
         if let Some(soft) = self.expectations.take_soft() {
             return Err(soft.into());
         }
@@ -765,6 +784,9 @@ impl<P: TestProgram> Harness<P> {
 
 impl<P: TestProgram> Drop for Harness<P> {
     fn drop(&mut self) {
+        if self.expectations.has_soft() {
+            self.mark_failed("the harness was dropped with unreported soft failures");
+        }
         self.finish_trace();
         self.finish_headed();
         self.surfaces.clear();

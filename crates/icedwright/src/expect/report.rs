@@ -88,6 +88,10 @@ impl ExpectState {
         self.soft.push(error);
     }
 
+    pub(crate) fn has_soft(&self) -> bool {
+        !self.soft.is_empty()
+    }
+
     /// Every soft failure as one error, or `None` when there were none.
     pub(crate) fn take_soft(&mut self) -> Option<ExpectError> {
         if self.soft.is_empty() {

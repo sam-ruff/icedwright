@@ -335,7 +335,10 @@ impl<P: TestProgram> Keyboard<'_, P> {
         )
     }
 
-    /// Holds a key down. A modifier stays held for later presses until [`Keyboard::up`].
+    /// Holds a key down. A held modifier applies to later [`Keyboard::down`] and
+    /// [`Keyboard::up`] calls until it is released; [`Keyboard::press`], typing and pointer
+    /// actions send only the modifiers they name, and tell the app every modifier is up once
+    /// they finish.
     pub fn down(&mut self, key: Keystroke) -> Result {
         let h = &mut *self.harness;
         let window = h.focused_window()?;

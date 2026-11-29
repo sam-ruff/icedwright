@@ -340,6 +340,49 @@ fn blocking_work_is_done_before_the_turn_after_it_started() -> Result {
 }
 
 #[test]
+fn the_longest_waits_end_at_the_horizon_instead_of_overflowing() -> Result {
+    let mut h = plain(|| after(10, Message::Log("timer".to_owned())))?;
+    let _ = h.to_iced(VirtualInstant::__from_offset(VirtualDuration::MAX));
+    let waited = h.advance_until(VirtualInstant::__from_offset(VirtualDuration::MAX), |_| {
+        false
+    })?;
+    assert_eq!(log(&h), vec!["timer"]);
+    assert!(waited.at > at(10));
+    h.advance(VirtualDuration::MAX)?;
+    let began = h.real_now();
+    let _ = h.wait(VirtualInstant::__from_offset(VirtualDuration::MAX), began)?;
+    Ok(())
+}
+
+#[test]
+fn a_preset_boots_by_name_and_an_unknown_name_is_an_error() -> Result {
+    let presets = || {
+        let seeded = || {
+            let app = App {
+                log: vec!["seeded".to_owned()],
+                ..App::default()
+            };
+            (app, Task::none())
+        };
+        iced::application(App::default, App::update, App::view)
+            .theme(Theme::Light)
+            .presets([iced::Preset::new("seeded", seeded)])
+    };
+    let h = Harness::builder(presets()).preset("seeded").build()?;
+    assert_eq!(log(&h), vec!["seeded"]);
+    let error = Harness::builder(presets()).preset("seedd").build().err();
+    assert!(
+        matches!(
+            &error,
+            Some(Error::Harness(HarnessError::UnknownPreset { name: "seedd", available }))
+                if available == &["seeded"]
+        ),
+        "{error:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn inside_another_runtime_the_harness_refuses() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
@@ -467,6 +510,18 @@ fn a_widget_timer_before_a_pending_frame_does_not_take_its_place() -> Result {
         waited.at
     );
     assert_eq!(h.generation(), generation + 1);
+    Ok(())
+}
+
+#[test]
+fn a_widget_asking_for_a_redraw_at_its_own_instant_waits_for_the_next_frame() -> Result {
+    let boot = || App {
+        look: Look::TimerAfter(Duration::ZERO),
+        ..App::default()
+    };
+    let mut h = Harness::new(program(boot, Task::none))?;
+    h.advance(VirtualDuration::from_millis(100))?;
+    assert_eq!(h.now(), at(100));
     Ok(())
 }
 
@@ -739,6 +794,36 @@ fn two_harnesses_on_one_thread_each_keep_their_wall_clock_whatever_the_drop_orde
 icedwright_probe::task_name!(Index: u32);
 
 #[test]
+fn errors_from_one_turn_fail_that_step_and_not_the_next() -> Result {
+    let boot = || App {
+        start: Some(Box::new(|| {
+            Task::batch([
+                Task::perform(Index::task(async { 7 }), Message::Got),
+                Task::perform(async { panic!("the save exploded") }, |()| {
+                    Message::Log(String::new())
+                }),
+            ])
+        })),
+        ..App::default()
+    };
+    let mut h = Harness::builder(program(boot, Task::none))
+        .tasks(|rules| {
+            rules.deny_unrouted("*");
+        })
+        .build()?;
+    let first = h.dispatch(Message::Start).err();
+    assert!(
+        matches!(
+            first,
+            Some(Error::Harness(HarnessError::TaskPanicked { .. }))
+        ),
+        "{first:?}"
+    );
+    h.dispatch(Message::Log("after".to_owned()))?;
+    Ok(())
+}
+
+#[test]
 fn an_external_one_shot_keeps_settle_waiting_with_the_clock_still() -> Result {
     let (sender, receiver) = iced::futures::channel::oneshot::channel::<u32>();
     let receiver = Arc::new(Mutex::new(Some(receiver)));
@@ -854,6 +939,20 @@ fn an_unanswered_fake_call_fails_the_step() -> Result {
         ),
         "{error:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_pattern_that_matched_a_task_is_used_even_when_a_newer_rule_decided() -> Result {
+    let mut h = Harness::builder(picking(Calls::new("desktop.pick")))
+        .tasks(|rules| {
+            rules.hold_matching(Pick::NAME);
+            rules.route::<Pick>(|_| Some("routed".to_owned()));
+        })
+        .build()?;
+    h.dispatch(Message::Start)?;
+    assert_eq!(log(&h), vec!["routed"]);
+    assert!(h.rules().unused_patterns().is_empty());
     Ok(())
 }
 

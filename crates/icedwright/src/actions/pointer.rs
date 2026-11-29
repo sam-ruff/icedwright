@@ -5,6 +5,8 @@ use std::num::NonZeroU16;
 use std::ops::Bound;
 use std::path::PathBuf;
 
+use unicode_segmentation::UnicodeSegmentation as _;
+
 use iced_core::event::Status;
 use iced_core::{Event, mouse, window};
 use icedwright_check::actionability::{ActionKind, Cover, NotActionable, obscured_by};
@@ -565,13 +567,22 @@ pub(crate) struct Toggle {
 }
 
 impl Toggle {
-    fn read(self, node: &Node) -> Option<bool> {
+    /// Whether the node is in the wanted state, or `None` when it does not report it. A mixed
+    /// check box is neither checked nor unchecked.
+    fn holds(self, node: &Node) -> Option<bool> {
         let states = &node.states;
         match self.state {
-            StateName::Checked => states.checked.map(|c| c == Checked::True),
-            StateName::Pressed => states.pressed,
-            StateName::Expanded => states.expanded,
-            StateName::Selected => states.selected,
+            StateName::Checked => {
+                let want = if self.want {
+                    Checked::True
+                } else {
+                    Checked::False
+                };
+                states.checked.map(|c| c == want)
+            }
+            StateName::Pressed => states.pressed.map(|v| v == self.want),
+            StateName::Expanded => states.expanded.map(|v| v == self.want),
+            StateName::Selected => states.selected.map(|v| v == self.want),
             _ => None,
         }
     }
@@ -610,7 +621,7 @@ pub(crate) fn toggle<P: TestProgram>(
     toggle: Toggle,
 ) -> Result<ActionReport> {
     let timeout = h.default_timeout();
-    let unknown = |found: &Found| match toggle.read(&found.node) {
+    let unknown = |found: &Found| match toggle.holds(&found.node) {
         Some(_) => Ok(()),
         None => Err(ActionFailure::StateUnknown {
             node: found.path().clone(),
@@ -618,7 +629,7 @@ pub(crate) fn toggle<P: TestProgram>(
         }),
     };
     let ready = attached(h, subject, timeout, toggle.action, &unknown)?;
-    if toggle.read(&ready.found.node) == Some(toggle.want) {
+    if toggle.holds(&ready.found.node) == Some(true) {
         let mut report = report_from(&ready);
         report.point = None;
         return Ok(report);
@@ -634,9 +645,10 @@ pub(crate) fn toggle<P: TestProgram>(
         toggle.action,
         ActionKind::Toggle,
     )?;
-    let reads = h.wait_for(timeout, |h| {
-        matches!(find(h, subject), Ok(Ok(found)) if toggle.read(&found.node) == Some(toggle.want))
-    })?;
+    let reads = h.wait_for(
+        timeout,
+        |h| matches!(find(h, subject), Ok(Ok(found)) if toggle.holds(&found.node) == Some(true)),
+    )?;
     if reads {
         return Ok(report);
     }
@@ -994,6 +1006,16 @@ pub(crate) fn drag_to<P: TestProgram>(
         drop_plan.force = options.force;
         let to = actionable(h, target, &drop_plan, "drag_to", &no_refusal)?;
         let window = from.found.window;
+        if to.found.window != window {
+            return Err(failed(
+                "drag_to",
+                target,
+                ActionFailure::OtherWindow {
+                    source: from.found.path().clone(),
+                    target: to.found.path().clone(),
+                },
+            ));
+        }
         let placement = place_press(
             &h.devices.history,
             &from.found.tree,
@@ -1121,7 +1143,8 @@ fn is_text_field(node: &Node) -> bool {
         || matches!(node.kind, Kind::Inferred(OperationKind::TextInput))
 }
 
-/// A byte range of `text` as character counts: the characters before it and in it.
+/// A byte range of `text` as grapheme counts, the steps iced's caret takes: the graphemes
+/// before it and in it. `None` when either end is not on a grapheme boundary.
 pub(crate) fn char_span(
     text: &str,
     start: Bound<&usize>,
@@ -1137,9 +1160,20 @@ pub(crate) fn char_span(
         Bound::Excluded(e) => *e,
         Bound::Unbounded => text.len(),
     };
-    let before = text.get(..from)?;
-    let inside = text.get(from..to)?;
-    Some((before.chars().count(), inside.chars().count()))
+    if from > to || to > text.len() {
+        return None;
+    }
+    let mut boundaries = text
+        .grapheme_indices(true)
+        .map(|(at, _)| at)
+        .chain(std::iter::once(text.len()));
+    let before = boundaries.position(|at| at == from)?;
+    let inside = if from == to {
+        0
+    } else {
+        boundaries.position(|at| at == to)? + 1
+    };
+    Some((before, inside))
 }
 
 fn field_text(found: &Found) -> String {
@@ -1332,4 +1366,36 @@ fn drag_text<P: TestProgram>(
         ));
         Ok((report, Some(window)))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use icedwright_semantics::TreeBuilder;
+    use icedwright_types::role;
+
+    use super::*;
+
+    fn checkbox(state: Checked) -> Option<Node> {
+        let tree = TreeBuilder::window("W")
+            .child(role::CheckBox, "Box", |c| c.checked(state))
+            .build();
+        tree.iter().find(|n| n.role == Role::CheckBox).cloned()
+    }
+
+    #[test]
+    fn a_mixed_check_box_is_neither_checked_nor_unchecked() {
+        let holds = |want: bool, state: Checked| {
+            let toggle = Toggle {
+                action: "check",
+                state: StateName::Checked,
+                want,
+            };
+            checkbox(state).and_then(|node| toggle.holds(&node))
+        };
+        assert_eq!(holds(true, Checked::Mixed), Some(false));
+        assert_eq!(holds(false, Checked::Mixed), Some(false));
+        assert_eq!(holds(true, Checked::True), Some(true));
+        assert_eq!(holds(false, Checked::True), Some(false));
+        assert_eq!(holds(false, Checked::False), Some(true));
+    }
 }
