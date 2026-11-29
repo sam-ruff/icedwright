@@ -570,6 +570,10 @@ fn nest(
             if let Some(value) = value {
                 parent.node.value = Some(Value::Text(value));
             }
+            // A content-named node's name is its children's text, so it has none of its own.
+            if !children.is_empty() && named_from_content(parent.node.role) {
+                parent.own_text = None;
+            }
             parent.children.extend(children);
             continue;
         }
