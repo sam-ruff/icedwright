@@ -16,6 +16,8 @@ use crate::rule::Needs;
 /// was focused.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct FocusWalk {
+    /// The window walked, whose controls the keyboard rules check; `None` checks every window.
+    pub window: Option<WindowId>,
     /// The focused widget's bounds before the walk.
     pub start: Option<Logical<Rect>>,
     /// The focused widget's bounds after each step.

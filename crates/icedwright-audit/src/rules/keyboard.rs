@@ -40,13 +40,18 @@ pub const fn walk_length(count: usize) -> usize {
 pub fn chain_nodes(tree: &SemanticTree, walk: &FocusWalk) -> Vec<NodeId> {
     walk.chain()
         .into_iter()
-        .filter_map(|entry| node_at(tree, entry.get()))
+        .filter_map(|entry| node_at(tree, walk, entry.get()))
         .collect()
 }
 
-fn node_at(tree: &SemanticTree, bounds: Rect) -> Option<NodeId> {
+/// Whether `node` is in the window `walk` went through.
+fn walked(walk: &FocusWalk, node: &Node) -> bool {
+    walk.window.is_none_or(|window| node.window == window)
+}
+
+fn node_at(tree: &SemanticTree, walk: &FocusWalk, bounds: Rect) -> Option<NodeId> {
     tree.iter()
-        .filter(|node| node.role != Role::Window)
+        .filter(|node| node.role != Role::Window && walked(walk, node))
         .map(|node| (node, overlap(node.bounds, bounds)))
         .filter(|(_, share)| *share > SAME_NODE)
         .max_by(|(a, share_a), (b, share_b)| {
@@ -76,7 +81,7 @@ pub(super) fn reachable(input: &AuditInput<'_>) -> Vec<Finding> {
     };
     let chain = walk.chain();
     controls(tree)
-        .filter(|node| !disabled(tree, node) && !node.states.inert)
+        .filter(|node| walked(walk, node) && !disabled(tree, node) && !node.states.inert)
         .filter(|node| {
             !chain
                 .iter()
@@ -100,7 +105,12 @@ pub(super) fn tab_moves_focus(input: &AuditInput<'_>) -> Vec<Finding> {
     if walk.chain().is_empty() || press.before != press.after {
         return Vec::new();
     }
-    let Some(window) = tree.roots().first().and_then(|id| tree.get(*id)) else {
+    let Some(window) = tree
+        .roots()
+        .iter()
+        .filter_map(|id| tree.get(*id))
+        .find(|root| walked(walk, root))
+    else {
         return Vec::new();
     };
     let message = "pressing Tab did not move focus although the window has focusable widgets; iced 0.14 has no built-in Tab handling, so add a keyboard subscription that returns `iced::widget::operation::focus_next()`";
