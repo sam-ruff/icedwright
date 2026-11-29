@@ -1,6 +1,6 @@
 {
   "name": "icedwright",
-  "description": "Write, run and debug icedwright tests for iced 0.14 apps, including opening them in icedwright studio.",
+  "description": "Write, run and debug icedwright tests for iced 0.14 apps, including reading their traces from the terminal with cargo icedwright and opening them in icedwright studio.",
   "version": "0.0.1",
   "author": {
     "name": "sam-ruff"

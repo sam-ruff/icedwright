@@ -74,6 +74,7 @@ cargo install icedwright-cli icedwright-studio
 ```
 
 - A failing test writes `target/icedwright/traces/<crate>/<test>.iwtrace` and prints the command that opens it: `cargo icedwright trace open <file>`. `ICEDWRIGHT_TRACE=always` keeps traces of passing tests too.
+- Without a display, `cargo icedwright trace show <file>` prints the failure and every step, and `trace step`, `trace locate` and `trace query` give what studio's panels and locator picker show, as text or with `--json` for an agent.
 - To watch tests live, start `icedwright-studio headed` and run `ICEDWRIGHT_HEADED=1 cargo test`. `ICEDWRIGHT_HEADED=step` pauses before every action, and `ICEDWRIGHT_SLOW_MO=250ms` slows the frames down. Studio's Headed view can also list the workspace's tests and run them itself, with `cargo-nextest` installed.
 
 ## A skill for coding agents

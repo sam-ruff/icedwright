@@ -67,6 +67,20 @@ Press Pick locator, or P, and hover the snapshot: the bar above it shows the bes
 
 Type a selector string such as `role=button[name="Save"]` into the Locator tab and studio outlines every match in amber and counts them, or says why the text does not parse.
 
+## Debugging from a terminal or an agent
+
+Everything the trace viewer shows can be read without a window, which is how an agent in a terminal debugs a test. `cargo icedwright tests run` runs the tests headless and prints the trace each failing one wrote; `trace show` gives the failure and the step list; `trace step` gives one step's call, log, tasks, messages and source, `--tree` its semantic tree as YAML, and `--frame action --out step.png` the frame it acted on, outlined, as a PNG to look at. `trace locate --at x,y` and `trace query` do what the locator picker does. Add `--json` to any of them for a report with a versioned `schema` field:
+
+```sh
+cargo icedwright tests run studio_demo --trace always
+cargo icedwright trace show target/icedwright/traces/examples-todo/the_studio_demo.iwtrace
+cargo icedwright trace step target/icedwright/traces/examples-todo/the_studio_demo.iwtrace 6 --json
+cargo icedwright trace step target/icedwright/traces/examples-todo/the_studio_demo.iwtrace 6 --frame action --out step6.png
+cargo icedwright trace query target/icedwright/traces/examples-todo/the_studio_demo.iwtrace 6 'role=listitem'
+```
+
+The words are studio's own, from the same model, so `reason` reads `Expected visible, received not attached; closest: listitem "Water the beans"` in both. The [Command line](../reference/command-line.md) reference lists every field and exit code; `cargo icedwright review list` and `coverage show` do the same for pending snapshots and coverage.
+
 ## Headed mode
 
 Headed mode shows a test in studio while it runs, with controls named after Playwright's inspector. Studio listens on `$XDG_RUNTIME_DIR/icedwright/studio.sock` from the moment the Headed view is first shown, or from launch with `icedwright-studio headed`. When the socket cannot open, for example because `XDG_RUNTIME_DIR` is longer than a Unix socket path allows, the view says why and offers Retry instead of waiting for tests that could never connect. Then run a test with `ICEDWRIGHT_HEADED`:
