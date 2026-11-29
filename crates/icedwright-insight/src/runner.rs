@@ -94,6 +94,8 @@ pub fn output_heading(line: &str) -> Option<TestCase> {
 #[derive(Debug, Default)]
 pub struct OutputReader {
     current: Option<TestCase>,
+    /// Whether nextest printed its summary, after which status lines repeat earlier ones.
+    summarised: bool,
 }
 
 impl OutputReader {
@@ -104,7 +106,12 @@ impl OutputReader {
             self.current = Some(test);
         } else if let Some((test, passed)) = parse_status(line) {
             self.current = None;
-            events.push(RunEvent::Ended { test, passed });
+            if !self.summarised {
+                events.push(RunEvent::Ended { test, passed });
+            }
+        } else if line.trim_start().starts_with("Summary [") {
+            self.current = None;
+            self.summarised = true;
         }
         events.push(RunEvent::Output {
             test: self.current.clone(),
@@ -340,6 +347,34 @@ mod tests {
             passed: false
         }));
         assert_eq!(output_heading("--- STDOUT: a b"), None);
+    }
+
+    #[test]
+    fn the_failures_nextest_repeats_after_its_summary_end_no_test_again() {
+        let mut reader = OutputReader::default();
+        let lines = [
+            "        FAIL [   0.040s] (1/2) examples-todo::first_test adds_an_item",
+            "        PASS [   0.050s] (2/2) examples-todo::first_test removes_an_item",
+            "────────────",
+            "     Summary [   0.1s] 2 tests run: 1 passed, 1 failed",
+            "        FAIL [   0.040s] (1/2) examples-todo::first_test adds_an_item",
+            "error: test run failed",
+        ];
+        let ended: Vec<(String, bool)> = lines
+            .iter()
+            .flat_map(|l| reader.read(l))
+            .filter_map(|e| match e {
+                RunEvent::Ended { test, passed } => Some((test.name, passed)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            ended,
+            [
+                ("adds_an_item".to_owned(), false),
+                ("removes_an_item".to_owned(), true)
+            ]
+        );
     }
 
     #[test]
