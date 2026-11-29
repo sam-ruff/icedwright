@@ -1,10 +1,11 @@
 // Sets the lockstep version: `[workspace.package] version`, every lockstep `=` pin in
 // `[workspace.dependencies]`, and each lockstep member in Cargo.lock. The probe line keeps
 // its own version, which probe-line.mjs moves.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  OTHER_LOCKS,
   PROBE_LINE,
   entries,
   inheritsVersion,
@@ -13,11 +14,12 @@ import {
   replaceInSection,
   section,
   setDependencyVersion,
+  setListedLockVersions,
   setLockVersion,
   stringField,
 } from "./lib/manifest.mjs";
 
-export const WRITES = ["Cargo.toml", "Cargo.lock"];
+export const WRITES = ["Cargo.toml", "Cargo.lock", ...OTHER_LOCKS];
 
 export function setWorkspaceVersion(manifest, version) {
   const body = section(manifest, "workspace.package");
@@ -55,9 +57,13 @@ export function setVersion(root, version) {
   const manifestPath = join(root, "Cargo.toml");
   const lockPath = join(root, "Cargo.lock");
   const manifest = setLockstepPins(setWorkspaceVersion(readFileSync(manifestPath, "utf8"), version), version);
-  const lock = setLockVersions(readFileSync(lockPath, "utf8"), lockstepMembers(memberManifests(root)), version);
+  const members = lockstepMembers(memberManifests(root));
+  const lock = setLockVersions(readFileSync(lockPath, "utf8"), members, version);
   writeFileSync(manifestPath, manifest);
   writeFileSync(lockPath, lock);
+  for (const other of OTHER_LOCKS.map((path) => join(root, path)).filter((path) => existsSync(path))) {
+    writeFileSync(other, setListedLockVersions(readFileSync(other, "utf8"), members, version));
+  }
 }
 
 const isMain = process.argv[1] === fileURLToPath(import.meta.url);

@@ -109,6 +109,17 @@ export function setLockVersion(lock, name, version) {
   return lock.replace(pattern, `$1"${version}"`);
 }
 
+// Lock files of the separate workspaces that take the crates by path, so a version bump must
+// move them as well.
+export const OTHER_LOCKS = ["examples/leaky/Cargo.lock"];
+
+// Like setLockVersion for each name, skipping names this lock does not list.
+export function setListedLockVersions(lock, names, version) {
+  return names
+    .filter((name) => lock.includes(`[[package]]\nname = "${name}"\n`))
+    .reduce((text, name) => setLockVersion(text, name, version), lock);
+}
+
 // Member manifests of the workspace: crates/*, examples/* and xtask, as [relative path, text].
 export function memberManifests(root) {
   const out = [];

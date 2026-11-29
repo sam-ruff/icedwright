@@ -7,11 +7,20 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PROBE_LINE, packageVersion, replaceInSection, setDependencyVersion, setLockVersion, setPackageVersion } from "./lib/manifest.mjs";
+import {
+  OTHER_LOCKS,
+  PROBE_LINE,
+  packageVersion,
+  replaceInSection,
+  setDependencyVersion,
+  setListedLockVersions,
+  setLockVersion,
+  setPackageVersion,
+} from "./lib/manifest.mjs";
 
 export const SCOPES = ["types", "probe-macros", "probe", "protocol"];
 export const MANIFESTS = PROBE_LINE.map((name) => `crates/${name}/Cargo.toml`);
-export const WRITES = [...MANIFESTS, "Cargo.toml", "Cargo.lock"];
+export const WRITES = [...MANIFESTS, "Cargo.toml", "Cargo.lock", ...OTHER_LOCKS];
 const RELEASING = ["feat", "fix", "perf", "refactor"];
 const TAG_PREFIX = "probe-v";
 
@@ -62,6 +71,10 @@ export function applyVersion(io, version) {
   );
   io.write("Cargo.toml", root);
   io.write("Cargo.lock", PROBE_LINE.reduce((lock, name) => setLockVersion(lock, name, version), io.read("Cargo.lock")));
+  for (const path of OTHER_LOCKS) {
+    const lock = io.read(path);
+    if (typeof lock === "string") io.write(path, setListedLockVersions(lock, PROBE_LINE, version));
+  }
 }
 
 export function bump(io) {

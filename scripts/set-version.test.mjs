@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setListedLockVersions } from "./lib/manifest.mjs";
 import { lockstepMembers, setLockVersions, setLockstepPins, setWorkspaceVersion } from "./set-version.mjs";
 
 const root = `[workspace]
@@ -43,6 +44,14 @@ test("leaves the probe line and unrelated crates alone", () => {
   assert.match(out, /icedwright-like = \{ version = "0\.0\.3" \}/);
   assert.match(out, /rust-version = "1\.98\.1"/);
   assert.match(out, /^iced = "0\.14"$/m);
+});
+
+test("another workspace's lock moves the crates it lists and skips the rest", () => {
+  const leaky = '[[package]]\nname = "examples-leaky"\nversion = "0.0.1"\n\n[[package]]\nname = "icedwright"\nversion = "0.0.3"\n';
+  const out = setListedLockVersions(leaky, ["icedwright", "icedwright-studio"], "0.0.9");
+  assert.match(out, /name = "icedwright"\nversion = "0\.0\.9"/);
+  assert.match(out, /name = "examples-leaky"\nversion = "0\.0\.1"/);
+  assert.doesNotMatch(out, /icedwright-studio/);
 });
 
 test("moves lockstep members in Cargo.lock only", () => {
