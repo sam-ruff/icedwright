@@ -565,13 +565,22 @@ pub(crate) struct Toggle {
 }
 
 impl Toggle {
-    fn read(self, node: &Node) -> Option<bool> {
+    /// Whether the node is in the wanted state, or `None` when it does not report it. A mixed
+    /// check box is neither checked nor unchecked.
+    fn holds(self, node: &Node) -> Option<bool> {
         let states = &node.states;
         match self.state {
-            StateName::Checked => states.checked.map(|c| c == Checked::True),
-            StateName::Pressed => states.pressed,
-            StateName::Expanded => states.expanded,
-            StateName::Selected => states.selected,
+            StateName::Checked => {
+                let want = if self.want {
+                    Checked::True
+                } else {
+                    Checked::False
+                };
+                states.checked.map(|c| c == want)
+            }
+            StateName::Pressed => states.pressed.map(|v| v == self.want),
+            StateName::Expanded => states.expanded.map(|v| v == self.want),
+            StateName::Selected => states.selected.map(|v| v == self.want),
             _ => None,
         }
     }
@@ -610,7 +619,7 @@ pub(crate) fn toggle<P: TestProgram>(
     toggle: Toggle,
 ) -> Result<ActionReport> {
     let timeout = h.default_timeout();
-    let unknown = |found: &Found| match toggle.read(&found.node) {
+    let unknown = |found: &Found| match toggle.holds(&found.node) {
         Some(_) => Ok(()),
         None => Err(ActionFailure::StateUnknown {
             node: found.path().clone(),
@@ -618,7 +627,7 @@ pub(crate) fn toggle<P: TestProgram>(
         }),
     };
     let ready = attached(h, subject, timeout, toggle.action, &unknown)?;
-    if toggle.read(&ready.found.node) == Some(toggle.want) {
+    if toggle.holds(&ready.found.node) == Some(true) {
         let mut report = report_from(&ready);
         report.point = None;
         return Ok(report);
@@ -634,9 +643,10 @@ pub(crate) fn toggle<P: TestProgram>(
         toggle.action,
         ActionKind::Toggle,
     )?;
-    let reads = h.wait_for(timeout, |h| {
-        matches!(find(h, subject), Ok(Ok(found)) if toggle.read(&found.node) == Some(toggle.want))
-    })?;
+    let reads = h.wait_for(
+        timeout,
+        |h| matches!(find(h, subject), Ok(Ok(found)) if toggle.holds(&found.node) == Some(true)),
+    )?;
     if reads {
         return Ok(report);
     }
@@ -1332,4 +1342,36 @@ fn drag_text<P: TestProgram>(
         ));
         Ok((report, Some(window)))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use icedwright_semantics::TreeBuilder;
+    use icedwright_types::role;
+
+    use super::*;
+
+    fn checkbox(state: Checked) -> Option<Node> {
+        let tree = TreeBuilder::window("W")
+            .child(role::CheckBox, "Box", |c| c.checked(state))
+            .build();
+        tree.iter().find(|n| n.role == Role::CheckBox).cloned()
+    }
+
+    #[test]
+    fn a_mixed_check_box_is_neither_checked_nor_unchecked() {
+        let holds = |want: bool, state: Checked| {
+            let toggle = Toggle {
+                action: "check",
+                state: StateName::Checked,
+                want,
+            };
+            checkbox(state).and_then(|node| toggle.holds(&node))
+        };
+        assert_eq!(holds(true, Checked::Mixed), Some(false));
+        assert_eq!(holds(false, Checked::Mixed), Some(false));
+        assert_eq!(holds(true, Checked::True), Some(true));
+        assert_eq!(holds(false, Checked::True), Some(false));
+        assert_eq!(holds(false, Checked::False), Some(true));
+    }
 }
