@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-icedwright-audit = { version = "0.0.1", path = "../crates/icedwright-audit" }
+icedwright-audit.workspace = true
 icedwright-semantics.workspace = true
 icedwright-types.workspace = true
 object = { version = "0.41.0", default-features = false, features = ["read", "std"] }

@@ -94,6 +94,17 @@ test("a patch for an iced crate fails", () => {
   assert.deepEqual(problems, ["Cargo.toml: [patch.crates-io] patches iced_core; icedwright must build on unmodified iced"]);
 });
 
+test("xtask or an example pinning a lockstep sibling by hand fails", () => {
+  const xtask = ["xtask/Cargo.toml", '[package]\nname = "xtask"\n\n[dependencies]\nicedwright = { version = "0.0.4", path = "../crates/icedwright" }\n'];
+  const problems = checkWorkspace(root(), manifests(), [xtask]);
+  assert.deepEqual(problems, ["xtask/Cargo.toml: [dependencies] pins icedwright by hand; use icedwright.workspace = true or a path alone"]);
+});
+
+test("an example taking a lockstep sibling by path alone or from the workspace passes", () => {
+  const example = ["examples/todo/Cargo.toml", '[package]\nname = "todo"\n\n[dev-dependencies]\nicedwright.workspace = true\nicedwright-probe = { version = "0.1.0", path = "../../crates/icedwright-probe" }\n'];
+  assert.deepEqual(checkWorkspace(root(), manifests(), [example]), []);
+});
+
 test("a lockstep pin that is not exact fails", () => {
   const loose = root().replace('icedwright = { path = "crates/icedwright", version = "=0.0.4" }', 'icedwright = { path = "crates/icedwright", version = "0.0.4" }');
   const problems = checkWorkspace(loose, manifests());

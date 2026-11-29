@@ -12,8 +12,9 @@ function tables(text) {
   return [...text.matchAll(/^\[([^\]]+)\][ \t]*$/gm)].map((match) => match[1]);
 }
 
-// `manifests` is a list of [path, text] for the crates under crates/; `root` is Cargo.toml.
-export function checkWorkspace(root, manifests) {
+// `manifests` is a list of [path, text] for the crates under crates/, `others` the same for the
+// other workspace members; `root` is Cargo.toml.
+export function checkWorkspace(root, manifests, others = []) {
   const problems = [];
   const crates = manifests.map(([path, text]) => ({ path, text, name: packageName(text) })).filter((c) => c.name !== null);
   const names = new Set(crates.map((c) => c.name));
@@ -84,6 +85,20 @@ export function checkWorkspace(root, manifests) {
     }
   }
 
+  // Members outside crates/ (xtask, the examples) are never published, but a version they write
+  // by hand on a lockstep sibling is left behind when a release bumps the workspace.
+  for (const [path, text] of others) {
+    for (const table of tables(text).filter((t) => DEPENDENCY_TABLE.test(t))) {
+      for (const entry of entries(section(text, table) ?? "")) {
+        const dep = entry.key.replace(/\.workspace$/, "");
+        if (!names.has(dep) || PROBE_LINE.includes(dep)) continue;
+        if (stringField(entry.value, "version") !== null) {
+          problems.push(`${path}: [${table}] pins ${dep} by hand; use ${dep}.workspace = true or a path alone`);
+        }
+      }
+    }
+  }
+
   const patched = new Set(entries(section(root, "patch.crates-io") ?? "").map((e) => e.key));
   for (const name of PROBE_LINE) {
     if (!patched.has(name)) problems.push(`Cargo.toml: [patch.crates-io] lacks ${name}, so in-repo iced-cube would pull a second copy`);
@@ -98,8 +113,10 @@ const isMain = process.argv[1] === fileURLToPath(import.meta.url);
 if (isMain) {
   const { readFileSync } = await import("node:fs");
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-  const manifests = memberManifests(root).filter(([path]) => path.startsWith("crates/"));
-  const problems = checkWorkspace(readFileSync(join(root, "Cargo.toml"), "utf8"), manifests);
+  const members = memberManifests(root);
+  const manifests = members.filter(([path]) => path.startsWith("crates/"));
+  const others = members.filter(([path]) => !path.startsWith("crates/"));
+  const problems = checkWorkspace(readFileSync(join(root, "Cargo.toml"), "utf8"), manifests, others);
   for (const problem of problems) console.error(`error: ${problem}`);
   if (problems.length > 0) process.exit(1);
   console.log("check-workspace: ok");
