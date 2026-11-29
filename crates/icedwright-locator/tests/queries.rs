@@ -416,6 +416,13 @@ fn strict_resolution() {
         whole_name.map(|l| l.to_string()).as_deref(),
         Some(r#"role=button[name="Delete"]"#)
     );
+    let Err(Error::Ambiguous { whole_name, .. }) = resolve(
+        &tree,
+        &get_by_role(role::CheckBox).name(TextMatch::contains("a")),
+    ) else {
+        panic!("not ambiguous");
+    };
+    assert!(whole_name.is_none(), "the whole name matches nothing");
     assert!(matches!(
         resolve(&tree, &get_by_text(TextMatch::regex("("))),
         Err(Error::BadPattern { .. })

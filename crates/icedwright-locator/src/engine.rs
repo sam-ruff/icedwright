@@ -513,7 +513,7 @@ fn ambiguous<R: RoleKind>(context: &Context<'_>, locator: &Locator<R>, many: &[N
                 .matches
                 .len()
         })
-        .filter(|count| *count < many.len())
+        .filter(|count| (1..many.len()).contains(count))
         .map(|_| exact.any_role());
     let suggestions = many
         .first()
