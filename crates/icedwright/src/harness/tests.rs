@@ -943,6 +943,20 @@ fn an_unanswered_fake_call_fails_the_step() -> Result {
 }
 
 #[test]
+fn a_pattern_that_matched_a_task_is_used_even_when_a_newer_rule_decided() -> Result {
+    let mut h = Harness::builder(picking(Calls::new("desktop.pick")))
+        .tasks(|rules| {
+            rules.hold_matching(Pick::NAME);
+            rules.route::<Pick>(|_| Some("routed".to_owned()));
+        })
+        .build()?;
+    h.dispatch(Message::Start)?;
+    assert_eq!(log(&h), vec!["routed"]);
+    assert!(h.rules().unused_patterns().is_empty());
+    Ok(())
+}
+
+#[test]
 fn the_most_recent_matching_rule_wins_and_unused_patterns_warn() -> Result {
     let mut h = Harness::builder(picking(Calls::new("desktop.pick")))
         .tasks(|rules| {

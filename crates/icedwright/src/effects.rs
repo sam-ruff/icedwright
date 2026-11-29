@@ -406,7 +406,14 @@ impl<P: TestProgram> TaskRules<P> {
         from_calls: bool,
     ) -> Decision {
         let name = info.name.unwrap_or_default();
-        let mut used = None;
+        // A pattern that matches a task is not a typo, whichever rule decides.
+        for rule in &self.rules {
+            if let RuleKind::HoldMatching(pattern) | RuleKind::DenyUnrouted(pattern) = &rule.kind
+                && pattern_matches(pattern, name)
+            {
+                self.used_patterns.insert(pattern.clone());
+            }
+        }
         let mut decision = None;
         for rule in self.rules.iter_mut().rev() {
             match &mut rule.kind {
@@ -415,7 +422,6 @@ impl<P: TestProgram> TaskRules<P> {
                     decision = Some(Decision::Resolve(reply(info)));
                 }
                 RuleKind::HoldMatching(pattern) if pattern_matches(pattern, name) => {
-                    used = Some(pattern.clone());
                     decision = Some(Decision::Hold);
                 }
                 _ => continue,
@@ -427,14 +433,10 @@ impl<P: TestProgram> TaskRules<P> {
                 if let RuleKind::DenyUnrouted(pattern) = &rule.kind
                     && pattern_matches(pattern, name)
                 {
-                    used = Some(pattern.clone());
                     decision = Some(Decision::Deny);
                     break;
                 }
             }
-        }
-        if let Some(pattern) = used {
-            self.used_patterns.insert(pattern);
         }
         decision.unwrap_or(Decision::Run)
     }
