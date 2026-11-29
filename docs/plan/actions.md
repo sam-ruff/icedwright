@@ -49,7 +49,7 @@ impl<'h, P: TestProgram, R: RoleKind> Handle<'h, P, R> {
 
 | Method | Capability | What it does |
 |---|---|---|
-| `check`, `uncheck`, `set_checked` | `Checkable` | clicks if `checked` differs, then waits until it reads the wanted state |
+| `check`, `uncheck`, `set_checked` | `Checkable` | clicks if `checked` differs, then waits until it reads the wanted state; a `CheckBox` or `RadioButton` more than twice as wide as tall is clicked on its box at the leading edge (still moved by click separation), since iced draws the box there and its label beside it |
 | `press_toggle` | `Pressable` | clicks a toggle button if `pressed` differs, then waits for it |
 | `expand`, `collapse` | `Expandable` | clicks if `expanded` differs (for a `TreeItem` with a disclosure node, the disclosure), then waits |
 | `fill`, `clear`, `press_sequentially` | `Editable` | text entry, below |

@@ -16,6 +16,8 @@ pub struct Click {
     pub(crate) button: mouse::Button,
     pub(crate) count: ClickCount,
     pub(crate) position: Option<Logical<Point>>,
+    /// Whether click separation may still move a press from `position`.
+    pub(crate) movable: bool,
     pub(crate) modifiers: ModifierSet,
     pub(crate) force: bool,
     pub(crate) trial: bool,
@@ -30,6 +32,7 @@ impl Default for Click {
             button: mouse::Button::Left,
             count: ClickCount::Single,
             position: None,
+            movable: false,
             modifiers: ModifierSet::NONE,
             force: false,
             trial: false,
@@ -62,6 +65,15 @@ impl Click {
     /// by click separation.
     pub fn position(mut self, at: impl Into<Logical<Point>>) -> Self {
         self.position = Some(at.into());
+        self.movable = false;
+        self
+    }
+
+    /// Where to aim, relative to the node's top-left corner, which click separation may
+    /// still move as it would a press at the centre.
+    pub(crate) fn aim_at(mut self, at: Logical<Point>) -> Self {
+        self.position = Some(at);
+        self.movable = true;
         self
     }
 

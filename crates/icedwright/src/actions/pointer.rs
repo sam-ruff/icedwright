@@ -237,7 +237,7 @@ fn click_held<P: TestProgram>(
             found.path(),
             options.button,
             aim,
-            options.position.is_some(),
+            options.position.is_some() && !options.movable,
         )
         .map(|_| ())
         .map_err(ActionFailure::Refused)
@@ -254,7 +254,7 @@ fn click_held<P: TestProgram>(
         ready.found.path(),
         options.button,
         ready.point,
-        options.position.is_some(),
+        options.position.is_some() && !options.movable,
     )
     .map_err(|refusal| refused(action, subject, refusal))?;
     report.point = Some(placement.point);
@@ -591,6 +591,18 @@ fn disclosure(found: &Found) -> Option<NodePath> {
         .map(|child| child.path.clone())
 }
 
+/// How a toggle is clicked: a check box or radio button wider than it is tall, its label
+/// beside it, on the box at its leading edge, as a person would; anything else at its centre.
+fn toggle_click(node: &Node) -> Click {
+    let bounds = node.bounds;
+    let boxed = matches!(node.role, Role::CheckBox | Role::RadioButton);
+    if !boxed || bounds.width <= 2.0 * bounds.height || bounds.height <= 0.0 {
+        return Click::new();
+    }
+    let side = bounds.height.min(16.0);
+    Click::new().aim_at(Logical(Point::new(side / 2.0, bounds.height / 2.0)))
+}
+
 /// Clicks the node when its state differs from the one wanted, then waits until it reads it.
 pub(crate) fn toggle<P: TestProgram>(
     h: &mut Harness<P>,
@@ -615,7 +627,13 @@ pub(crate) fn toggle<P: TestProgram>(
         (StateName::Expanded, Some(path)) => subject.at(path, ready.found.window),
         _ => subject.clone(),
     };
-    let report = click(h, &target, &Click::new(), toggle.action, ActionKind::Toggle)?;
+    let report = click(
+        h,
+        &target,
+        &toggle_click(&ready.found.node),
+        toggle.action,
+        ActionKind::Toggle,
+    )?;
     let reads = h.wait_for(timeout, |h| {
         matches!(find(h, subject), Ok(Ok(found)) if toggle.read(&found.node) == Some(toggle.want))
     })?;

@@ -31,7 +31,7 @@ Which actions a handle has depends on its role type, checked when the test compi
 | `drop_files(paths)` | every role | `FileHovered` then `FileDropped` for each path over the node |
 | `scroll(delta)`, `scroll_into_view()` | every role | one wheel scroll, or every ancestor scrollable moved until the node shows |
 | `select_text()`, `select_text_range(range)` | every role | select all by keyboard in a field, a drag elsewhere; a byte range |
-| `check`, `uncheck`, `set_checked(bool)` | `Checkable` | a click when the state differs, then a wait for it |
+| `check`, `uncheck`, `set_checked(bool)` | `Checkable` | a click when the state differs, then a wait for it; a check box or radio button more than twice as wide as it is tall is clicked on its box at the leading edge, not the middle of its label |
 | `press_toggle(bool)` | `Pressable` | the same for a toggle button's pressed state |
 | `expand`, `collapse` | `Expandable` | a click, or a tree item's disclosure button |
 | `fill`, `clear` | `Editable` | focus, select all, one commit |

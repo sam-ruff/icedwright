@@ -39,3 +39,27 @@ fn the_studio_demo() -> icedwright::Result {
     expect(ui.get_by_role(role::ListItem).name(wanted)).to_be_visible()?;
     Ok(())
 }
+
+// milestone: Traces and studio
+#[test]
+fn a_check_presses_the_box_not_the_middle_of_its_label() -> icedwright::Result {
+    let mut ui = common::builder(MemoryStore::default(), Annotations::On).build()?;
+    let mut field = ui.get_by_test_id(Ids::NewItem).into_role::<role::TextBox>();
+    field.fill("Buy milk")?;
+    field.press(chord!(Enter))?;
+    let mut item = ui.get_by_role(role::CheckBox).name("Buy milk");
+    let resolved = item.resolve()?;
+    let bounds = resolved.node().map(|n| n.bounds);
+    let point = item.check()?.report.point;
+    let (Some(bounds), Some(Logical(point))) = (bounds, point) else {
+        return Err(icedwright::Error::other(std::io::Error::other(
+            "the check box or the point it was pressed at is missing",
+        )));
+    };
+    assert!(bounds.width > 2.0 * bounds.height, "{bounds:?}");
+    assert!(
+        point.x >= bounds.x && point.x <= bounds.x + bounds.height,
+        "{point:?} is not on the box at the start of {bounds:?}"
+    );
+    Ok(())
+}
