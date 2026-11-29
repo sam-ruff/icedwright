@@ -1,6 +1,6 @@
 # CI and releases
 
-Every job in this repository runs on the self-hosted pool: `[self-hosted, sophie]` for Linux and `[self-hosted, Windows, X64]` for Windows, with no GitHub-hosted runner anywhere, including matrix entries, scheduled jobs, the docs deploy and the release. A script in the lint job reads every workflow file and fails if a `runs-on` is anything else, so the rule holds after the plan is forgotten. Releases follow iced-cube's setup (`iced-cube/.github/workflows/release.yml` and `.releaserc.json`): semantic-release on `main`, conventional commits, crates.io trusted publishing. But icedwright publishes sixteen crates, not one. All of them go out in dependency order from a single `cargo publish --workspace`, with a resume path for a run that dies halfway. Twelve share one 0.0.x version set by semantic-release. The other four, the probe line (`icedwright-probe`, `icedwright-probe-macros`, `icedwright-types` and `icedwright-protocol`), are linked into apps and iced-cube, so they share a separate 0.1 version that the release tooling bumps from conventional commits scoped to those crates, and `cargo-semver-checks` fails any change whose bump is too small. The workspace builds on one pinned Rust toolchain, which is also its `rust-version`, because the trybuild compile-fail tests compare the compiler's messages word for word.
+Every job in this repository runs on the self-hosted pool: `[self-hosted, sophie]` for Linux and `[self-hosted, Windows, X64]` for Windows, with no GitHub-hosted runner anywhere, including matrix entries, scheduled jobs, the docs deploy and the release. A script in the lint job reads every workflow file and fails if a `runs-on` is anything else, so the rule holds after the plan is forgotten. Releases follow iced-cube's setup (`iced-cube/.github/workflows/release.yml` and `.releaserc.json`): semantic-release on `main`, conventional commits, crates.io trusted publishing. But icedwright publishes seventeen crates, not one. All of them go out in dependency order from a single `cargo publish --workspace`, with a resume path for a run that dies halfway. Thirteen share one 0.0.x version set by semantic-release. The other four, the probe line (`icedwright-probe`, `icedwright-probe-macros`, `icedwright-types` and `icedwright-protocol`), are linked into apps and iced-cube, so they share a separate 0.1 version that the release tooling bumps from conventional commits scoped to those crates, and `cargo-semver-checks` fails any change whose bump is too small. The workspace builds on one pinned Rust toolchain, which is also its `rust-version`, because the trybuild compile-fail tests compare the compiler's messages word for word.
 
 ## Rules for every workflow
 
@@ -402,7 +402,7 @@ While on 0.0.x every releasing commit, breaking ones included, releases a patch,
 cargo publish --locked --workspace --exclude <each crate already at its version> --exclude <each unpublished member>
 ```
 
-`cargo publish --workspace` (stable since Cargo 1.90) orders the crates by their dependencies and waits for each to appear in the index before uploading the next, so the script never lists an order by hand. The sixteen published crates are the README's crate table less `xtask` and `examples/*`. From the dependencies the README and `review.md` describe, Cargo's order is:
+`cargo publish --workspace` (stable since Cargo 1.90) orders the crates by their dependencies and waits for each to appear in the index before uploading the next, so the script never lists an order by hand. The seventeen published crates are the README's crate table less `xtask` and `examples/*`. From the dependencies the README and `review.md` describe, Cargo's order is:
 
 - `icedwright-types` (nothing but optional serde) and `icedwright-probe-macros` (a proc-macro crate: `syn`, `quote`, `proc-macro2`).
 - `icedwright-protocol` (types and serde), then `icedwright-probe` (types, the derive crate, and the protocol under `remote`), then `icedwright-semantics`.
@@ -410,6 +410,7 @@ cargo publish --locked --workspace --exclude <each crate already at its version>
 - `icedwright-macros`, the proc-macro crate behind `#[icedwright::test]`, `sel!` and `chord!`. It runs the real chord grammar from `icedwright-types` and the selector grammar from `icedwright-locator` at expansion time, so it comes after both; neither depends back (`review.md`, round two). The declarative `sel!` and `chord!` wrappers in `icedwright` and `icedwright-remote` pass `$crate` in, so the emitted paths resolve from either.
 - `icedwright`, which re-exports the macros.
 - `icedwright-audit`, `icedwright-explore` and `icedwright-remote` (protocol and check, never the harness).
+- `icedwright-insight` (the harness, locator and trace), which studio and the CLI share.
 - The binaries: `icedwright-mcp`, `icedwright-studio` (which also needs iced-cube on crates.io) and `icedwright-cli` (installed as `cargo icedwright`).
 
 Cargo recomputes this on every run, so a new dependency between crates needs no change here.
@@ -481,7 +482,7 @@ This part produces the "Running in CI" guide (running icedwright tests on the us
 - `tooling.md` and `snapshots.md`: all output under `target/icedwright/`, overridable with `ICEDWRIGHT_OUT_DIR`.
 - `docs-site.md`: the `site` job's steps and the `site-build/` artefact the `pages` job deploys.
 - `roadmap.md`: each crate stays `publish = false` until its milestone, which also does its hand first publish; `display` gates releases only after the owner confirms the apt assumption.
-- README "Crates": sixteen published crates, with `icedwright-types`, `icedwright-probe-macros`, `icedwright-probe` and `icedwright-protocol` on the probe line; `xtask` and `examples/*` set `publish = false`.
+- README "Crates": seventeen published crates, with `icedwright-types`, `icedwright-probe-macros`, `icedwright-probe` and `icedwright-protocol` on the probe line; `xtask` and `examples/*` set `publish = false`.
 - `testing.md`: compile-fail cases live in each crate's `tests/compile_fail/*.rs` with `.stderr`, run by one `compile_fail` target per crate; this file runs them all in the `compile_fail` job, and `docs-site.md` includes them from there. testing.md's `icedwright-ui-tests` package and its separate `compile` check give way to that layout.
 - `testing.md`: `lint-must-use` and `lint-seeds` are defined there and run in `lint`; the determinism output is `target/icedwright/determinism/`.
 - `effects.md`: task names are the probe's `task_name!`; there is no derive, so `icedwright-probe-macros` holds `TestId` and `Messages` only.

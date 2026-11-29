@@ -460,7 +460,7 @@ impl Viewer {
                 let after = (self.selected + 1..count).chain(0..=self.selected.min(count));
                 if let Some(index) = after
                     .into_iter()
-                    .find(|i| steps.get(*i).is_some_and(StepModel::failed))
+                    .find(|i| steps.get(*i).is_some_and(|step| step.failed()))
                 {
                     self.select(index, count);
                 }
@@ -533,7 +533,7 @@ impl Viewer {
             .or_else(|| {
                 steps
                     .get(self.selected)
-                    .and_then(StepModel::locator)
+                    .and_then(|step| step.locator())
                     .map(sel_code)
             })
     }

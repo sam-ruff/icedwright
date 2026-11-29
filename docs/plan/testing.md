@@ -38,7 +38,9 @@ icedwright-semantics <---- icedwright-locator (selector grammar, Display/FromStr
                    ^                                |
                    +-------- icedwright ------------+  (declarative sel!, chord!, re-exports the attributes)
                                 ^
-        icedwright-audit, icedwright-explore, icedwright-cli, icedwright-studio
+        icedwright-audit, icedwright-explore, icedwright-insight
+                                ^
+                   icedwright-cli, icedwright-studio
 
 icedwright-protocol, icedwright-check <---- icedwright-remote <---- icedwright-mcp
 ```

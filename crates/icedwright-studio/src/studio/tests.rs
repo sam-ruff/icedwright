@@ -199,7 +199,9 @@ fn coverage_reads_the_file_and_reports_a_bad_one() {
     assert!(studio.coverage().loading);
     assert_eq!(studio.coverage().path, "merged.json");
     let _ = studio.update(Message::CoverageLoaded(
-        CoverageReport::load(b"{}").map(Arc::new),
+        CoverageReport::load(b"{}")
+            .map(Arc::new)
+            .map_err(StudioError::from),
     ));
     assert!(!studio.coverage().loading);
     assert!(studio.coverage().error.is_some());

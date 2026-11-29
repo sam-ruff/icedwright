@@ -1,7 +1,6 @@
 //! Frames ready to draw: decoded once, when a trace or a live snapshot arrives.
 
 use std::fmt;
-use std::io::Cursor;
 
 use iced::widget::image;
 use icedwright_types::{Frame, Size};
@@ -53,36 +52,8 @@ impl FrameImage {
 
     /// A frame from PNG bytes, as traces store them, drawn at `scale`.
     pub fn decode_png(bytes: &[u8], scale: f32) -> Result<Self, StudioError> {
-        let error = |reason: String| StudioError::Trace(format!("a frame is not a PNG: {reason}"));
-        let mut decoder = png::Decoder::new(Cursor::new(bytes));
-        decoder.set_transformations(png::Transformations::normalize_to_color8());
-        let mut reader = decoder.read_info().map_err(|e| error(e.to_string()))?;
-        let length = reader
-            .output_buffer_size()
-            .ok_or_else(|| error("the image is too large".to_owned()))?;
-        let mut buffer = vec![0; length];
-        let info = reader
-            .next_frame(&mut buffer)
-            .map_err(|e| error(e.to_string()))?;
-        buffer.truncate(info.buffer_size());
-        let rgba = match info.color_type {
-            png::ColorType::Rgba => buffer,
-            png::ColorType::Rgb => buffer
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .flat_map(|[r, g, b]| [*r, *g, *b, 255])
-                .collect(),
-            png::ColorType::GrayscaleAlpha => buffer
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .flat_map(|[g, a]| [*g, *g, *g, *a])
-                .collect(),
-            png::ColorType::Grayscale => buffer.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
-            png::ColorType::Indexed => return Err(error("an indexed image".to_owned())),
-        };
-        Ok(Self::from_rgba(info.width, info.height, rgba, scale))
+        let rgba = icedwright_insight::frame::decode_png(bytes)?;
+        Ok(Self::from_rgba(rgba.width, rgba.height, rgba.pixels, scale))
     }
 
     /// The RGBA pixels, row by row.

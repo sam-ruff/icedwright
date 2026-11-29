@@ -1788,6 +1788,7 @@ dependencies = [
  "clap",
  "icedwright",
  "icedwright-audit",
+ "icedwright-insight",
  "icedwright-semantics",
  "icedwright-types",
  "insta",
@@ -1811,6 +1812,22 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "trybuild",
+]
+
+[[package]]
+name = "icedwright-insight"
+version = "0.0.1"
+dependencies = [
+ "icedwright",
+ "icedwright-locator",
+ "icedwright-semantics",
+ "icedwright-trace",
+ "icedwright-types",
+ "png 0.18.1",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "zip",
 ]
 
 [[package]]
@@ -1967,6 +1984,7 @@ dependencies = [
  "iced",
  "iced-cube",
  "icedwright",
+ "icedwright-insight",
  "icedwright-locator",
  "icedwright-probe",
  "icedwright-protocol",
@@ -1977,7 +1995,6 @@ dependencies = [
  "insta",
  "mockall",
  "notify",
- "png 0.18.1",
  "prettyplease",
  "rfd",
  "serde",
@@ -1986,7 +2003,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "zbus",
- "zip",
 ]
 
 [[package]]
@@ -5829,9 +5845,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.8.2"
+version = "9.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d8dbe089cf6b0448b78f5fc50139ab5aaa40d08ac07cdc1baf2c13add35fcce"
+checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
 dependencies = [
  "constant_time_eq",
  "crc32fast",

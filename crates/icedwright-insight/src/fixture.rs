@@ -1,4 +1,5 @@
-//! A small trace written with `TraceWriter`, for studio's unit tests.
+//! A small trace written with `TraceWriter`, for the unit tests of the tools that read
+//! traces.
 
 use std::io::Write as _;
 use std::time::Duration;
@@ -11,14 +12,16 @@ use icedwright_trace::{
 use icedwright_types::units::{Physical, ScaleFactor};
 use icedwright_types::{Frame, Size, VirtualDuration};
 
-use crate::error::StudioError;
+use crate::error::InsightError;
 
 /// The test file the fixture's steps point at.
-pub(crate) const FILE: &str = "tests/ui.rs";
+pub const FILE: &str = "tests/ui.rs";
 
-pub(crate) const BOOT: &str =
-    "- textbox \"New todo\" @ 10,10 200x24\n- button \"Add\" @ 10,40 60x24\n";
-pub(crate) const ADDED: &str = "- textbox \"New todo\" @ 10,10 200x24\n- button \"Add\" @ 10,40 60x24\n- checkbox \"Buy milk\" [checked=false] @ 10,70 120x20\n";
+/// The tree at boot.
+pub const BOOT: &str = "- textbox \"New todo\" @ 10,10 200x24\n- button \"Add\" @ 10,40 60x24\n";
+
+/// The tree once Add was clicked.
+pub const ADDED: &str = "- textbox \"New todo\" @ 10,10 200x24\n- button \"Add\" @ 10,40 60x24\n- checkbox \"Buy milk\" [checked=false] @ 10,70 120x20\n";
 
 struct Selector(&'static str);
 
@@ -28,14 +31,14 @@ impl CanonicalSelector for Selector {
     }
 }
 
-fn frame(shade: u8) -> Result<Png, StudioError> {
-    let scale = ScaleFactor::new(1.0).map_err(|e| StudioError::Trace(e.to_string()))?;
+fn frame(shade: u8) -> Result<Png, InsightError> {
+    let scale = ScaleFactor::new(1.0).map_err(|e| InsightError::Trace(e.to_string()))?;
     let frame = Frame::new(
         vec![shade; 4 * 220 * 100],
         Physical::new(Size::new(220, 100)),
         scale,
     )
-    .map_err(|e| StudioError::Trace(e.to_string()))?;
+    .map_err(|e| InsightError::Trace(e.to_string()))?;
     Ok(Png::encode(&frame)?)
 }
 
@@ -56,7 +59,7 @@ fn real() -> RealSpan {
 
 /// Three steps: fill the input, click Add (which adds a row and starts a task), and a failing
 /// `expect`.
-pub(crate) fn trace_bytes() -> Result<Vec<u8>, StudioError> {
+pub fn trace_bytes() -> Result<Vec<u8>, InsightError> {
     let meta = TraceMeta {
         test: "fixture::adds_an_item".to_owned(),
         crate_name: "fixture".to_owned(),
@@ -178,13 +181,13 @@ pub(crate) fn trace_bytes() -> Result<Vec<u8>, StudioError> {
 }
 
 /// A trace whose `meta.json` says a newer format, written by icedwright 9.0.0.
-pub(crate) fn newer_trace_bytes() -> Result<Vec<u8>, StudioError> {
-    let fail = |e: zip::result::ZipError| StudioError::Trace(e.to_string());
+pub fn newer_trace_bytes() -> Result<Vec<u8>, InsightError> {
+    let fail = |e: zip::result::ZipError| InsightError::Trace(e.to_string());
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     zip.start_file("meta.json", zip::write::SimpleFileOptions::default())
         .map_err(fail)?;
     zip.write_all(b"{\"format\": 2, \"written_by\": \"9.0.0\"}")
-        .map_err(|e| StudioError::Trace(e.to_string()))?;
+        .map_err(|e| InsightError::Trace(e.to_string()))?;
     zip.start_file("steps.jsonl", zip::write::SimpleFileOptions::default())
         .map_err(fail)?;
     Ok(zip.finish().map_err(fail)?.into_inner())

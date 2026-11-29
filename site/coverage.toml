@@ -231,6 +231,40 @@ page = "guides/accessibility-audits.md"
 path = "icedwright_explore"
 page = "guides/exploring-and-coverage.md"
 
+# icedwright-insight
+
+[[module]]
+path = "icedwright_insight"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_insight::coverage"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_insight::failure"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_insight::frame"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_insight::locate"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_insight::runner"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_insight::step"
+page = "reference/studio.md"
+
+[[module]]
+path = "icedwright_insight::trace"
+page = "reference/studio.md"
+
 # icedwright-studio
 
 [[module]]

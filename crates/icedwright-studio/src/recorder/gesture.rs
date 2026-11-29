@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use icedwright_insight::locate::findable_at;
 use icedwright_locator::{Suggestion, suggest};
 use icedwright_protocol::{WireButton, WireEvent, WireKey, WireModifiers, WireScrollDelta};
 use icedwright_semantics::{NodeId, NodePath, SemanticTree, StateName, Value};
@@ -150,50 +151,6 @@ fn modifier_set(modifiers: WireModifiers) -> ModifierSet {
         set = set.union(ModifierSet::META);
     }
     set
-}
-
-/// The node to name for `point`: the hit node, or its nearest ancestor that a locator can
-/// find, since unnamed generics share their parent's path.
-/// The node drawn on top at `point` in the first window, as `SemanticTree::hit_test` finds it
-/// but passing over unnamed generics: a `stack` layer that spans the window is one, and
-/// would otherwise hide everything under it.
-fn hit(tree: &SemanticTree, point: Point) -> Option<NodeId> {
-    let window = tree.get(*tree.roots().first()?)?.window;
-    tree.iter()
-        .filter(|n| n.window == window && !n.states.hidden && !n.ignored)
-        .filter(|n| n.visible_bounds.is_some_and(|b| b.contains(point)))
-        .max_by_key(|n| (n.layer, n.order))
-        .map(|n| n.id)
-}
-
-pub(crate) fn findable_at(
-    tree: &SemanticTree,
-    point: Point,
-) -> Option<(NodeId, Option<Suggestion>)> {
-    let hit = hit(tree, point)?;
-    let candidates: Vec<NodeId> = std::iter::once(hit)
-        .chain(tree.ancestors(hit))
-        .filter(|id| {
-            tree.get(*id)
-                .is_some_and(|n| !n.ignored && n.role != Role::Window)
-        })
-        .collect();
-    let interactive = candidates
-        .iter()
-        .copied()
-        .find(|id| tree.get(*id).is_some_and(|n| n.role.is_interactive()));
-    let chosen = match interactive {
-        Some(id) => Some(id),
-        None => candidates.iter().copied().find(|id| {
-            tree.get(*id)
-                .is_some_and(|n| !suggest(tree, &n.path).is_empty())
-        }),
-    }
-    .or_else(|| candidates.first().copied())?;
-    let suggestion = tree
-        .get(chosen)
-        .and_then(|n| suggest(tree, &n.path).into_iter().next());
-    Some((chosen, suggestion))
 }
 
 /// The target at `point` in `tree`.

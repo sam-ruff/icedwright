@@ -12,7 +12,7 @@ pub mod coverage;
 mod error;
 pub mod export;
 #[cfg(test)]
-mod fixture;
+use icedwright_insight::fixture;
 mod frame;
 pub mod headed;
 pub mod highlight;

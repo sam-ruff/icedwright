@@ -20,6 +20,7 @@ futures = "0.3.34"
 iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland", "advanced", "image-without-codecs", "crisp"] }
 iced-cube = { version = "0.0.18", default-features = false, features = ["full", "tokio"] }
 icedwright.workspace = true
+icedwright-insight.workspace = true
 icedwright-locator.workspace = true
 icedwright-probe.workspace = true
 icedwright-protocol.workspace = true
@@ -28,7 +29,6 @@ icedwright-semantics.workspace = true
 icedwright-trace.workspace = true
 icedwright-types.workspace = true
 notify = "8"
-png = "0.18.1"
 prettyplease = "0.3.0"
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -46,7 +46,7 @@ examples-motion = { path = "../../examples/motion" }
 examples-todo = { path = "../../examples/todo" }
 examples-widget-zoo = { path = "../../examples/widget-zoo" }
 examples-windows = { path = "../../examples/windows" }
+icedwright-insight = { workspace = true, features = ["fixture"] }
 icedwright-probe = { workspace = true, features = ["semantics"] }
 insta = "1.49.0"
 mockall = "0.15.0"
-zip = { version = "9.8.2", default-features = false, features = ["deflate"] }

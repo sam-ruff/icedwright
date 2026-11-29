@@ -1,0 +1,30 @@
+[package]
+name = "icedwright-insight"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "What an icedwright trace, test run and coverage file say, worked out once for studio and cargo icedwright"
+
+[features]
+# A small trace written with `TraceWriter`, for the unit tests of the tools that read traces.
+fixture = ["dep:zip"]
+
+[lints]
+workspace = true
+
+[dependencies]
+icedwright.workspace = true
+icedwright-locator.workspace = true
+icedwright-semantics.workspace = true
+icedwright-trace.workspace = true
+icedwright-types.workspace = true
+png = "0.18.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"], optional = true }
+
+[dev-dependencies]
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

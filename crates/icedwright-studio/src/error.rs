@@ -44,6 +44,19 @@ impl From<icedwright_trace::TraceError> for StudioError {
     }
 }
 
+impl From<icedwright_insight::InsightError> for StudioError {
+    fn from(error: icedwright_insight::InsightError) -> Self {
+        use icedwright_insight::InsightError;
+        match error {
+            InsightError::Io { path, reason } => StudioError::Io { path, reason },
+            InsightError::Trace(reason) => StudioError::Trace(reason),
+            InsightError::Coverage(reason) => StudioError::Coverage(reason),
+            InsightError::Runner(reason) => StudioError::Runner(reason),
+            other => StudioError::Trace(other.to_string()),
+        }
+    }
+}
+
 impl From<icedwright_remote::RemoteError> for StudioError {
     fn from(error: icedwright_remote::RemoteError) -> Self {
         StudioError::Remote(error.to_string())

@@ -48,7 +48,8 @@ One Cargo workspace. The split follows what each user links into which binary.
 | `icedwright-protocol` | the probe's `remote` feature and tools | wire types for the remote endpoint and client, including `RawTree` and `WindowInfo`, using the geometry types from `icedwright-types`. Depends on `icedwright-types` and serde |
 | `icedwright-trace` | tests and tools | the trace format, `TraceWriter` and `TraceReader`, so studio reads traces without the harness |
 | `icedwright-check` | tests and tools | pure actionability and assertion evaluation over a tree and a frame, shared by the harness and the remote client |
-| `icedwright-cli` | a binary, `cargo icedwright` | merging coverage files, opening traces in studio, listing audit rules |
+| `icedwright-insight` | tools | what a trace, a test run and a coverage file say, worked out once: step labels and titles, failure summaries, markers, the tree at a step, locator suggestions at a point and typed-locator matches, the nextest commands and their output, and coverage reports. Studio draws it and `cargo icedwright` prints it |
+| `icedwright-cli` | a binary, `cargo icedwright` | merging coverage files, opening traces in studio, listing audit rules, and printing traces, test runs, pending snapshots and coverage for a terminal or an agent |
 | `xtask` | nothing published | the docs check and release helpers |
 | `examples/*` | nothing published | demo apps the end-to-end tests drive |
 

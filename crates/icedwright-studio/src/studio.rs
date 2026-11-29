@@ -1041,7 +1041,7 @@ impl Studio {
         Task::future(read.map(|bytes| {
             Message::CoverageLoaded(
                 bytes
-                    .and_then(|bytes| CoverageReport::load(&bytes))
+                    .and_then(|bytes| CoverageReport::load(&bytes).map_err(StudioError::from))
                     .map(Arc::new),
             )
         }))

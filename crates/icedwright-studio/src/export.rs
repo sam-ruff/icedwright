@@ -4,21 +4,13 @@
 use std::path::{Path, PathBuf};
 
 use icedwright_types::units::Physical;
-use icedwright_types::{Frame, ScaleFactor, Size, VirtualDuration};
+use icedwright_types::{Frame, ScaleFactor, Size};
+
+pub use icedwright_insight::step::duration;
 
 use crate::error::StudioError;
 use crate::frame::FrameImage;
 use crate::model::StepModel;
-
-/// A virtual duration for people: milliseconds under ten seconds, seconds above.
-#[must_use]
-pub fn duration(value: VirtualDuration) -> String {
-    let ms = value.as_millis();
-    if ms < 10_000 {
-        return format!("{ms} ms");
-    }
-    format!("{:.1} s", ms as f64 / 1000.0)
-}
 
 /// `n` and the noun for it: "1 step", "2 steps", "3 matches". `noun` is the singular, and
 /// takes a regular English plural.
@@ -214,6 +206,8 @@ pub fn png(frame: &FrameImage) -> Result<Vec<u8>, StudioError> {
 
 #[cfg(test)]
 mod tests {
+    use icedwright_types::VirtualDuration;
+
     use super::*;
     use crate::fixture;
     use crate::model::TraceModel;

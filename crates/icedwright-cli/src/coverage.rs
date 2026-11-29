@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use icedwright::CoverageFile;
 use icedwright::testing::{MessageCoverageFile, NodeCoverage};
-use icedwright_semantics::{NodePath, Segment};
+use icedwright_insight::coverage::interactive;
 
 use crate::error::CliError;
 use crate::system::Fs;
@@ -65,18 +65,6 @@ pub fn merge(files: &[CoverageFile]) -> Merged {
             messages,
             nodes,
         },
-    }
-}
-
-/// Whether the node at `path` is interactive, from the role in its last segment. A node named
-/// by test id has no role in its path and is left out.
-fn interactive(path: &str) -> bool {
-    let Ok(path) = path.parse::<NodePath>() else {
-        return false;
-    };
-    match path.segments().last() {
-        Some(Segment::Role { role, .. }) => role.is_interactive(),
-        _ => false,
     }
 }
 

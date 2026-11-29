@@ -24,6 +24,7 @@ icedwright = { path = "crates/icedwright", version = "=0.0.1" }
 icedwright-remote = { path = "crates/icedwright-remote", version = "=0.0.1" }
 icedwright-audit = { path = "crates/icedwright-audit", version = "=0.0.1" }
 icedwright-explore = { path = "crates/icedwright-explore", version = "=0.0.1" }
+icedwright-insight = { path = "crates/icedwright-insight", version = "=0.0.1" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

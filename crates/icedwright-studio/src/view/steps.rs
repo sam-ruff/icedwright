@@ -901,12 +901,7 @@ impl<'a> Steps<'a> {
                 None,
             );
         }
-        let summary = format!(
-            "{} added, {} changed, {} removed",
-            step.diff.added.len(),
-            step.diff.changed.len(),
-            step.diff.removed.len()
-        );
+        let summary = icedwright_insight::step::diff_summary(&step.diff);
         column![
             text(summary).size(size::CAPTION).style(style::muted),
             scrollable(
