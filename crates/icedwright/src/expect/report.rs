@@ -196,8 +196,8 @@ fn screenshots_on() -> bool {
     std::env::var("ICEDWRIGHT_SCREENSHOTS").map_or(true, |value| value != "off")
 }
 
-/// Renders the window with the resolved node outlined and writes it next to the trace, as
-/// `<test>.expect-N.png`. A screenshot that cannot be made is left out of the report.
+/// Renders the window, with the caret hidden and the resolved node outlined, and writes it
+/// next to the trace, as `<test>.expect-N.png`. A screenshot that cannot be made is left out of the report.
 fn screenshot<P: TestProgram>(
     h: &mut Harness<P>,
     window: iced_core::window::Id,
@@ -210,7 +210,9 @@ fn screenshot<P: TestProgram>(
     let trace = h.trace.as_ref()?.path().to_path_buf();
     let stem = trace.file_stem()?.to_string_lossy().into_owned();
     let path = trace.with_file_name(format!("{stem}.expect-{number}.png"));
-    let frame = h.render(window).ok()?;
+    // Without the caret, whose blink follows the real clock, so the screenshot and the copy
+    // attached to the trace are the same on every run.
+    let frame = h.render_caret_hidden(window).ok()?;
     let frame = match outline {
         Some(bounds) => outlined(frame, Logical(bounds)).ok()?,
         None => frame,
