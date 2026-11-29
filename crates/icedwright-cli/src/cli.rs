@@ -51,8 +51,8 @@ pub struct ReviewArgs {
     /// Reject every listed snapshot without asking.
     #[arg(long)]
     pub reject_all: bool,
-    /// Review in studio instead of the terminal.
-    #[arg(long, conflicts_with_all = ["accept_all", "reject_all"])]
+    /// Review in studio instead of the terminal; studio lists every pending snapshot.
+    #[arg(long, conflicts_with_all = ["accept_all", "reject_all", "filter"])]
     pub studio: bool,
     /// The output directory, instead of `ICEDWRIGHT_OUT_DIR` or `target/icedwright`.
     #[arg(long)]
@@ -360,6 +360,15 @@ mod tests {
         );
         assert!(parsed(&["review", "--accept-all", "--reject-all"]).is_err());
         assert!(parsed(&["review", "--studio", "--reject-all"]).is_err());
+        assert!(parsed(&["review", "reader_dark", "--studio"]).is_err());
+        assert_eq!(
+            parsed(&["review", "--studio", "--out-dir", "out"])?,
+            Command::Review(ReviewArgs {
+                studio: true,
+                out_dir: Some(PathBuf::from("out")),
+                ..ReviewArgs::default()
+            })
+        );
         Ok(())
     }
 
