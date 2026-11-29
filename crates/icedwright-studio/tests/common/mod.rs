@@ -112,7 +112,23 @@ pub fn todo_trace(name: &str) -> icedwright::Result<Vec<u8>> {
 /// The trace `session` writes when it runs a harness traced into the directory it is given,
 /// in a thread named so the trace's file name is fixed. The trace is found wherever the
 /// environment sends it and removed once read.
+///
+/// A shared `ICEDWRIGHT_TRACE_DIR` sends every test process's fixture to the same file, so
+/// recording, reading and removing it happen under a lock held across processes.
 pub fn record_trace(
+    name: &str,
+    session: fn(&Path) -> icedwright::Result<()>,
+) -> icedwright::Result<Vec<u8>> {
+    let lock = std::fs::File::create(
+        std::env::temp_dir().join(format!("icedwright-studio-fixture-{name}.lock")),
+    )?;
+    lock.lock()?;
+    let recorded = record_locked(name, session);
+    lock.unlock()?;
+    recorded
+}
+
+fn record_locked(
     name: &str,
     session: fn(&Path) -> icedwright::Result<()>,
 ) -> icedwright::Result<Vec<u8>> {
