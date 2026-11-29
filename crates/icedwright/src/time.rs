@@ -174,12 +174,18 @@ pub(crate) fn next_wake_up(
     // A window waiting for a frame gets its widget timers on that frame: a timer between
     // frames, such as a caret blink whose phase comes from the real clock, would otherwise
     // split a step of anything that advances on every redraw, such as autoscroll.
+    // A timer at or before now is a redraw as soon as possible, which iced draws on the next
+    // frame; delivering it at once would spin for ever on a widget that asks again each time.
     let timer = windows
         .iter()
         .filter(|(_, redraw)| !redraw.frame)
         .filter_map(|(id, redraw)| {
             redraw.next_timer().map(|at| WakeUp {
-                at: at.max(now),
+                at: if at > now {
+                    at
+                } else {
+                    next_frame_boundary(now, interval)
+                },
                 kind: WakeKind::WidgetTimer(*id),
             })
         })

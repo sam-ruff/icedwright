@@ -514,6 +514,18 @@ fn a_widget_timer_before_a_pending_frame_does_not_take_its_place() -> Result {
 }
 
 #[test]
+fn a_widget_asking_for_a_redraw_at_its_own_instant_waits_for_the_next_frame() -> Result {
+    let boot = || App {
+        look: Look::TimerAfter(Duration::ZERO),
+        ..App::default()
+    };
+    let mut h = Harness::new(program(boot, Task::none))?;
+    h.advance(VirtualDuration::from_millis(100))?;
+    assert_eq!(h.now(), at(100));
+    Ok(())
+}
+
+#[test]
 fn a_widget_timer_ends_when_its_widget_stops_asking_whatever_its_instant() -> Result {
     for after in [5, 40, 600].map(Duration::from_millis) {
         let boot = move || App {
