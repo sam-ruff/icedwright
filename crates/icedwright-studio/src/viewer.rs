@@ -452,18 +452,33 @@ impl Viewer {
     /// Applies one message over `steps`.
     pub fn update(&mut self, message: ViewerMessage, steps: &[StepModel]) {
         let count = steps.len();
+        // Stepping moves between the steps the filter lists, staying put at either end.
+        let listed = || self.visible(steps);
         match message {
             ViewerMessage::Select(index) => self.select(index, count),
-            ViewerMessage::Previous => self.select(self.selected.saturating_sub(1), count),
-            ViewerMessage::Next => self.select(self.selected.saturating_add(1), count),
-            ViewerMessage::First => self.select(0, count),
-            ViewerMessage::Last => self.select(count.saturating_sub(1), count),
+            ViewerMessage::Previous => {
+                let index = listed().into_iter().rfind(|i| *i < self.selected);
+                self.select(index.unwrap_or(self.selected), count);
+            }
+            ViewerMessage::Next => {
+                let index = listed().into_iter().find(|i| *i > self.selected);
+                self.select(index.unwrap_or(self.selected), count);
+            }
+            ViewerMessage::First => {
+                let index = listed().first().copied();
+                self.select(index.unwrap_or(self.selected), count);
+            }
+            ViewerMessage::Last => {
+                let index = listed().last().copied();
+                self.select(index.unwrap_or(self.selected), count);
+            }
             ViewerMessage::NextFailure => {
-                let after = (self.selected + 1..count).chain(0..=self.selected.min(count));
-                if let Some(index) = after
+                let failing: Vec<usize> = listed()
                     .into_iter()
-                    .find(|i| steps.get(*i).is_some_and(|step| step.failed()))
-                {
+                    .filter(|i| steps.get(*i).is_some_and(|step| step.failed()))
+                    .collect();
+                let after = failing.iter().find(|i| **i > self.selected);
+                if let Some(&index) = after.or(failing.first()) {
                     self.select(index, count);
                 }
             }
@@ -720,6 +735,34 @@ mod tests {
         assert_eq!(numbered.first().map(|m| m.1.as_str()), Some("1"));
         assert_eq!(ruler_marks(&[], false), [(0.0, "0 ms".to_owned())]);
         assert_eq!(ruler_breaks(&steps, true), []);
+        Ok(())
+    }
+
+    #[test]
+    fn stepping_moves_only_between_the_steps_the_filter_lists() -> Result<(), StudioError> {
+        let steps = TraceModel::load(crate::fixture::trace_bytes()?)?.steps;
+        let mut viewer = Viewer::default();
+        viewer.update(ViewerMessage::Filter("c".to_owned()), &steps);
+        let visible = viewer.visible(&steps);
+        assert!(
+            visible.len() >= 2 && visible.len() < steps.len(),
+            "{visible:?}"
+        );
+        let (Some(&first), Some(&last)) = (visible.first(), visible.last()) else {
+            return Err(StudioError::Trace("nothing listed".to_owned()));
+        };
+        viewer.update(ViewerMessage::Last, &steps);
+        assert_eq!(viewer.selected, last);
+        viewer.update(ViewerMessage::Next, &steps);
+        assert_eq!(viewer.selected, last);
+        viewer.update(ViewerMessage::First, &steps);
+        assert_eq!(viewer.selected, first);
+        viewer.update(ViewerMessage::Previous, &steps);
+        assert_eq!(viewer.selected, first);
+        for _ in 0..steps.len() {
+            viewer.update(ViewerMessage::Next, &steps);
+            assert!(visible.contains(&viewer.selected), "{}", viewer.selected);
+        }
         Ok(())
     }
 
