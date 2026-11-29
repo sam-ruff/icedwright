@@ -1112,9 +1112,16 @@ impl<P: TestProgram> Harness<P> {
         )
     }
 
+    /// Unlike [`Harness::advance_until`], this never blocks on a declared external source at
+    /// the target: an explicit advance hands no deliveries over.
     fn advance_to_inner(&mut self, at: VirtualInstant) -> Result {
-        let _ = self.advance_until(at, |_| false)?;
-        Ok(())
+        loop {
+            self.run_until_settled()?;
+            if self.exited || self.now() >= at {
+                return Ok(());
+            }
+            let _quiet = self.wait_once(at)?;
+        }
     }
 
     /// Advances to the next frame boundary and delivers a frame to every window.
