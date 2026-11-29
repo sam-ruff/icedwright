@@ -1371,7 +1371,18 @@ impl<P: TestProgram> Harness<P> {
                 .map(|state| state.info.id);
             found.is_some()
         })?;
-        found.ok_or_else(|| HarnessError::NoWindow.into())
+        found.ok_or_else(|| {
+            HarnessError::NoMatchingWindow {
+                timeout,
+                open: self
+                    .set
+                    .windows
+                    .values()
+                    .map(|state| state.info.title.clone())
+                    .collect(),
+            }
+            .into()
+        })
     }
 
     /// The declared external sources, by name.

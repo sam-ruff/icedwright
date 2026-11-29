@@ -147,6 +147,21 @@ fn preferences_opens_in_its_own_window_and_closing_it_returns_focus() -> icedwri
 }
 
 #[test]
+fn waiting_for_a_window_that_never_opens_names_the_open_ones() -> icedwright::Result {
+    let mut h = harness()?;
+    let error = h.wait_for_window(|info| info.title == "Never").unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            icedwright::Error::Harness(HarnessError::NoMatchingWindow { open, .. })
+                if open == &["Main"]
+        ),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_drag_onto_another_window_is_refused() -> icedwright::Result {
     let mut h = harness()?;
     common::click(h.get_by_role(role::Button).name("Preferences"))?;

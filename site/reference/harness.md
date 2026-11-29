@@ -74,7 +74,7 @@ A step that stops making progress for the hang window fails with `HarnessError::
 
 ## Windows
 
-`windows()` lists open windows, `focused()` the focused one, and `main_window()` or `window(id)` give a `WindowRef`. `wait_for_window(predicate)` waits for a window whose `WindowInfo` matches.
+`windows()` lists open windows, `focused()` the focused one, and `main_window()` or `window(id)` give a `WindowRef`. `wait_for_window(predicate)` waits for a window whose `WindowInfo` matches, and fails with `HarnessError::NoMatchingWindow`, naming the open windows, at the default timeout.
 
 ```rust
 --8<-- "windows/tests/windows.rs:resize"

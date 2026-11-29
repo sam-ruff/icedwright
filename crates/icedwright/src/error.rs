@@ -226,6 +226,15 @@ pub enum HarnessError {
     /// Held tasks were still pending when the test finished.
     #[error("held tasks were still pending at the end of the test: {0:?}")]
     HeldAtEnd(Vec<UntypedTaskId>),
+    /// No open window matched a wait before its timeout.
+    #[error("no window matched within {timeout}; the open windows are {open:?}")]
+    #[non_exhaustive]
+    NoMatchingWindow {
+        /// The virtual timeout.
+        timeout: VirtualDuration,
+        /// The titles of the windows that were open.
+        open: Vec<String>,
+    },
     /// The configuration names a preset the program does not have.
     #[error("the program has no preset {name:?}; its presets are {available:?}")]
     #[non_exhaustive]

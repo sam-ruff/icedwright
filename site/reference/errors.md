@@ -104,6 +104,7 @@ The report text is built by `icedwright_check::report`. `FailureReport` is a `Di
 | `UnknownTask` | No task with this id was started by this harness. | no task {0} |
 | `RejectedPayload` | A route or resolution made for another name reached a task. | task {task} was answered with a value made for {name} |
 | `HeldAtEnd` | Held tasks were still pending when the test finished. | held tasks were still pending at the end of the test: {0:?} |
+| `NoMatchingWindow` | No open window matched a wait before its timeout. | no window matched within {timeout}; the open windows are {open:?} |
 | `UnknownPreset` | The configuration names a preset the program does not have. | the program has no preset {name:?}; its presets are {available:?} |
 <!-- generated:harness-errors:end -->
 
