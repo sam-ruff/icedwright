@@ -197,7 +197,7 @@ pub struct DiffResult {
 }
 ```
 
-Each pixel pair is compared by its distance in YIQ colour space against `threshold`. A changed pixel that sits on an anti-aliased edge in either image (pixelmatch's detector, after Vysniauskas 2009) counts as anti-aliased instead of changed unless `include_anti_aliased` is set. The comparison passes when `changed` is at most `max_diff_pixels` and `changed / total` is at most `max_diff_ratio`. A size mismatch fails before any pixel is compared and reports both sizes, which usually means the window size or scale changed.
+Each pixel pair is compared by its distance in YIQ colour space against `threshold`. A changed pixel that sits on an anti-aliased edge in either image (pixelmatch's detector, after Vysniauskas 2009) counts as anti-aliased instead of changed unless `include_anti_aliased` is set. The comparison passes when `changed` is at most `max_diff_pixels` and `changed / total` is at most `max_diff_ratio`. On `Screenshot`, as in Playwright, a limit left unset allows anything once the other is set, so `max_diff_pixels(50)` alone admits 50 pixels; with neither set no pixel may change. A size mismatch fails before any pixel is compared and reports both sizes, which usually means the window size or scale changed.
 
 iced-cube's gallery today accepts a channel difference of up to 24 and up to 0.2% of pixels changed (`iced-cube/crates/gallery/tests/snapshots.rs`, `CHANNEL_TOLERANCE` and `CHANGED_SHARE`), because renders differed in anti-aliasing between CPUs. Anti-aliasing detection is aimed at exactly that difference, so the defaults start at zero changed pixels; the first milestone measures the same renders on the Linux and Windows runners and sets the defaults from what it finds.
 
