@@ -28,9 +28,9 @@ The free functions start a locator from the window roots, and the same names on 
 
 ## `Scope`
 
-`Scope` is the trait that gives `Locator` and `Handle` the same builder methods, so a chain reads the same on either. Constraints attach to the last scope step: `name`, `description`, `disabled`, `focused`, `current`, `include_hidden`, `has_state(StateName, StateValue)`, and the capability-gated `checked`, `pressed`, `expanded`, `selected` and `level`. Scope steps search descendants: the `get_by_*` methods, `of_type` and `locator(inner)`. Refinements keep a subset: `filter(Filter)`, `filter_has_text`, `and`, `or`, and the layout relations `right_of`, `left_of`, `above`, `below`, `near` and `near_within`, whose distance is a `Logical` value in logical pixels. Picks keep one: `first`, `last` and `nth`.
+`Scope` is the trait that gives `Locator` and `Handle` the same builder methods, so a chain reads the same on either. Constraints attach to the last scope step: `name`, `description`, `disabled`, `focused`, `current`, `include_hidden`, `has_state(StateName, StateValue)`, and the capability-gated `checked`, `pressed`, `expanded`, `selected` and `level`. Scope steps search descendants: the `get_by_*` methods, `of_type` and `locator(inner)`. Refinements keep a subset: `filter(Filter)`, `filter_has_text`, `and`, and the layout relations `right_of`, `left_of`, `above`, `below`, `near` and `near_within`, whose distance is a `Logical` value in logical pixels. Picks keep one: `first`, `last` and `nth`.
 
-`Filter` is built by `has_text(m)`, `has_not_text(m)`, `has(locator)`, `has_not(locator)` and `visible(bool)`. `or` needs both sides to share a role type; erase both with `any_role()` to mix them.
+`Filter` is built by `has_text(m)`, `has_not_text(m)`, `has(locator)`, `has_not(locator)` and `visible(bool)`. `or` adds the other side's matches and needs both sides to share a role type; erase both with `any_role()` to mix them. Its other side searches from where the whole locator does, so inside `has(..)` it looks only within each candidate.
 
 ## `TextMatch`
 

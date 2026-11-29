@@ -303,6 +303,27 @@ fn order_dedupe_and_or() {
         .len(),
         2
     );
+    // Both sides of an `or` inside `has` look only inside each row.
+    assert_eq!(
+        found(
+            &tree,
+            &rows.clone().filter(has(get_by_role(role::Button)
+                .disabled(true)
+                .or(get_by_role(role::Button).name("Nowhere"))))
+        )
+        .len(),
+        1
+    );
+    assert_eq!(
+        found(
+            &tree,
+            &rows.clone().filter(has(get_by_role(role::CheckBox)
+                .name("Nowhere")
+                .or(get_by_role(role::CheckBox).name("Buy milk"))))
+        )
+        .len(),
+        1
+    );
     assert_eq!(found(&tree, &rows.clone().filter(visible(true))).len(), 3);
     assert_eq!(
         found(

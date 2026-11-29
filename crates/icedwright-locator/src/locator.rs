@@ -877,7 +877,8 @@ pub trait Scope: Sized {
         self.map_locator(|l| l.push(Step::And(other)))
     }
 
-    /// The matches of both, in order. Both sides have the same role type.
+    /// The matches of both, in order. Both sides have the same role type. `other` searches
+    /// from where the whole locator does: the roots, or each candidate inside [`has`].
     fn or(self, other: impl IntoLocator<Self::Role>) -> Self::With<Self::Role> {
         let other = other.into_locator().any_role();
         self.map_locator(|l| l.push(Step::Or(other)))

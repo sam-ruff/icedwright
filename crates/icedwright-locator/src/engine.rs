@@ -274,7 +274,7 @@ impl Context<'_> {
         start: Vec<NodeId>,
         mut trace: Option<&mut Vec<StepTrace>>,
     ) -> Run {
-        let mut set = start;
+        let mut set = start.clone();
         let mut dropped = Vec::new();
         for step in steps {
             let before = set.len();
@@ -297,12 +297,11 @@ impl Context<'_> {
                         .matches;
                     set.into_iter().filter(|id| others.contains(id)).collect()
                 }
+                // The other side searches from where this run began, so inside `has` it
+                // looks only within each candidate.
                 Step::Or(other) => {
                     let mut union = set;
-                    for id in self
-                        .run(&other.steps, self.tree.roots().to_vec(), None)
-                        .matches
-                    {
+                    for id in self.run(&other.steps, start.clone(), None).matches {
                         if !union.contains(&id) {
                             union.push(id);
                         }
