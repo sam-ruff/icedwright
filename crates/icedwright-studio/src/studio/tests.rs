@@ -987,6 +987,30 @@ fn controls_do_nothing_once_a_test_has_ended() {
 }
 
 #[test]
+fn a_test_that_connects_after_the_shown_one_ended_is_shown_and_controlled() {
+    let mut mocks = Mocks::new();
+    expect_reply(&mut mocks, ConnectionId(1), HeadedReply::Continue, 1);
+    let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::Headed(connected(ConnectionId(0), true, None)));
+    let _ = studio.update(Message::Headed(HeadedEvent::Finished {
+        connection: ConnectionId(0),
+        failure: None,
+    }));
+    let _ = studio.update(Message::Headed(connected(ConnectionId(1), true, None)));
+    let _ = studio.update(Message::Headed(paused(ConnectionId(1))));
+    assert_eq!(studio.headed().active, Some(ConnectionId(1)));
+    let _ = studio.update(Message::Control(Control::StepOver));
+}
+
+#[test]
+fn a_running_test_stays_shown_when_another_connects() {
+    let mut studio = Mocks::new().studio(StartMode::Empty);
+    let _ = studio.update(Message::Headed(connected(ConnectionId(0), true, None)));
+    let _ = studio.update(Message::Headed(connected(ConnectionId(1), true, None)));
+    assert_eq!(studio.headed().active, Some(ConnectionId(0)));
+}
+
+#[test]
 fn a_closed_connection_ends_its_test() {
     let mut studio = Mocks::new().studio(StartMode::Empty);
     let _ = studio.update(Message::Headed(connected(ConnectionId(4), true, None)));
