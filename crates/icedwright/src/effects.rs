@@ -534,10 +534,14 @@ impl Control {
             .map(|info| info.id)
     }
 
+    /// Each name that started, once, newest first.
     fn started_names(&self) -> Vec<&'static str> {
-        let mut names: Vec<&'static str> =
-            self.infos().rev().filter_map(|info| info.name).collect();
-        names.dedup();
+        let mut names: Vec<&'static str> = Vec::new();
+        for name in self.infos().rev().filter_map(|info| info.name) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
         names
     }
 
