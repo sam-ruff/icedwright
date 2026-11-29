@@ -340,6 +340,21 @@ fn blocking_work_is_done_before_the_turn_after_it_started() -> Result {
 }
 
 #[test]
+fn the_longest_waits_end_at_the_horizon_instead_of_overflowing() -> Result {
+    let mut h = plain(|| after(10, Message::Log("timer".to_owned())))?;
+    let _ = h.to_iced(VirtualInstant::__from_offset(VirtualDuration::MAX));
+    let waited = h.advance_until(VirtualInstant::__from_offset(VirtualDuration::MAX), |_| {
+        false
+    })?;
+    assert_eq!(log(&h), vec!["timer"]);
+    assert!(waited.at > at(10));
+    h.advance(VirtualDuration::MAX)?;
+    let began = h.real_now();
+    let _ = h.wait(VirtualInstant::__from_offset(VirtualDuration::MAX), began)?;
+    Ok(())
+}
+
+#[test]
 fn inside_another_runtime_the_harness_refuses() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()

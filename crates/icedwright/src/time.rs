@@ -56,6 +56,9 @@ pub struct RealDeadline {
 
 pub use icedwright_check::Waited;
 
+/// Thirty years of virtual time.
+const HORIZON_SECS: u64 = 86_400 * 365 * 30;
+
 /// The virtual clock of one harness: tokio's paused clock, measured from the boot epoch.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct VirtualClock {
@@ -78,8 +81,14 @@ impl VirtualClock {
         ))
     }
 
+    /// The latest instant a wait can reach, as tokio's own far future is: later instants,
+    /// such as one built from [`VirtualDuration::MAX`], overflow the clock.
+    pub(crate) fn horizon() -> VirtualInstant {
+        VirtualInstant::__from_offset(VirtualDuration::from_secs(HORIZON_SECS))
+    }
+
     pub(crate) fn to_tokio(self, instant: VirtualInstant) -> tokio::time::Instant {
-        self.epoch + instant.since_boot().as_std()
+        self.epoch + instant.min(Self::horizon()).since_boot().as_std()
     }
 
     pub(crate) fn to_iced(self, instant: VirtualInstant) -> Instant {

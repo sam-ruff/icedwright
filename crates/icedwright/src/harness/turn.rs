@@ -28,7 +28,7 @@ use crate::error::{HangCause, HarnessError, Result};
 use crate::fakes::Writer;
 use crate::messages::{MessageOrigin, MessageRecord};
 use crate::runtime::{Instrumented, TaskRecord, lock};
-use crate::time::{Waited, WakeKind, busiest};
+use crate::time::{VirtualClock, Waited, WakeKind, busiest};
 use crate::windows::{Effect, WindowInfo};
 
 /// A window's tree and layer readings, recorded in the interface that handled an event.
@@ -1115,6 +1115,7 @@ impl<P: TestProgram> Harness<P> {
     /// Unlike [`Harness::advance_until`], this never blocks on a declared external source at
     /// the target: an explicit advance hands no deliveries over.
     fn advance_to_inner(&mut self, at: VirtualInstant) -> Result {
+        let at = at.min(VirtualClock::horizon());
         loop {
             self.run_until_settled()?;
             if self.exited || self.now() >= at {
@@ -1145,6 +1146,7 @@ impl<P: TestProgram> Harness<P> {
         deadline: VirtualInstant,
         mut condition: impl FnMut(&mut Self) -> bool,
     ) -> Result<Waited<VirtualInstant>> {
+        let deadline = deadline.min(VirtualClock::horizon());
         let began = self.hang.now();
         let mut external = Vec::new();
         loop {
@@ -1190,6 +1192,7 @@ impl<P: TestProgram> Harness<P> {
         deadline: VirtualInstant,
         _began: std::time::Instant,
     ) -> Result<Waited<VirtualInstant>> {
+        let deadline = deadline.min(VirtualClock::horizon());
         self.run_until_settled()?;
         let work_before = self.last_work_at;
         let steps_before = self.generation;
