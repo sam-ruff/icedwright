@@ -90,10 +90,31 @@ pub fn output_heading(line: &str) -> Option<TestCase> {
     Some(TestCase::new(binary, name))
 }
 
+/// Whether `line` opens a block of captured output under the status line before it, as
+/// nextest prints it now: `  stdout ───`, `  stderr ───` or `  output ───`.
+fn section_heading(line: &str) -> bool {
+    let text = line.trim();
+    text.ends_with('─')
+        && matches!(
+            text.trim_end_matches('─').trim(),
+            "stdout" | "stderr" | "output"
+        )
+}
+
+/// Whether `line` is one of nextest's horizontal rules, which close any output block.
+fn rule(line: &str) -> bool {
+    let text = line.trim();
+    !text.is_empty() && text.chars().all(|c| c == '─')
+}
+
 /// Follows nextest's output, telling which test each line belongs to.
 #[derive(Debug, Default)]
 pub struct OutputReader {
     current: Option<TestCase>,
+    /// The test of the last status line, whose output may follow it.
+    last: Option<TestCase>,
+    /// Whether nextest printed its summary, after which status lines repeat earlier ones.
+    summarised: bool,
 }
 
 impl OutputReader {
@@ -102,9 +123,21 @@ impl OutputReader {
         let mut events = Vec::new();
         if let Some(test) = output_heading(line) {
             self.current = Some(test);
+        } else if section_heading(line) {
+            self.current.clone_from(&self.last);
         } else if let Some((test, passed)) = parse_status(line) {
             self.current = None;
-            events.push(RunEvent::Ended { test, passed });
+            self.last = Some(test.clone());
+            if !self.summarised {
+                events.push(RunEvent::Ended { test, passed });
+            }
+        } else if line.trim_start().starts_with("Summary [") {
+            self.current = None;
+            self.last = None;
+            self.summarised = true;
+        } else if rule(line) {
+            self.current = None;
+            self.last = None;
         }
         events.push(RunEvent::Output {
             test: self.current.clone(),
@@ -340,6 +373,78 @@ mod tests {
             passed: false
         }));
         assert_eq!(output_heading("--- STDOUT: a b"), None);
+    }
+
+    #[test]
+    fn output_under_a_status_line_belongs_to_that_test() {
+        let adds = TestCase::new("examples-todo::first_test", "adds_an_item");
+        let mut reader = OutputReader::default();
+        let lines = [
+            "        FAIL [   0.040s] (1/2) examples-todo::first_test adds_an_item",
+            "  stdout ───",
+            "",
+            "    running 1 test",
+            "  stderr ───",
+            "    icedwright: trace written to /out/traces/examples-todo/adds_an_item.iwtrace",
+            "        PASS [   0.050s] (2/2) examples-todo::first_test removes_an_item",
+            "────────────",
+            "     Summary [   0.1s] 2 tests run: 1 passed, 1 failed",
+            "        FAIL [   0.040s] (1/2) examples-todo::first_test adds_an_item",
+            "error: test run failed",
+        ];
+        let events: Vec<RunEvent> = lines.iter().flat_map(|l| reader.read(l)).collect();
+        let owners: Vec<Option<TestCase>> = events
+            .into_iter()
+            .filter_map(|e| match e {
+                RunEvent::Output { test, .. } => Some(test),
+                _ => None,
+            })
+            .collect();
+        let mine = Some(adds);
+        assert_eq!(
+            owners,
+            [
+                None,
+                mine.clone(),
+                mine.clone(),
+                mine.clone(),
+                mine.clone(),
+                mine,
+                None,
+                None,
+                None,
+                None,
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn the_failures_nextest_repeats_after_its_summary_end_no_test_again() {
+        let mut reader = OutputReader::default();
+        let lines = [
+            "        FAIL [   0.040s] (1/2) examples-todo::first_test adds_an_item",
+            "        PASS [   0.050s] (2/2) examples-todo::first_test removes_an_item",
+            "────────────",
+            "     Summary [   0.1s] 2 tests run: 1 passed, 1 failed",
+            "        FAIL [   0.040s] (1/2) examples-todo::first_test adds_an_item",
+            "error: test run failed",
+        ];
+        let ended: Vec<(String, bool)> = lines
+            .iter()
+            .flat_map(|l| reader.read(l))
+            .filter_map(|e| match e {
+                RunEvent::Ended { test, passed } => Some((test.name, passed)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            ended,
+            [
+                ("adds_an_item".to_owned(), false),
+                ("removes_an_item".to_owned(), true)
+            ]
+        );
     }
 
     #[test]

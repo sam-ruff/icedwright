@@ -60,6 +60,22 @@ test("a pull-request job without the guard fails, and passes with it", () => {
   assert.deepEqual(check(workflow({ on, guard: "github.event_name == 'push' && github.ref == 'refs/heads/main'" })), []);
 });
 
+test("a guard that another condition can bypass fails", () => {
+  const on = "pull_request:\n  push:\n    branches: [main]";
+  for (const guard of [
+    `always() || ${GUARD}`,
+    `${GUARD} || always()`,
+    `(${GUARD}) || github.actor == 'me'`,
+    `(${GUARD}) || (github.actor == 'me')`,
+  ]) {
+    assert.match(check(workflow({ on, guard }))[0] ?? "", /job test: a pull request can start it/, guard);
+  }
+  assert.deepEqual(check(workflow({ on, guard: `\${{ ${GUARD} }}` })), []);
+  assert.deepEqual(check(workflow({ on, guard: `(${GUARD}) && github.ref != 'refs/heads/x'` })), []);
+  assert.deepEqual(check(workflow({ on, guard: `(${GUARD}) && (github.ref != 'refs/heads/x')` })), []);
+  assert.deepEqual(check(workflow({ on, guard: `\${{ !cancelled() && (${GUARD}) }}` })), []);
+});
+
 test("a pull_request_target trigger fails", () => {
   const problems = check(workflow({ on: "pull_request_target:", guard: GUARD }));
   assert.ok(problems.some((p) => p.includes("pull_request_target")), problems.join("\n"));

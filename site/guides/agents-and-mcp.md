@@ -10,6 +10,7 @@ description: Let an agent drive and inspect your app through icedwright-mcp.
 The server starts only programs you list. Each `--allow` names one binary that the `app_launch` tool may run:
 
 ```sh
+cargo install icedwright-mcp
 cargo build --features remote
 icedwright-mcp --allow target/debug/my-app
 ```

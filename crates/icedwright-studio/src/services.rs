@@ -408,12 +408,21 @@ impl Services {
             )),
             snapshots: Arc::new(FsSnapshots::from_env()),
             coverage: Arc::new(FsCoverage),
-            exports: Arc::new(FsExports::new(
-                std::env::var_os("ICEDWRIGHT_OUT_DIR")
-                    .map_or_else(|| PathBuf::from("target/icedwright"), PathBuf::from),
-            )),
+            exports: Arc::new(FsExports::new(out_dir(|name| std::env::var_os(name)))),
         }
     }
+}
+
+/// Where tests write: `ICEDWRIGHT_OUT_DIR`, else `icedwright` under `CARGO_TARGET_DIR`, else
+/// `target/icedwright`, as `cargo icedwright` reads it. Empty variables count as unset.
+fn out_dir(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    let set = |name: &str| var(name).filter(|value| !value.is_empty());
+    if let Some(dir) = set("ICEDWRIGHT_OUT_DIR") {
+        return PathBuf::from(dir);
+    }
+    set("CARGO_TARGET_DIR")
+        .map_or_else(|| PathBuf::from("target"), PathBuf::from)
+        .join("icedwright")
 }
 
 /// Reads traces from disk.
@@ -621,6 +630,33 @@ impl HeadedListener for NoHeaded {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_output_directory_follows_the_order_cargo_icedwright_uses() {
+        let env = |vars: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                vars.iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| std::ffi::OsString::from(v))
+            }
+        };
+        assert_eq!(out_dir(env(&[])), PathBuf::from("target/icedwright"));
+        assert_eq!(
+            out_dir(env(&[("CARGO_TARGET_DIR", "/build")])),
+            PathBuf::from("/build/icedwright")
+        );
+        assert_eq!(
+            out_dir(env(&[
+                ("CARGO_TARGET_DIR", "/build"),
+                ("ICEDWRIGHT_OUT_DIR", "/out")
+            ])),
+            PathBuf::from("/out")
+        );
+        assert_eq!(
+            out_dir(env(&[("ICEDWRIGHT_OUT_DIR", "")])),
+            PathBuf::from("target/icedwright")
+        );
+    }
 
     #[test]
     fn the_only_app_socket_is_picked() -> Result<(), StudioError> {

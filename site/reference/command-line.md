@@ -104,6 +104,7 @@ Both go through `cargo nextest`, with the commands studio's test runner uses, so
 
 ```sh
 cargo icedwright review [FILTER] [--accept-all | --reject-all] [--out-dir DIR]
+cargo icedwright review --studio [--out-dir DIR]
 cargo icedwright review list [FILTER] [--out-dir DIR] [--json]
 ```
 
@@ -115,7 +116,7 @@ A snapshot becomes pending when a test like this one has no baseline yet, or dra
 --8<-- "motion/tests/snapshots.rs:baseline"
 ```
 
-The test fails and leaves `actual.png`, `expected.png`, `diff.png` and `pending.json` in `snapshots-failed/<crate>/<module path>/<test>/<name>@<variant>/`. Accepting copies `actual.png` to the baseline recorded in `pending.json` and removes the directory; rejecting removes the directory and leaves the baseline alone. Accepting is refused when `CI` is set, and when the baseline changed after the comparison that produced the entry, in which case rerun the test first. The command exits non-zero when any snapshot could not be reviewed. It also says how many `insta` `.snap.new` files are waiting, since semantic snapshots are reviewed with `cargo insta review`. `--studio` is refused: studio's review mode is not built.
+The test fails and leaves `actual.png`, `expected.png`, `diff.png` and `pending.json` in `snapshots-failed/<crate>/<module path>/<test>/<name>@<variant>/`. Accepting copies `actual.png` to the baseline recorded in `pending.json` and removes the directory; rejecting removes the directory and leaves the baseline alone. Accepting is refused when `CI` is set, and when the baseline changed after the comparison that produced the entry, in which case rerun the test first. The command exits non-zero when any snapshot could not be reviewed. It also says how many `insta` `.snap.new` files are waiting, since semantic snapshots are reviewed with `cargo insta review`. `--studio` starts studio's review mode on the same output directory instead, with the same studio binary `trace open` uses, and waits for it to close; it lists every pending snapshot, so it takes no filter.
 
 `icedwright/review-list/1` is `{"root", "count", "snapshots", "insta_pending"}`, each of `snapshots` being `{"test", "snapshot", "kind", "score", "max_diff_ratio", "changed_pixels", "baseline", "actual", "expected", "diff"}`, sorted by test. `score` is the changed share of the pixels, `null` for a snapshot with no baseline, whose `expected` and `diff` images do not exist.
 

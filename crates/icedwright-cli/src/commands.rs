@@ -189,12 +189,15 @@ fn coverage_show(args: &CoverageShowArgs, deps: &mut Deps<'_>) -> Result<(), Cli
 }
 
 fn review_command(args: &ReviewArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
-    if args.studio {
-        return Err(CliError::NotBuilt(
-            "studio's review mode is not built yet; review in the terminal without --studio",
-        ));
-    }
     let out = args.out_dir.clone().unwrap_or_else(|| deps.env.out_dir());
+    if args.studio {
+        let studio_args = [
+            OsString::from("review"),
+            OsString::from("--out-dir"),
+            out.into_os_string(),
+        ];
+        return run_studio(&studio_args, deps);
+    }
     let store = (deps.pending)(&out);
     let decision = match (args.accept_all, args.reject_all) {
         (true, _) => Decision::AcceptAll,
@@ -221,11 +224,18 @@ fn open_trace(trace: &Path, deps: &mut Deps<'_>) -> Result<(), CliError> {
     if !deps.fs.is_file(trace) {
         return Err(CliError::NotFound(trace.to_path_buf()));
     }
+    run_studio(
+        &[OsString::from("trace"), trace.as_os_str().to_owned()],
+        deps,
+    )
+}
+
+/// Runs studio with `args` and waits for it to close.
+fn run_studio(args: &[OsString], deps: &Deps<'_>) -> Result<(), CliError> {
     let program = deps.env.studio();
-    let args = [OsString::from("trace"), trace.as_os_str().to_owned()];
     let code = deps
         .launcher
-        .run(&program, &args)
+        .run(&program, args)
         .map_err(|source| CliError::StudioMissing {
             program: program.clone(),
             source,
@@ -402,13 +412,27 @@ mod tests {
     }
 
     #[test]
-    fn review_in_studio_is_refused_until_it_is_built() {
-        let mut f = Fixture::new(&[]);
-        let result = f.run(Command::Review(ReviewArgs {
+    fn review_in_studio_opens_studio_on_the_output_directory() -> Result<(), CliError> {
+        let mut f = Fixture::new(&[
+            ("ICEDWRIGHT_STUDIO", "/opt/studio"),
+            ("ICEDWRIGHT_OUT_DIR", "/out"),
+        ]);
+        f.launcher
+            .expect_run()
+            .with(
+                eq(PathBuf::from("/opt/studio")),
+                eq(vec![
+                    OsString::from("review"),
+                    OsString::from("--out-dir"),
+                    OsString::from("/out"),
+                ]),
+            )
+            .times(1)
+            .returning(|_, _| Ok(0));
+        f.run(Command::Review(ReviewArgs {
             studio: true,
             ..ReviewArgs::default()
-        }));
-        assert!(matches!(result, Err(CliError::NotBuilt(_))));
+        }))
     }
 
     #[test]

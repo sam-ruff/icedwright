@@ -1012,7 +1012,8 @@ impl Studio {
     }
 
     fn decide(&mut self, accepted: bool) -> Task<Message> {
-        if self.review.deciding {
+        // While the list reloads after a decision it still holds the entry just decided.
+        if self.review.deciding || self.review.loading {
             return Task::none();
         }
         let Some(entry) = self.review.chosen() else {
@@ -1925,7 +1926,12 @@ impl Studio {
                     connection,
                     HeadedTest::new(test, step_mode, slow_mo, (frame, tree)),
                 );
-                if self.headed.active.is_none() {
+                let shown_ended = self
+                    .headed
+                    .active
+                    .and_then(|active| self.headed.tests.get(&active))
+                    .is_none_or(|shown| shown.finished.is_some());
+                if shown_ended {
                     self.headed.active = Some(connection);
                     self.headed.follow = true;
                     self.headed.narrow_tests = false;

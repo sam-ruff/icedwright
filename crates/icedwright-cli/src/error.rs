@@ -103,9 +103,6 @@ pub enum CliError {
     /// JSON output could not be written.
     #[error("could not write JSON: {0}")]
     Json(#[from] serde_json::Error),
-    /// A feature that is not built yet.
-    #[error("{0}")]
-    NotBuilt(&'static str),
 }
 
 impl CliError {

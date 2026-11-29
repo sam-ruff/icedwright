@@ -271,7 +271,10 @@ pub fn run(
     if options.stream {
         term.print(&format!("running {command}\n"));
     }
-    let before = traces_in(fs, options.traces_dir)?;
+    // The harness names the traces it writes by absolute path, so the scan must too for the
+    // two to agree.
+    let traces_dir = std::path::absolute(options.traces_dir)?;
+    let before = traces_in(fs, &traces_dir)?;
     let mut collected = Collector {
         reader: OutputReader::default(),
         term,
@@ -291,7 +294,7 @@ pub fn run(
         run_output,
         ..
     } = collected;
-    let after = traces_in(fs, options.traces_dir)?;
+    let after = traces_in(fs, &traces_dir)?;
     let mut written: Vec<PathBuf> = after
         .into_iter()
         .filter(|(path, at)| before.get(path) != Some(at))
@@ -437,7 +440,8 @@ mod tests {
         fs
     }
 
-    fn nextest_prints(lines: &'static [&'static str], code: i32) -> MockCargo {
+    fn nextest_prints(lines: &[&str], code: i32) -> MockCargo {
+        let lines: Vec<String> = lines.iter().map(|&line| line.to_owned()).collect();
         let mut cargo = MockCargo::new();
         cargo
             .expect_stream()
@@ -447,7 +451,7 @@ mod tests {
             })
             .times(1)
             .returning(move |_, _, sink| {
-                for text in lines {
+                for text in &lines {
                     sink.line(text);
                 }
                 Ok(code)
@@ -539,6 +543,44 @@ mod tests {
             Some("/elsewhere/adds.iwtrace")
         );
         assert_eq!(report.traces, ["/elsewhere/adds.iwtrace"]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_relative_trace_directory_lists_a_reported_trace_once() -> Result<(), CliError> {
+        let dir = std::path::absolute("out/traces")?;
+        let written = dir.join("examples-todo/adds.iwtrace");
+        let reported = format!("icedwright: trace written to {}", written.display());
+        let cargo = nextest_prints(
+            &[
+                "--- STDERR:              examples-todo::ui adds ---",
+                &reported,
+                "        FAIL [   0.1s] (1/1) examples-todo::ui adds",
+            ],
+            100,
+        );
+        let mut fs = MockFs::new();
+        let mut calls = 0;
+        fs.expect_files_under().returning(move |dir, _| {
+            calls += 1;
+            Ok(if calls > 1 {
+                vec![dir.join("examples-todo/adds.iwtrace")]
+            } else {
+                Vec::new()
+            })
+        });
+        fs.expect_modified()
+            .returning(|_| Ok(SystemTime::UNIX_EPOCH + Duration::from_secs(2)));
+        let options = RunOptions {
+            tests: &[],
+            trace: Some(TraceChoice::Always),
+            traces_dir: Path::new("out/traces"),
+            stream: false,
+        };
+        let report = run(&cargo, &fs, &mut MockTerminal::new(), &options)?;
+        let expected = written.display().to_string();
+        assert_eq!(report.traces, std::slice::from_ref(&expected));
+        assert_eq!(report.tests[0].trace, Some(expected));
         Ok(())
     }
 

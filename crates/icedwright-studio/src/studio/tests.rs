@@ -166,6 +166,32 @@ fn rejecting_calls_reject_and_a_refusal_is_reported() {
 }
 
 #[test]
+fn a_decision_waits_for_the_list_to_reload_after_the_last_one() {
+    let mut mocks = Mocks::new();
+    mocks
+        .snapshots
+        .expect_list()
+        .times(1)
+        .returning(|_| async { Ok(pending(&["b"])) }.boxed());
+    mocks
+        .snapshots
+        .expect_accept()
+        .withf(|entry| entry.record.snapshot == "a")
+        .times(1)
+        .returning(|_| async { Ok(()) }.boxed());
+    let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::PendingLoaded(Ok(Arc::new(pending(&["a", "b"])))));
+    let _ = studio.update(Message::Accept);
+    let _ = studio.update(Message::Decided {
+        snapshot: "ui::t a".to_owned(),
+        accepted: true,
+        result: Ok(()),
+    });
+    let _ = studio.update(Message::Accept);
+    assert!(!studio.review().deciding);
+}
+
+#[test]
 fn deciding_with_nothing_pending_does_nothing() {
     let mut mocks = Mocks::new();
     mocks.snapshots.expect_accept().never();
@@ -984,6 +1010,30 @@ fn controls_do_nothing_once_a_test_has_ended() {
         studio.headed().shown().map(HeadedTest::status),
         Some(HeadedStatus::Passed)
     );
+}
+
+#[test]
+fn a_test_that_connects_after_the_shown_one_ended_is_shown_and_controlled() {
+    let mut mocks = Mocks::new();
+    expect_reply(&mut mocks, ConnectionId(1), HeadedReply::Continue, 1);
+    let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::Headed(connected(ConnectionId(0), true, None)));
+    let _ = studio.update(Message::Headed(HeadedEvent::Finished {
+        connection: ConnectionId(0),
+        failure: None,
+    }));
+    let _ = studio.update(Message::Headed(connected(ConnectionId(1), true, None)));
+    let _ = studio.update(Message::Headed(paused(ConnectionId(1))));
+    assert_eq!(studio.headed().active, Some(ConnectionId(1)));
+    let _ = studio.update(Message::Control(Control::StepOver));
+}
+
+#[test]
+fn a_running_test_stays_shown_when_another_connects() {
+    let mut studio = Mocks::new().studio(StartMode::Empty);
+    let _ = studio.update(Message::Headed(connected(ConnectionId(0), true, None)));
+    let _ = studio.update(Message::Headed(connected(ConnectionId(1), true, None)));
+    assert_eq!(studio.headed().active, Some(ConnectionId(0)));
 }
 
 #[test]

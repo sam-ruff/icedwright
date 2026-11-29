@@ -104,9 +104,8 @@ export function tag(io) {
     io.log(`${name} already exists`);
     return null;
   }
-  if (lastTag(io) === name) return null;
-  io.git(["tag", name]);
-  io.git(["push", io.remote, name]);
+  if (io.git(["tag", name]) === null) throw new Error(`could not create ${name}`);
+  if (io.git(["push", io.remote, name]) === null) throw new Error(`could not push ${name}; the tag exists only in this checkout`);
   io.log(`tagged ${name}`);
   return name;
 }
@@ -133,10 +132,15 @@ const isMain = process.argv[1] === fileURLToPath(import.meta.url);
 if (isMain) {
   const io = diskIo(join(dirname(fileURLToPath(import.meta.url)), ".."));
   const command = process.argv[2];
-  if (command === "bump") bump(io);
-  else if (command === "tag") tag(io);
-  else {
-    console.error("usage: probe-line.mjs bump|tag");
+  try {
+    if (command === "bump") bump(io);
+    else if (command === "tag") tag(io);
+    else {
+      console.error("usage: probe-line.mjs bump|tag");
+      process.exit(1);
+    }
+  } catch (error) {
+    console.error(error.message);
     process.exit(1);
   }
 }
