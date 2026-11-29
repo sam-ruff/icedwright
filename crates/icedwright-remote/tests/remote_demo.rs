@@ -98,6 +98,20 @@ fn the_iced_cube_shortcut_takes_effect() -> Result {
 
 #[test]
 #[ignore = "display: starts examples/remote-demo under a display server"]
+fn the_shortcut_hears_keys_sent_through_the_window_on_either_display_server() -> Result {
+    let data = tempdir()?;
+    let mut command = Command::new(demo());
+    command.env("XDG_DATA_HOME", &data);
+    // The demo merges `synthetic_keys()` into its shortcut stream, so no OS keyboard is needed.
+    let mut app = RemoteApp::launch(command, RemoteConfig::default())?;
+    let _ = app.keyboard().press(chord!(Ctrl + K))?;
+    expect(app.get_by_role(role::ListItem).name("Shortcut")).to_be_visible()?;
+    let _ = app.close()?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "display: starts examples/remote-demo under a display server"]
 fn loading_through_the_real_window() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let gate_path = dir.join("gate");

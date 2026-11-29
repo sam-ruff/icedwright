@@ -234,6 +234,8 @@ impl Demo {
         Subscription::batch([
             window::close_events().map(Message::WindowClosed),
             keys::subscription().map(Message::Key),
+            #[cfg(feature = "remote")]
+            Subscription::run(remote_keys).map(Message::Key),
         ])
     }
 
@@ -334,6 +336,24 @@ pub fn is_shortcut(event: &keys::Event) -> bool {
     event.modifiers == Modifiers::CTRL
         && matches!(&event.key, Key::Character(c) if c.as_str().eq_ignore_ascii_case("k"))
 }
+
+/// The keys a remote client sends, as `keys::subscription()` would hear them if iced
+/// broadcast them. A stand-in for iced-cube's own merge (`cube-keys` in docs/plan/upstream.md).
+// --8<-- [start:synthetic-keys]
+#[cfg(feature = "remote")]
+fn remote_keys() -> impl iced::futures::Stream<Item = keys::Event> {
+    use iced::advanced::subscription::Event;
+    use iced::futures::{StreamExt, future};
+
+    let mut tracker = keys::Tracker::new();
+    icedwright_probe::remote::synthetic_keys().filter_map(move |event| {
+        let Event::Interaction { event, status, .. } = event else {
+            return future::ready(None);
+        };
+        future::ready(tracker.update(&event, status == iced::event::Status::Captured))
+    })
+}
+// --8<-- [end:synthetic-keys]
 
 /// The app as a program, with its gate taken from `REMOTE_DEMO_GATE`.
 pub fn program() -> iced::Daemon<impl iced::Program<State = Demo, Message = Message, Theme = Theme>>
