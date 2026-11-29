@@ -17,7 +17,7 @@ const LOCK = ["icedwright-types", "icedwright-probe-macros", "icedwright-probe",
   .map((name) => `[[package]]\nname = "${name}"\nversion = "${name === "icedwright-semantics" ? "0.0.4" : "0.1.3"}"\n`)
   .join("\n");
 
-function fakeIo({ log = "", tags = ["probe-v0.1.3"] } = {}) {
+function fakeIo({ log = "", tags = ["probe-v0.1.3"], refuse = [] } = {}) {
   const files = new Map([
     ["Cargo.toml", ROOT],
     ["Cargo.lock", LOCK],
@@ -28,6 +28,7 @@ function fakeIo({ log = "", tags = ["probe-v0.1.3"] } = {}) {
     files,
     git: (args) => {
       git.push(args.join(" "));
+      if (refuse.includes(args[0])) return null;
       if (args[0] === "describe") return tags.length > 0 ? `${tags.at(-1)}\n` : null;
       if (args[0] === "log") return log;
       if (args[0] === "tag" && args[1] === "--list") return tags.includes(args[2]) ? `${args[2]}\n` : "";
@@ -97,6 +98,19 @@ test("tag creates the tag once when the line moved, and is a no-op when it exist
   assert.ok(io.calls.includes("push origin probe-v0.1.4"));
   assert.equal(tag(io), null);
   assert.equal(io.calls.filter((c) => c === "push origin probe-v0.1.4").length, 1);
+});
+
+test("a tag that cannot be pushed fails instead of reporting success", () => {
+  const io = fakeIo({ log: commits("fix(protocol): x"), refuse: ["push"] });
+  bump(io);
+  assert.throws(() => tag(io), /could not push probe-v0\.1\.4/);
+});
+
+test("a tag that cannot be made fails before anything is pushed", () => {
+  const io = fakeIo({ log: commits("fix(protocol): x"), refuse: ["tag"] });
+  bump(io);
+  assert.throws(() => tag(io), /could not create probe-v0\.1\.4/);
+  assert.ok(!io.calls.some((c) => c.startsWith("push")));
 });
 
 test("without any probe-line tag nothing is bumped", () => {
