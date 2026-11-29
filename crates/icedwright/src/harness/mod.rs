@@ -725,6 +725,14 @@ impl<P: TestProgram> Harness<P> {
     /// Checks the end of a test: soft expectation failures and held tasks still pending are
     /// errors, and unused task patterns become warnings.
     pub fn finish(mut self) -> Result {
+        let result = self.check_finished();
+        if let Err(error) = &result {
+            self.mark_failed(&error.to_string());
+        }
+        result
+    }
+
+    fn check_finished(&mut self) -> Result {
         if let Some(soft) = self.expectations.take_soft() {
             return Err(soft.into());
         }
@@ -765,6 +773,9 @@ impl<P: TestProgram> Harness<P> {
 
 impl<P: TestProgram> Drop for Harness<P> {
     fn drop(&mut self) {
+        if self.expectations.has_soft() {
+            self.mark_failed("the harness was dropped with unreported soft failures");
+        }
         self.finish_trace();
         self.finish_headed();
         self.surfaces.clear();
