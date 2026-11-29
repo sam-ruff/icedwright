@@ -258,11 +258,12 @@ impl<P: TestProgram> Harness<P> {
         for task in foreign {
             self.diagnose(Severity::Warning, DiagnosticKind::ForeignWake { task });
         }
+        // Both lists are emptied, so what this turn did fails this step and never a later one.
         let panic = lock(&self.book).panics.drain(..).next();
+        let error = self.control.borrow_mut().errors.drain(..).next();
         if let Some((task, message)) = panic {
             return Err(HarnessError::TaskPanicked { task, message }.into());
         }
-        let error = self.control.borrow_mut().errors.drain(..).next();
         match error {
             Some(error) => Err(error.into()),
             None => Ok(()),

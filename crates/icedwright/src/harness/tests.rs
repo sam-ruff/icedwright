@@ -782,6 +782,36 @@ fn two_harnesses_on_one_thread_each_keep_their_wall_clock_whatever_the_drop_orde
 icedwright_probe::task_name!(Index: u32);
 
 #[test]
+fn errors_from_one_turn_fail_that_step_and_not_the_next() -> Result {
+    let boot = || App {
+        start: Some(Box::new(|| {
+            Task::batch([
+                Task::perform(Index::task(async { 7 }), Message::Got),
+                Task::perform(async { panic!("the save exploded") }, |()| {
+                    Message::Log(String::new())
+                }),
+            ])
+        })),
+        ..App::default()
+    };
+    let mut h = Harness::builder(program(boot, Task::none))
+        .tasks(|rules| {
+            rules.deny_unrouted("*");
+        })
+        .build()?;
+    let first = h.dispatch(Message::Start).err();
+    assert!(
+        matches!(
+            first,
+            Some(Error::Harness(HarnessError::TaskPanicked { .. }))
+        ),
+        "{first:?}"
+    );
+    h.dispatch(Message::Log("after".to_owned()))?;
+    Ok(())
+}
+
+#[test]
 fn an_external_one_shot_keeps_settle_waiting_with_the_clock_still() -> Result {
     let (sender, receiver) = iced::futures::channel::oneshot::channel::<u32>();
     let receiver = Arc::new(Mutex::new(Some(receiver)));
