@@ -1,3 +1,53 @@
+## [0.0.3](https://github.com/sam-ruff/icedwright/compare/v0.0.2...v0.0.3) (2026-11-29)
+
+### Features
+
+* **probe:** add synthetic_keys, a stream of the keys a remote client sends ([3e62f3b](https://github.com/sam-ruff/icedwright/commit/3e62f3b49aae7a43250d0a50d3754db3deeb1427))
+
+### Bug Fixes
+
+* **actions:** move the caret by grapheme when selecting a range of a text field ([eacb4f6](https://github.com/sam-ruff/icedwright/commit/eacb4f6527e675c6528f6f53a7acd3d4555109a1))
+* **actions:** refuse a drag whose target is in another window ([3306b31](https://github.com/sam-ruff/icedwright/commit/3306b3177628d0588e6ce3d62092668af49c4e39))
+* **actions:** say the input was sent, not a click, when set_value's value never reads back ([93e9853](https://github.com/sam-ruff/icedwright/commit/93e98533c6c62a4c60eb6ea9151466b255daa0e8))
+* **actions:** treat a mixed check box as neither checked nor unchecked, so uncheck clicks it ([7a10a5e](https://github.com/sam-ruff/icedwright/commit/7a10a5eba8e47f962a2eaa8943da771f1fa2891b))
+* **audit:** check keyboard reachability only in the window whose focus was walked ([a57fd7d](https://github.com/sam-ruff/icedwright/commit/a57fd7d3ff6b7c6472e131187461bc322d9086c1))
+* **audit:** measure target spacing without panicking on a malformed rectangle ([8cc9ea4](https://github.com/sam-ruff/icedwright/commit/8cc9ea49e13b381be771a833bbf2c3bda27042e7))
+* **check:** name the closing slash, not a quote, when text follows a regex in a template ([8590f27](https://github.com/sam-ruff/icedwright/commit/8590f2751a97b52f282f52b278492e6c03390689))
+* **cli:** list a failing test's trace once when the trace directory is relative ([7d1a7ac](https://github.com/sam-ruff/icedwright/commit/7d1a7ac98bc3f85bdcef05e2f5bf46bef84a4041))
+* **cli:** open studio's review mode for review --studio ([d303106](https://github.com/sam-ruff/icedwright/commit/d3031060ff026ae3de1b4c20a3b32c3eb1b4c6fa))
+* **harness:** clear every error a turn raised, so a later step is never failed by an earlier one ([18c2249](https://github.com/sam-ruff/icedwright/commit/18c224948dfd7c092788635061a88164b366abe6))
+* **harness:** count a task pattern as used when it matches a task, even if a newer rule decided ([399834d](https://github.com/sam-ruff/icedwright/commit/399834d2b501bd6cc79f7d9ead517a76fa7bc2e8))
+* **harness:** deliver a widget timer that is already due on the next frame, so a widget asking again cannot spin the clock still ([fdb9db1](https://github.com/sam-ruff/icedwright/commit/fdb9db1dc87a77ce73815057b358226f6d3b8599))
+* **harness:** end the longest waits at a far-future horizon instead of overflowing tokio's clock ([1f96ddb](https://github.com/sam-ruff/icedwright/commit/1f96ddbc58973cec61dfd0620834e6b3ecdec7f1))
+* **harness:** fail to boot when the configured preset does not exist, instead of booting normally ([b052151](https://github.com/sam-ruff/icedwright/commit/b052151ee3a652735bd96e1efb01c8d371a7b160))
+* **harness:** let advance and next_frame return at their target while a declared source is live ([1871b7e](https://github.com/sam-ruff/icedwright/commit/1871b7e7726a5fdc9931c12b8d35ed334f47a9b5))
+* **harness:** list each started task name once in a NoTask error ([85d471a](https://github.com/sam-ruff/icedwright/commit/85d471ac612fd5f6e5528c0da8b2c910cef9ecba))
+* **harness:** rewrite an output root in trace messages only where it ends at a path boundary ([2d88f61](https://github.com/sam-ruff/icedwright/commit/2d88f61a4e998194f2022be57bb3b40dcf27957e))
+* **harness:** say which windows were open when wait_for_window times out, instead of claiming none was ([86f6316](https://github.com/sam-ruff/icedwright/commit/86f63164aabbe32206701aba6a0b92697a4a9605))
+* **harness:** treat a watchdog budget past the end of the clock as never running out ([370c5ff](https://github.com/sam-ruff/icedwright/commit/370c5ff19f68c3aa3fe663b53641a5f00adecb1f))
+* **harness:** write the trace of a test that fails after its last step passed ([04fddc9](https://github.com/sam-ruff/icedwright/commit/04fddc9d0fc4706f96d46d91a37f8acadd3b7aef))
+* **insight:** give output nextest prints under a status line to that test ([1a09c5b](https://github.com/sam-ruff/icedwright/commit/1a09c5bff3c97bb97a18436f7aac2511e113ce6a))
+* **insight:** stop counting the failures nextest repeats after its summary ([18e3305](https://github.com/sam-ruff/icedwright/commit/18e330558494aedb5944d283d4c84ce594586194))
+* **locator:** end bare attribute text at the closing bracket ([c9dbbaa](https://github.com/sam-ruff/icedwright/commit/c9dbbaa71cbfd05fae932101e92255e4bad36cab))
+* **locator:** keep near_within distances to ones a selector can print and parse back ([256639b](https://github.com/sam-ruff/icedwright/commit/256639b2c92871d4d3bf3597317a9c0c31f0dace))
+* **locator:** offer the whole-name hint only when the whole name matches something ([a4c88b3](https://github.com/sam-ruff/icedwright/commit/a4c88b3ca5e3c69932bdb4f5b7564e3c016e4cb5))
+* **locator:** report a role mismatch only when the as-role step itself found nothing ([79c56e3](https://github.com/sam-ruff/icedwright/commit/79c56e347387c0ba3c2333d1990472c0fcde79c7))
+* **locator:** search the other side of an or from where the locator starts, so has keeps it inside each candidate ([13bac8b](https://github.com/sam-ruff/icedwright/commit/13bac8b1dd2145fc30493a3f1f379b1b92921dae))
+* **mcp:** attach by app name only to that app's own socket ([a0b6c8c](https://github.com/sam-ruff/icedwright/commit/a0b6c8cc8e68bb25dd56fbea388c9738cd723f89))
+* **plugin:** leave the plugin version out so updates follow the repository's commits ([956063d](https://github.com/sam-ruff/icedwright/commit/956063d24bf2a44762fd760368115f1bb6deab8b))
+* **release:** fail the probe-line tag step when the tag cannot be made or pushed ([5d411c9](https://github.com/sam-ruff/icedwright/commit/5d411c9816cc7d4d12b5b75fd4a46adc4f92da19))
+* **remote:** keep the probe's refusal in the stderr tail before reporting it ([4b38086](https://github.com/sam-ruff/icedwright/commit/4b38086e3059745ceb1af2cf27440300e70a54c4))
+* **semantics:** keep the text under a zero-size group in its ancestors' text ([3013f32](https://github.com/sam-ruff/icedwright/commit/3013f329cfae4516c451f8dd02ff94fccfd1508c))
+* **semantics:** stop a read tree doubling the text of a content-named node with children ([4e2c6f4](https://github.com/sam-ruff/icedwright/commit/4e2c6f4f27dadea627301a9edcbe242dbdb542c2))
+* **snapshot:** let max_diff_pixels or max_diff_ratio loosen a comparison when set alone ([9cbc6f1](https://github.com/sam-ruff/icedwright/commit/9cbc6f150b3492216899c85d12c5353f0a7be856))
+* **studio:** find traces under CARGO_TARGET_DIR as cargo icedwright does ([b2110a7](https://github.com/sam-ruff/icedwright/commit/b2110a786c6abf373ca01a75e748e27c645b1da3))
+* **studio:** keep a headed run's scale factor when saving it as a trace ([7d5ebf5](https://github.com/sam-ruff/icedwright/commit/7d5ebf593c36fe0543f4f64eb3d6c987b80c29ee))
+* **studio:** show a headed test that connects once the shown one has ended ([646806c](https://github.com/sam-ruff/icedwright/commit/646806cc3448454f0d3b6a575d59a64eec6b1c68))
+* **studio:** step only between the actions the filter lists ([b5a8851](https://github.com/sam-ruff/icedwright/commit/b5a8851f3636daaae2511c1f4cd11a3d9dad4dc6))
+* **studio:** wait for the review list to reload before the next decision ([b9bea66](https://github.com/sam-ruff/icedwright/commit/b9bea6678774f2b01c3bc45c84f71d04e9681f80))
+* **trace:** refuse a blob hash with a sign in it as a bad hash ([20888bf](https://github.com/sam-ruff/icedwright/commit/20888bf38cfaff2de8867ac15b3f7089ee7587aa))
+* **types:** suggest the key a modifier alias names, show non-ASCII characters as written in chord errors, and list the escapes the grammar takes ([6dae926](https://github.com/sam-ruff/icedwright/commit/6dae92651697db0a557065e0c112abaa052e5ae2))
+
 ## [0.0.2](https://github.com/sam-ruff/icedwright/compare/v0.0.1...v0.0.2) (2026-11-29)
 
 ### Features
