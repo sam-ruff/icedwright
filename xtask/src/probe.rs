@@ -56,6 +56,25 @@ pub enum Verdict {
     Compatible,
     Breaking,
     NoBaseline,
+    /// A proc-macro crate, which has no library API for `cargo semver-checks` to compare.
+    NoLibrary,
+}
+
+/// Reads `cargo semver-checks`' exit status and output; `None` when it failed for another reason.
+pub fn classify(success: bool, output: &str) -> Option<Verdict> {
+    if success {
+        return Some(Verdict::Compatible);
+    }
+    if output.contains("semver requires new") {
+        return Some(Verdict::Breaking);
+    }
+    if output.contains("no crates with library targets selected") {
+        return Some(Verdict::NoLibrary);
+    }
+    if output.contains("not found") || output.contains("no matching package") {
+        return Some(Verdict::NoBaseline);
+    }
+    None
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,6 +133,7 @@ pub fn decide(
             .map_or("probe", |(_, s)| *s);
         match verdict {
             Verdict::NoBaseline => notes.push(format!("{krate} has no published baseline yet; semver check skipped")),
+            Verdict::NoLibrary => notes.push(format!("{krate} is a proc-macro crate with no library API; semver check skipped")),
             Verdict::Breaking if !breaking => problems.push(format!(
                 "cargo semver-checks finds a breaking change in {krate}, but no probe-line commit is marked breaking; use `feat({scope})!:` or a BREAKING CHANGE footer"
             )),
@@ -253,13 +273,7 @@ pub fn run_line_check(root: &Path) -> Result<(Vec<String>, Vec<String>)> {
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         );
-        let verdict = if out.status.success() {
-            Verdict::Compatible
-        } else if text.contains("semver requires new") {
-            Verdict::Breaking
-        } else if text.contains("not found") || text.contains("no matching package") {
-            Verdict::NoBaseline
-        } else {
+        let Some(verdict) = classify(out.status.success(), &text) else {
             eprintln!("{text}");
             return Err(Error::new(format!(
                 "cargo semver-checks failed for {krate}"
@@ -425,6 +439,40 @@ mod tests {
             &changed,
         );
         assert_eq!(problems, Vec::<String>::new());
+    }
+
+    #[test]
+    fn semver_checks_output_is_classified() {
+        assert_eq!(classify(true, ""), Some(Verdict::Compatible));
+        assert_eq!(
+            classify(false, "--- failure ...\nsemver requires new major version"),
+            Some(Verdict::Breaking)
+        );
+        assert_eq!(
+            classify(
+                false,
+                "error: no crates with library targets selected, nothing to semver-check"
+            ),
+            Some(Verdict::NoLibrary)
+        );
+        assert_eq!(
+            classify(false, "error: package `icedwright-insight` not found"),
+            Some(Verdict::NoBaseline)
+        );
+        assert_eq!(classify(false, "error: could not compile"), None);
+    }
+
+    #[test]
+    fn a_proc_macro_crate_is_skipped_with_a_note() {
+        let (problems, notes) =
+            decide(&[("icedwright-probe-macros", Verdict::NoLibrary)], &[], &[]);
+        assert_eq!(problems, Vec::<String>::new());
+        assert_eq!(
+            notes,
+            [
+                "icedwright-probe-macros is a proc-macro crate with no library API; semver check skipped"
+            ]
+        );
     }
 
     #[test]

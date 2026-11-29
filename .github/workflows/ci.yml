@@ -280,7 +280,8 @@ jobs:
         run: uvx zensical@0.1.4 build --strict --clean
       # The 404 page links root-relative under /icedwright/, which only resolves when served.
       - name: Links in the built site
-        run: lychee --offline --no-progress --include-fragments --exclude-path 'site-build/404\.html' site-build
+        # Pages are folders with an index.html, so fragments on folder links resolve through it.
+        run: lychee --offline --no-progress --include-fragments --index-files index.html --exclude-path 'site-build/404\.html' site-build
       - name: Browser tests
         working-directory: site-tests
         run: |
