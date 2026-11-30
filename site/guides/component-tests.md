@@ -17,7 +17,7 @@ The test needs these imports:
 --8<-- "cube/tests/mount.rs:mount-imports"
 ```
 
-The mounted view still needs annotations to be found by role, exactly as in an app: the tab strip draws its tabs inside one widget, so the test wraps it in `semantic(..)` and finds each tab by its text. Until iced-cube ships its `icedwright` feature, every iced-cube component in a mount needs the same wrapping.
+A mounted view is found by role exactly as an app is. The `cube` example's tests turn on iced-cube's `icedwright` feature, so the strip reports itself as a tab list and each document as a tab; the test wraps it in `semantic(..)` only to give the strip a name. It clicks the top copy of the label rather than the tab: iced-cube 0.0.23's tab reports no enabled state, and at the tab's middle the pointer probe finds no pointer cursor, so a click on the tab is refused as not enabled. Without that feature an iced-cube component reports what plain iced widgets do, and a mount needs the annotations an app would add.
 
 ## Props and messages
 

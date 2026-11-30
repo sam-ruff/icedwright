@@ -40,7 +40,11 @@ impl Cube {
             Section::Reading => self.reading_page(),
         };
 
-        let body = row![nav, container(page).padding(PANEL).width(Length::Fill)];
+        let page = semantic(container(page).padding(PANEL).width(Length::Fill))
+            .role(role::Region)
+            .name(self.section.label())
+            .test_id(Ids::Page);
+        let body = row![nav, page];
         let with_palette =
             command_palette::command_palette(&self.palette, body).on_event(Message::Palette);
         let with_confirm = self.confirm_dialog(with_palette.into());
@@ -210,14 +214,9 @@ impl Cube {
     }
 
     fn rows_page(&self) -> Element<'_, Message> {
-        let list = virtual_list(&self.rows, |_, label: &String| {
-            semantic(text(label.as_str()))
-                .role(role::ListItem)
-                .name(label.as_str())
-                .into()
-        })
-        .height(Length::Fill)
-        .on_event(Message::Rows);
+        let list = virtual_list(&self.rows, |_, label: &String| text(label.as_str()).into())
+            .height(Length::Fill)
+            .on_event(Message::Rows);
         let chosen = match &self.chosen_row {
             Some(row) => format!("Chosen: {row}"),
             None => "Chosen: none".to_owned(),
@@ -247,11 +246,12 @@ impl Cube {
             Some(text) => format!("Selected: {text}"),
             None => "Selected: nothing".to_owned(),
         };
+        // Under its `icedwright` feature the area counts clicks on the probe's clock, which
+        // iced-cube 0.0.23 does not declare.
         column![
             semantic(area)
-                .role(role::Document)
                 .name("Reading")
-                .click_clock(ClickClock::Iced)
+                .click_clock(ClickClock::Probe)
                 .test_id(Ids::Reading),
             text(selected),
         ]

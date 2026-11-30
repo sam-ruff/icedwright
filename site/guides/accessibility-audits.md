@@ -11,6 +11,8 @@ description: Missing names, contrast, target size and keyboard reach, checked in
 --8<-- "cube/tests/audit.rs:assert"
 ```
 
+The `cube` example audits only its page, a region it annotates for each section, because the rest of the window has a known gap: iced-cube 0.0.23's sidebar takes keyboard focus from a press inside it and not from Tab, so `keyboard-reachable` reports its links. Another test in the same file expects exactly those four findings, so it fails once iced-cube fixes the sidebar.
+
 The audit sees what the semantic tree sees, so its reach depends on your annotations. In iced 0.14 a plain button reports itself as a container and radios, togglers, sliders and pick lists report nothing at all, so the name, keyboard and target rules cannot check them. The report counts those roleless nodes, and `probe_pointer(true)` finds the ones that show a pointer cursor on hover. Plain iced buttons, checkboxes and togglers also cannot take keyboard focus yet (the `button-focus` change on the [Status](../status.md) page), so an app built from them fails `keyboard-reachable` until it allows that rule.
 
 ## The rules

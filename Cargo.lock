@@ -1533,6 +1533,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fec89c9485f80f5966a4700c28d76ea9c31a5a35c5623cb8f1fda7a8d389f523"
 dependencies = [
  "iced",
+ "icedwright-probe",
  "jiff",
  "lucide-static-svg",
  "num-traits",

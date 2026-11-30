@@ -601,11 +601,8 @@ pub fn error<'a>(message: &str) -> Element<'a, Message> {
     if !rest.is_empty() {
         banner = banner.description(rest.join("\n"));
     }
-    semantic(banner)
-        .role(role::Alert)
-        .name(first)
-        .description(message.to_owned())
-        .into()
+    // iced-cube reports the banner as an alert; the whole message is its description.
+    semantic(banner).description(message.to_owned()).into()
 }
 
 /// A test's failure across the page: its headline, then why in one line (expected,
@@ -672,13 +669,10 @@ pub fn failure<'a>(message: &str, show: Option<Message>, narrow: bool) -> Elemen
     .into()
 }
 
-/// A softer notice across a pane, such as a hint about annotations.
+/// A softer notice across a pane, such as a hint about annotations. iced-cube reports it as an
+/// alert named by its message.
 pub fn hint<'a>(message: impl Into<String>) -> Element<'a, Message> {
-    let message = message.into();
-    semantic(alert(message.clone()).variant(alert::Variant::Info))
-        .role(role::Status)
-        .name(message)
-        .into()
+    alert(message.into()).variant(alert::Variant::Info).into()
 }
 
 /// A short line in muted text.

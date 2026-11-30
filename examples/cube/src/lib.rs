@@ -1,8 +1,6 @@
-//! An app built from iced-cube components, annotated by the app itself.
-//!
-//! iced-cube's `icedwright` feature is not released yet, so every component is wrapped in
-//! `semantic(..)` here. Components that draw their parts inside one widget or an overlay
-//! (tab strip, menus, dialog scrim) can only be annotated as a whole.
+//! An app built from iced-cube components. Its tests turn on iced-cube's `icedwright` feature,
+//! so the components report their own roles and states; the app's `semantic(..)` wrappers add
+//! the names and test ids only it knows, and annotate the parts it builds itself.
 
 pub mod library;
 pub mod outline;
@@ -34,6 +32,7 @@ pub enum Ids {
     FileMenu,
     StatusSelect,
     TitleField,
+    Page,
     Rows,
     Reading,
     ConfirmArchive,
@@ -47,6 +46,26 @@ pub enum Section {
     Controls,
     Rows,
     Reading,
+}
+
+impl Section {
+    pub const ALL: [Section; 4] = [
+        Section::Library,
+        Section::Controls,
+        Section::Rows,
+        Section::Reading,
+    ];
+
+    /// The name shown in the sidebar and given to the page.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Section::Library => "Library",
+            Section::Controls => "Controls",
+            Section::Rows => "Rows",
+            Section::Reading => "Reading",
+        }
+    }
 }
 
 /// The three values of the "Status" select.
@@ -185,12 +204,7 @@ impl Cube {
             documents: BTreeMap::new(),
             nav: sidebar::State::new([sidebar::group(
                 "Workspace",
-                [
-                    sidebar::item(Section::Library, "Library"),
-                    sidebar::item(Section::Controls, "Controls"),
-                    sidebar::item(Section::Rows, "Rows"),
-                    sidebar::item(Section::Reading, "Reading"),
-                ],
+                Section::ALL.map(|section| sidebar::item(section, section.label())),
             )])
             .with_active(Section::Library),
             section: Section::Library,

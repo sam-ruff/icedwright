@@ -90,9 +90,7 @@ impl Studio {
             .trigger(false)
             .breakpoint(metric::NARROW)
             .on_event(Message::Nav);
-        let window = semantic(container(nav).style(style::app))
-            .role(role::Navigation)
-            .name("Modes");
+        let window = container(nav).style(style::app);
         if !self.shortcuts {
             return window.into();
         }

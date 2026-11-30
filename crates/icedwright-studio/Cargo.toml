@@ -50,6 +50,7 @@ examples-motion = { path = "../../examples/motion" }
 examples-todo = { path = "../../examples/todo" }
 examples-widget-zoo = { path = "../../examples/widget-zoo" }
 examples-windows = { path = "../../examples/windows" }
+iced-cube = { version = "0.0.23", default-features = false, features = ["icedwright"] }
 icedwright-insight = { workspace = true, features = ["fixture"] }
 icedwright-probe = { workspace = true, features = ["semantics"] }
 insta = "1.49.0"

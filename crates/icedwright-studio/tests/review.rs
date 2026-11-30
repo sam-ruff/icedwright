@@ -149,7 +149,7 @@ fn review_lists_visual_and_semantic_snapshots_with_their_images() -> icedwright:
     expect(ui.locate(pending_rows())).to_have_count(2)?;
     expect(ui.get_by_role(role::ListItem).name(CHANGED)).to_be_selected()?;
     expect(
-        ui.get_by_role(role::Status)
+        ui.get_by_role(role::Alert)
             .name("1 semantic snapshot waits for cargo insta review"),
     )
     .to_be_visible()?;
@@ -219,7 +219,11 @@ fn accepting_with_ci_set_is_refused_and_the_snapshot_stays() -> icedwright::Resu
     let mut ui = review(&seeded, true)?;
     expect(ui.locate(pending_rows())).to_have_count(2)?;
     ui.get_by_role(role::Button).name("Accept").click()?;
-    expect(ui.get_by_role(role::Alert)).to_contain_text(TextMatch::contains("CI set"))?;
+    expect(
+        ui.get_by_role(role::Alert)
+            .name(TextMatch::contains("CI set")),
+    )
+    .to_be_visible()?;
     expect(ui.locate(pending_rows())).to_have_count(2)?;
     assert_eq!(
         std::fs::read(seeded.baseline("reader@desktop-dark"))?,
@@ -235,7 +239,11 @@ fn a_baseline_changed_since_the_comparison_is_not_overwritten() -> icedwright::R
     write(&seeded.baseline("reader@desktop-dark"), &png(90)?)?;
     let mut ui = review(&seeded, false)?;
     ui.get_by_role(role::Button).name("Accept").click()?;
-    expect(ui.get_by_role(role::Alert)).to_contain_text(TextMatch::contains("rerun the test"))?;
+    expect(
+        ui.get_by_role(role::Alert)
+            .name(TextMatch::contains("rerun the test")),
+    )
+    .to_be_visible()?;
     assert_eq!(
         std::fs::read(seeded.baseline("reader@desktop-dark"))?,
         png(90)?

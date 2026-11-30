@@ -17,7 +17,7 @@ path = "src/main.rs"
 
 [features]
 # The endpoint that lets another process drive the running app. Unix only for now.
-remote = ["icedwright-probe/remote"]
+remote = ["icedwright-probe/remote", "iced-cube/icedwright"]
 
 [dependencies]
 iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland"] }
@@ -33,6 +33,7 @@ tokio = { version = "1.54.1", features = ["time", "fs", "process"] }
 workspace = true
 
 [dev-dependencies]
+iced-cube = { version = "0.0.23", default-features = false, features = ["icedwright"] }
 icedwright.workspace = true
 icedwright-semantics.workspace = true
 insta = "1.49.0"

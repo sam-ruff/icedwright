@@ -9,15 +9,17 @@ use std::sync::{Arc, Mutex};
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
+use iced_cube::data::timeline::PLAYHEAD_RADIUS;
 use icedwright::EnvOverrides;
 use icedwright::prelude::*;
-use icedwright::units::Size;
+use icedwright::units::{Logical, Point, Rect, Size};
 use icedwright_insight::out_dir::OutDirs;
 use icedwright_semantics::SemanticTree;
 use icedwright_studio::coverage::FsCoverage;
 use icedwright_studio::headed::{ConnectionId, HeadedEvent, HeadedListener, HeadedReply};
 use icedwright_studio::review::FsSnapshots;
 use icedwright_studio::runner::{RunEvent, RunRequest, TestCase, TestRunner};
+use icedwright_studio::viewer::StepTimes;
 use icedwright_studio::{
     Appearance, Contents, Desktop, Exports, FoundTrace, LiveApp, LiveHandle, LiveSnapshot, Message,
     NoHeaded, Observed, RemoteConnector, SaveAnswer, Services, SourceWatcher, StartMode, Studio,
@@ -529,10 +531,43 @@ pub const DESKTOP: Size = Size::new(1280.0, 800.0);
 /// A narrow window, where the sidebar is a drawer and step pages show one pane at a time.
 pub const NARROW: Size = Size::new(420.0, 860.0);
 
-/// A section of studio's sidebar. iced-cube's sidebar draws its items inside one widget, so
-/// they are found by their text.
-pub fn mode(name: &str) -> Locator {
+/// How far across the "Timeline" slider the tick at `place`, 0 to 1 along the track, sits.
+/// iced-cube reports the slider a playhead radius wider than the track at each end.
+pub fn tick_x(slider: Rect, place: f32) -> f32 {
+    let track = (slider.width - 2.0 * PLAYHEAD_RADIUS).max(0.0);
+    PLAYHEAD_RADIUS + track * place
+}
+
+/// Selects step `index` by clicking its tick on the timeline. The slider's value is the step,
+/// but the ticks are placed by virtual time, so `set_value`, which maps values evenly along the
+/// track, would miss.
+pub fn click_step(
+    ui: &mut Harness<impl TestProgram<State = Studio, Message = Message>>,
+    index: usize,
+) -> icedwright::Result {
+    let places = StepTimes::of(ui.state().trace().steps(), false).places();
+    let place = places
+        .get(index)
+        .copied()
+        .ok_or_else(|| icedwright::Error::other(std::io::Error::other("no such step")))?;
+    let slider = ui
+        .get_by_role(role::Slider)
+        .name("Timeline")
+        .resolve()?
+        .node()
+        .map(|node| node.bounds)
+        .ok_or_else(|| icedwright::Error::other(std::io::Error::other("no timeline")))?;
+    let at = Point::new(tick_x(slider, place), slider.height / 2.0);
+    ui.get_by_role(role::Slider)
+        .name("Timeline")
+        .click_with(Click::new().position(Logical(at)))?;
+    Ok(())
+}
+
+/// A section of studio's sidebar, which iced-cube reports as a link.
+pub fn mode(name: &str) -> Locator<role::Link> {
     get_by_role(role::Navigation)
-        .name("Modes")
-        .get_by_text(name)
+        .name("Sidebar")
+        .get_by_role(role::Link)
+        .name(name)
 }

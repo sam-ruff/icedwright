@@ -18,12 +18,12 @@ pub fn harness() -> icedwright::Result<Harness<impl TestProgram<State = Cube, Me
     builder().build()
 }
 
-/// A section in the sidebar. iced-cube's sidebar draws its items inside one widget, so until
-/// its `icedwright` feature ships they are found by their text.
-pub fn section(name: &str) -> Locator {
+/// A section in the sidebar, which iced-cube reports as a link.
+pub fn section(name: &str) -> Locator<role::Link> {
     get_by_role(role::Navigation)
         .name("Sections")
-        .get_by_text(name)
+        .get_by_role(role::Link)
+        .name(name)
 }
 
 /// A row of the library tree.

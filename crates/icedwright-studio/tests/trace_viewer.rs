@@ -32,11 +32,11 @@ fn open(
     open_at(name, common::DESKTOP, common::FakeExports::default())
 }
 
-/// The timeline slider's value at step `index`, which is where its tick sits, 0 to 1.
-fn place_of(h: &Harness<impl TestProgram<State = Studio>>, index: usize) -> f64 {
+/// Where step `index`'s tick sits along the timeline's track, 0 to 1.
+fn place_of(h: &Harness<impl TestProgram<State = Studio>>, index: usize) -> f32 {
     let places = StepTimes::of(h.state().trace().steps(), false).places();
     let at = places.get(index).or(places.last()).copied();
-    f64::from(at.unwrap_or_default())
+    at.unwrap_or_default()
 }
 
 fn step_label(h: &Harness<impl TestProgram<State = Studio>>, index: usize) -> String {
@@ -119,10 +119,8 @@ fn a_trace_opens_at_its_failing_step_with_one_list_entry_per_step() -> icedwrigh
 #[test]
 fn scrubbing_the_timeline_shows_that_steps_frame_and_tree_diff() -> icedwright::Result {
     let mut ui = open("scrubs")?;
-    let at = place_of(&ui, 1);
-    ui.get_by_role(role::Slider)
-        .name("Timeline")
-        .set_value(at)?;
+    common::click_step(&mut ui, 1)?;
+    expect(ui.get_by_role(role::Slider).name("Timeline")).to_have_value(1.0)?;
     let add = step_label(&ui, 1);
     assert!(add.contains("click"), "{add}");
     expect(ui.get_by_role(role::ListItem).name(add.as_str())).to_be_selected()?;
@@ -203,14 +201,10 @@ fn the_compare_switches_modes_and_leaves_the_arrows_stepping() -> icedwright::Re
 #[test]
 fn the_timeline_takes_its_own_keys_once_pressed() -> icedwright::Result {
     let mut ui = open("timeline-keys")?;
-    let first = place_of(&ui, 0);
-    ui.get_by_role(role::Slider)
-        .name("Timeline")
-        .set_value(first)?;
+    common::click_step(&mut ui, 0)?;
     ui.keyboard().press(chord!(ArrowRight))?;
     assert_eq!(selected(&ui), 1);
-    let second = place_of(&ui, 1);
-    expect(ui.get_by_role(role::Slider).name("Timeline")).to_have_value(second)?;
+    expect(ui.get_by_role(role::Slider).name("Timeline")).to_have_value(1.0)?;
     ui.keyboard().press(chord!(End))?;
     assert_eq!(selected(&ui), 3);
     ui.keyboard().press(chord!(ArrowUp))?;
@@ -290,10 +284,7 @@ fn the_expect_logs_each_attempt_and_the_failure_screenshot_is_attached() -> iced
 #[test]
 fn picking_a_tree_row_lists_locators_that_find_it() -> icedwright::Result {
     let mut ui = open("locators")?;
-    let at = place_of(&ui, 1);
-    ui.get_by_role(role::Slider)
-        .name("Timeline")
-        .set_value(at)?;
+    common::click_step(&mut ui, 1)?;
     ui.get_by_role(role::Tab).name("Tree").click()?;
     ui.get_by_role(role::TreeItem)
         .name("button \"Add\"")
@@ -428,7 +419,7 @@ fn hovering_the_timeline_previews_the_step_under_the_pointer() -> icedwright::Re
         .node()
         .map(|n| n.bounds)
         .ok_or_else(|| missing("the timeline"))?;
-    let x = track.width * place_of(&ui, 0) as f32;
+    let x = common::tick_x(track, place_of(&ui, 0));
     ui.get_by_role(role::Slider)
         .name("Timeline")
         .hover_with(Hover::new().position(Logical(Point::new(x.max(0.5), track.height / 2.0))))?;

@@ -5,9 +5,9 @@ description: What the app demonstrates and which guides use it.
 
 # cube
 
-`examples/cube` is a document library built from iced-cube 0.0.18 components: a sidebar with four sections (Library, Controls, Rows and Reading), a lazy tree, document tabs, menus, a command palette, toasts, a split pane, a 500-row virtual list and selectable text. Its tests cover what an app built on a component library meets, and so far they show the gaps as much as the features.
+`examples/cube` is a document library built from iced-cube 0.0.23 components: a sidebar with four sections (Library, Controls, Rows and Reading), a lazy tree, document tabs, menus, a command palette, toasts, a split pane, a 500-row virtual list and selectable text. Its tests cover what an app built on a component library meets, and they show the gaps as much as the features.
 
-iced-cube's own `icedwright` feature, which would make its components report roles and states, is not released (`cube-feature` on the [Status](../status.md) page). So the app wraps each component in `semantic(..)` itself, and a component that draws its parts inside one widget or an overlay, such as the tab strip and the menus, can only be annotated as a whole; the tests find its parts by their text. Double clicks in the reading page's selection area are refused, because it counts clicks on iced's real clock (`cube-click-clock`).
+The tests turn on iced-cube's `icedwright` feature from the example's dev-dependencies, so the components report their own roles and states: the sidebar's sections are links, the menus' rows are menu items, the select's options are list options and the confirmation dialog has a modal scrim. The app's own `semantic(..)` wrappers add the names and test ids only it knows, such as "Sections" for the sidebar, and annotate what it builds itself, such as the library tree. The selection area counts clicks on the probe's clock under the feature, so a double click on the reading page selects a word.
 
 ## What its tests show
 
@@ -23,9 +23,9 @@ Every component has a typed test id from the app's `Ids` enum, and a partial tem
 --8<-- "cube/tests/semantics.rs:template"
 ```
 
-The controls page holds a select, a title field with a validation error, a popover that covers the select, and a plain iced dialog built from `stack` and `opaque`, which leaves the controls behind it inert. A tree row's context menu opens iced-cube's own "Archive" confirmation dialog, whose unannotated scrim makes a click behind it fail with `UnannotatedScrim`. The rows page keeps only the visible rows of its virtual list in the tree, and a test scrolls to a row far down and clicks it.
+The controls page holds a select, a title field with a validation error, a popover that covers the select, and a plain iced dialog built from `stack` and `opaque`, which leaves the controls behind it inert. A tree row's context menu opens iced-cube's own "Archive" confirmation dialog, which reports itself as modal, so a click behind it fails as `Inert`. The rows page keeps only the visible rows of its virtual list in the tree, and a test scrolls to a row far down and clicks it.
 
-The same suite has the audit tests for the controls page and the component tests that mount the tabs, the tree and the select on their own. Since `Message` derives `Messages`, the tests can also ask which variants were never sent.
+The same suite has the audit tests for the controls page, including one that records what iced-cube 0.0.23's sidebar still lacks: it takes keyboard focus from a press, not from Tab, so `keyboard-reachable` reports its links. It also has the component tests that mount the tabs, the tree and the select on their own. Since `Message` derives `Messages`, the tests can also ask which variants were never sent.
 
 ## Guides that use it
 

@@ -19,7 +19,6 @@ fn a_tab_click_reaches_the_typed_log_and_activates_it() -> icedwright::Result {
         || document_tabs::State::new([document(10_u32, "Roadmap"), document(11, "Budget")]),
         |state| -> Element<'_, document_tabs::Event<u32>> {
             semantic(document_tabs::document_tabs(state).on_event(|event| event))
-                .role(role::TabList)
                 .name("Documents")
                 .into()
         },
@@ -53,7 +52,6 @@ fn a_tree_row_press_selects_it() -> icedwright::Result {
         },
         |state| -> Element<'_, tree::Event<u32>> {
             semantic(tree::tree(state).on_event(|event| event))
-                .role(role::Tree)
                 .name("Library")
                 .into()
         },
@@ -61,7 +59,11 @@ fn a_tree_row_press_selects_it() -> icedwright::Result {
     .on_message(|state, event| {
         let _ = state.update(event.clone());
     });
-    m.get_by_text("Readme").click()?;
+    m.get_by_role(role::Tree)
+        .name("Library")
+        .get_by_role(role::TreeItem)
+        .name("Readme")
+        .click()?;
     let pressed = m
         .messages()
         .iter()
@@ -78,16 +80,12 @@ fn a_tree_row_press_selects_it() -> icedwright::Result {
 fn choosing_a_select_option_reaches_the_props() -> icedwright::Result {
     let mut m = Mount::new(Status::Draft, |status| -> Element<'_, Status> {
         semantic(select(&Status::ALL[..], Some(*status)).on_select(|chosen| chosen))
-            .role(role::ComboBox)
             .name("Status")
-            .value(status.to_string())
             .into()
     })?
     .on_message(|status, chosen| *status = *chosen);
     m.get_by_role(role::ComboBox).name("Status").click()?;
-    m.get_by_widget_id("iced-cube-select-list")
-        .get_by_text("Published")
-        .click()?;
+    m.get_by_role(role::ListOption).name("Published").click()?;
     m.expect_messages().to_contain(Status::Published)?;
     assert_eq!(*m.state(), Status::Published);
     expect(m.get_by_role(role::ComboBox).name("Status")).to_have_value("Published")?;

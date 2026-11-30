@@ -9,10 +9,11 @@ use icedwright::prelude::*;
 use icedwright::units::Point;
 use icedwright::{ActionError, Error};
 
-/// The options of the open select. iced-cube draws them as plain text in its list overlay
-/// until its `icedwright` feature reports them as options.
-fn option(name: &str) -> Locator {
-    get_by_widget_id("iced-cube-select-list").get_by_text(name)
+/// An option of the open select.
+fn option(name: &str) -> Locator<role::ListOption> {
+    get_by_role(role::ListBox)
+        .get_by_role(role::ListOption)
+        .name(name)
 }
 
 // milestone: Tasks, fakes and iced-cube

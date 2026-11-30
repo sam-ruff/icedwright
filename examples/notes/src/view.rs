@@ -302,11 +302,9 @@ fn reader(editing: &Editing) -> Element<'_, Message> {
         .id(READER)
         .on_select(Message::Selected)
         .on_copy(Message::Copy);
-    semantic(container(area).height(Fill))
-        .role(role::Document)
-        .name("Reader")
-        .test_id(Ids::Reader)
-        .into()
+    // iced-cube reports the area as a document.
+    let named = semantic(area).name("Reader").test_id(Ids::Reader);
+    container(named).height(Fill).into()
 }
 
 fn links(editing: &Editing) -> Element<'_, Message> {

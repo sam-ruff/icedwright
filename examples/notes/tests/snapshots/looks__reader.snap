@@ -3,6 +3,5 @@ source: examples/notes/tests/looks.rs
 description: "test-id=\"reader\""
 ---
 - document "Reader":
-  - scrollview:
-    - text: Dig the beds.
-    - text: Seed catalogue
+  - text: Dig the beds.
+  - text: Seed catalogue
