@@ -296,3 +296,48 @@ note: required by a bound in `icedwright_probe::annotation::<impl Semantic<'a, M
    | | }
    | |_- in this macro invocation
    = note: this error originates in the macro `roles` which comes from the expansion of the macro `setters` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `icedwright_probe::role::TextBox` has no value range to set
+  --> tests/compile_fail/wrong_capability_setters.rs:20:57
+   |
+20 |     let _: El = semantic(content()).role(role::TextBox).step(1.0).into();
+   |                                                         ^^^^ this role has no numeric range
+   |
+   = help: the trait `RangeValue` is not implemented for `icedwright_probe::role::TextBox`
+   = note: narrow an untyped handle with `.into_role::<role::Slider>()`, or use a role that implements `RangeValue`
+help: the following other types implement trait `RangeValue`
+  --> $WORKSPACE/crates/icedwright-types/src/role.rs
+   |
+   |               $(impl $capability for $variant {})*
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                 |
+   |                 `icedwright_probe::role::Slider`
+   |                 `icedwright_probe::role::SpinButton`
+   |                 `icedwright_probe::role::Splitter`
+...
+   | / roles! {
+   | |     /// A top-level window. Every tree has one per window as its root.
+   | |     Window { selector: "window", aria: None, accesskit: "Window", click_target: false, capabilities: [] }
+   | |     /// A container with no meaning of its own.
+...  |
+   | |     Unknown { selector: "unknown", aria: None, accesskit: "Unknown", click_target: false, capabilities: [] }
+   | | }
+   | |_- in this macro invocation
+note: required by a bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::step`
+  --> src/annotation.rs
+   |
+   |                   pub fn $name(self, $($arg: $ty),*) -> Self $(where R: $bound)? {
+   |                                                                         ^^^^^^ required by this bound in `icedwright_probe::annotation::<impl Semantic<'a, Message, Theme, Renderer, R>>::step`
+...
+   | / setters! {
+   | |     /// The accessible name.
+   | |     fn name(name: impl IntoFragment<'a>) => |f| f.name = Some(name.into_fragment());
+   | |     /// A longer description.
+...  |
+   | |     fn step(step: f64) where R: RangeValue => |f| f.step = Some(step);
+   | |        ---- required by a bound in this associated function
+...  |
+   | |     fn multiline(on: bool) where R: Editable => |f| f.set_state(StateName::Multiline, StateValue::Bool(on));
+   | | }
+   | |_- in this macro invocation
+   = note: this error originates in the macro `roles` which comes from the expansion of the macro `setters` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -135,7 +135,10 @@ fn every_setter_chains_for_its_role() {
         .selected(false)
         .level(2);
     let _ = Annotation::new().role(role::ToggleButton).pressed(true);
-    let _ = Annotation::new().role(role::Slider).range(3.0, 0.0..=10.0);
+    let _ = Annotation::new()
+        .role(role::Slider)
+        .range(3.0, 0.0..=10.0)
+        .step(1.0);
 }
 
 #[test]
@@ -360,6 +363,27 @@ mod with_semantics {
                 step: None
             })
         );
+
+        let stepped = annotation_of!(
+            semantic(Leaf::new("x"))
+                .role(role::Slider)
+                .step(0.5)
+                .range(3.0, 0.0..=10.0)
+                .into(),
+        );
+        assert_eq!(
+            stepped.value,
+            Some(RawValue::Number {
+                now: 3.0,
+                min: Some(0.0),
+                max: Some(10.0),
+                step: Some(0.5)
+            })
+        );
+
+        let step_without_range =
+            annotation_of!(semantic(Leaf::new("x")).role(role::Slider).step(1.0).into(),);
+        assert_eq!(step_without_range.value, None);
 
         let toggle = annotation_of!(
             semantic(Leaf::new("x"))

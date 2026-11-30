@@ -141,6 +141,7 @@ pub(crate) mod fields {
         pub(crate) tooltip: Option<Cow<'a, str>>,
         pub(crate) placeholder: Option<Cow<'a, str>>,
         pub(crate) value: Option<ValueField<'a>>,
+        pub(crate) step: Option<f64>,
         pub(crate) test_id: Option<TestIdRef<'a>>,
         pub(crate) test_id_path: Option<&'static str>,
         pub(crate) kind: Option<&'static str>,
@@ -192,6 +193,7 @@ pub(crate) mod fields {
                         max: *max,
                     },
                 }),
+                step: self.step,
                 test_id: self.test_id.clone().map(TestIdRef::into_static),
                 test_id_path: self.test_id_path,
                 kind: self.kind,
@@ -482,6 +484,10 @@ setters! {
         min: *range.start(),
         max: *range.end(),
     });
+    /// The distance between neighbouring values of the range, such as 1 for a slider over
+    /// whole steps. With it, `set_value` moves a focusable slider with the keyboard and lands
+    /// exactly on the value however its steps are placed along the track.
+    fn step(step: f64) where R: RangeValue => |f| f.step = Some(step);
     /// The placeholder shown while the value is empty.
     fn placeholder(text: impl IntoFragment<'a>) where R: Editable => |f| f.placeholder = Some(text.into_fragment());
     /// Whether the text box takes more than one line.

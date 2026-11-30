@@ -324,7 +324,7 @@ fn raw_annotation(fields: Fields<'static>) -> RawAnnotation {
                 now,
                 min: Some(min),
                 max: Some(max),
-                step: None,
+                step: fields.step,
             },
         }),
         test_id: fields.test_id.map(|id| id.id.into_owned()),

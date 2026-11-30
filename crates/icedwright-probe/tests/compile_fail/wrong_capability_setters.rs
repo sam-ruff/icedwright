@@ -17,4 +17,5 @@ fn main() {
     let _: El = semantic(content()).role(role::Heading).value("x").into();
     let _: El = semantic(content()).role(role::Button).selected(true).into();
     let _: El = semantic(content()).role(role::Link).level(2).into();
+    let _: El = semantic(content()).role(role::TextBox).step(1.0).into();
 }
