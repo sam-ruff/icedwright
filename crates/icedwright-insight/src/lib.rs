@@ -4,8 +4,8 @@
 //! A [`trace::TraceInfo`] is a trace with every tree parsed and every step's target resolved;
 //! [`step`] names and describes each step, [`failure`] reads failure reports, [`locate`]
 //! suggests locators for a node and resolves typed ones, [`runner`] builds and reads
-//! `cargo nextest` commands, and [`coverage`] splits a coverage file into what was exercised
-//! and what was missed.
+//! `cargo nextest` commands, [`coverage`] splits a coverage file into what was exercised
+//! and what was missed, and [`out_dir`] works out where icedwright writes.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -19,6 +19,7 @@ pub mod fixture;
 pub mod frame;
 pub mod locate;
 pub mod marks;
+pub mod out_dir;
 pub mod runner;
 pub mod step;
 pub mod trace;

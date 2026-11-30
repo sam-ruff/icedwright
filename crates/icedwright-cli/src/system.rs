@@ -9,6 +9,8 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::SystemTime;
 
+use icedwright_insight::out_dir;
+
 /// The files the commands read and write.
 #[cfg_attr(test, mockall::automock)]
 pub trait Fs {
@@ -112,34 +114,16 @@ impl Env {
         self.get("CI").is_some_and(|value| value != "false")
     }
 
-    /// Where icedwright writes: `ICEDWRIGHT_OUT_DIR`, else `icedwright` under
-    /// [`Env::target_dir`].
+    /// Where icedwright writes, as [`out_dir::out_dir`] resolves it.
     #[must_use]
     pub fn out_dir(&self, cargo: &dyn Cargo) -> PathBuf {
-        if let Some(dir) = self.get("ICEDWRIGHT_OUT_DIR") {
-            return PathBuf::from(dir);
-        }
-        self.target_dir(cargo).join("icedwright")
+        out_dir::out_dir(self, &Metadata(cargo))
     }
 
-    /// The workspace's target directory: `CARGO_TARGET_DIR`, else the one `cargo metadata`
-    /// reports, which follows `build.target-dir`, else `target`.
-    #[must_use]
-    pub fn target_dir(&self, cargo: &dyn Cargo) -> PathBuf {
-        if let Some(dir) = self.get("CARGO_TARGET_DIR") {
-            return PathBuf::from(dir);
-        }
-        metadata_target_dir(cargo).unwrap_or_else(|| PathBuf::from("target"))
-    }
-
-    /// Where test runs write traces: `ICEDWRIGHT_TRACE_DIR`, else `traces` under
-    /// [`Env::out_dir`].
+    /// Where test runs write traces, as [`out_dir::traces_dir`] resolves it.
     #[must_use]
     pub fn traces_dir(&self, cargo: &dyn Cargo) -> PathBuf {
-        match self.get("ICEDWRIGHT_TRACE_DIR") {
-            Some(dir) => PathBuf::from(dir),
-            None => self.out_dir(cargo).join("traces"),
-        }
+        out_dir::traces_dir(self, || self.out_dir(cargo))
     }
 
     /// The studio binary: `ICEDWRIGHT_STUDIO`, else `icedwright-studio` from `PATH`.
@@ -149,18 +133,21 @@ impl Env {
     }
 }
 
-#[derive(serde::Deserialize)]
-struct Metadata {
-    target_directory: PathBuf,
+impl out_dir::Vars for Env {
+    fn var(&self, name: &str) -> Option<OsString> {
+        self.get(name).map(OsString::from)
+    }
 }
 
-/// The target directory `cargo metadata` reports, `None` when cargo cannot say, such as
-/// outside a workspace.
-fn metadata_target_dir(cargo: &dyn Cargo) -> Option<PathBuf> {
-    let args = ["metadata", "--format-version", "1", "--no-deps"].map(str::to_owned);
-    let output = cargo.output(&args).ok().filter(|output| output.code == 0)?;
-    let metadata: Metadata = serde_json::from_slice(&output.stdout).ok()?;
-    Some(metadata.target_directory)
+/// `cargo metadata` through [`Cargo`].
+struct Metadata<'a>(&'a dyn Cargo);
+
+impl out_dir::CargoMetadata for Metadata<'_> {
+    fn metadata(&self) -> Option<Vec<u8>> {
+        let args = out_dir::METADATA_ARGS.map(str::to_owned);
+        let output = self.0.output(&args).ok()?;
+        (output.code == 0).then_some(output.stdout)
+    }
 }
 
 /// The real file system.
@@ -399,7 +386,10 @@ mod tests {
             metadata(r#"{"packages":[]}"#),
         ];
         for answer in answers {
-            assert_eq!(env(&[]).target_dir(&cargo(answer)), PathBuf::from("target"));
+            assert_eq!(
+                env(&[]).out_dir(&cargo(answer)),
+                PathBuf::from("target/icedwright")
+            );
         }
     }
 

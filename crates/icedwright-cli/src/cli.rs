@@ -54,7 +54,8 @@ pub struct ReviewArgs {
     /// Review in studio instead of the terminal; studio lists every pending snapshot.
     #[arg(long, conflicts_with_all = ["accept_all", "reject_all", "filter"])]
     pub studio: bool,
-    /// The output directory, instead of `ICEDWRIGHT_OUT_DIR` or `target/icedwright`.
+    /// The output directory, instead of `ICEDWRIGHT_OUT_DIR` or `icedwright` under the target
+    /// directory.
     #[arg(long)]
     pub out_dir: Option<PathBuf>,
 }
@@ -71,7 +72,8 @@ pub enum ReviewCommand {
 pub struct ReviewListArgs {
     /// Only snapshots whose test path contains this text.
     pub filter: Option<String>,
-    /// The output directory, instead of `ICEDWRIGHT_OUT_DIR` or `target/icedwright`.
+    /// The output directory, instead of `ICEDWRIGHT_OUT_DIR` or `icedwright` under the target
+    /// directory.
     #[arg(long)]
     pub out_dir: Option<PathBuf>,
     /// Print JSON instead of text.
@@ -286,7 +288,8 @@ pub enum CoverageCommand {
 pub struct MergeArgs {
     /// Coverage files to merge; every `.json` under `<out>/coverage` when none are given.
     pub files: Vec<PathBuf>,
-    /// The output directory, instead of `ICEDWRIGHT_OUT_DIR` or `target/icedwright`.
+    /// The output directory, instead of `ICEDWRIGHT_OUT_DIR` or `icedwright` under the target
+    /// directory.
     #[arg(long)]
     pub out_dir: Option<PathBuf>,
     /// Where the merged report goes, `<out>/coverage-merged.json` by default.
@@ -302,7 +305,8 @@ pub struct MergeArgs {
 pub struct CoverageShowArgs {
     /// The coverage file; `<out>/coverage-merged.json` when not given.
     pub file: Option<PathBuf>,
-    /// The output directory, instead of `ICEDWRIGHT_OUT_DIR` or `target/icedwright`.
+    /// The output directory, instead of `ICEDWRIGHT_OUT_DIR` or `icedwright` under the target
+    /// directory.
     #[arg(long)]
     pub out_dir: Option<PathBuf>,
     /// Print JSON instead of text.

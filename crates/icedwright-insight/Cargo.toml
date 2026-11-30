@@ -27,4 +27,5 @@ thiserror = "2.0.21"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"], optional = true }
 
 [dev-dependencies]
+mockall = "0.15.0"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
