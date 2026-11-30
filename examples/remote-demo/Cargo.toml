@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [features]
 # The endpoint another process drives the app through. Unix only for now.
-remote = ["icedwright-probe/remote"]
+remote = ["icedwright-probe/remote", "iced-cube/icedwright-remote"]
 # Lets a client send keys through the X11 keyboard, so `keys::subscription()` hears them.
 os-keyboard = ["remote", "icedwright-probe/os-keyboard"]
 

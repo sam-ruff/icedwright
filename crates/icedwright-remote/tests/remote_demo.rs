@@ -70,8 +70,11 @@ fn a_click_inside_the_open_dropdown_reaches_the_overlay() -> Result {
     let data = tempdir()?;
     let mut app = launch(&data)?;
     let _ = app.get_by_role(role::ComboBox).name("Sort").click()?;
-    // iced-cube's dropdown items carry no annotations, so the open item is found by its text.
-    let _ = app.get_by_text("Newest first").click()?;
+    // The demo's `remote` feature turns on iced-cube's, so the open item reports its role.
+    let _ = app
+        .get_by_role(role::MenuItem)
+        .name("Newest first")
+        .click()?;
     expect(app.get_by_role(role::ComboBox).name("Sort")).to_have_value("Newest first")?;
     let _ = app.close()?;
     Ok(())
@@ -104,7 +107,8 @@ fn the_shortcut_hears_keys_sent_through_the_window_on_either_display_server() ->
     let data = tempdir()?;
     let mut command = Command::new(demo());
     command.env("XDG_DATA_HOME", &data);
-    // The demo merges `synthetic_keys()` into its shortcut stream, so no OS keyboard is needed.
+    // iced-cube's `icedwright-remote` feature passes keys sent through the window on to
+    // `keys::subscription()`, so no OS keyboard is needed.
     let mut app = RemoteApp::launch(command, RemoteConfig::default())?;
     let _ = app.keyboard().press(chord!(Ctrl + K))?;
     expect(app.get_by_role(role::ListItem).name("Shortcut")).to_be_visible()?;

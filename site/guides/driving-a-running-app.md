@@ -85,11 +85,14 @@ A test that drives a harness and a remote app together can return `icedwright::R
 
 iced-cube apps need no code for this. iced-cube's `icedwright-remote` feature (`cube-keys` on the [Status](../status.md) page) merges the stream inside `keys::subscription()`, ahead of the tracker that turns raw events into shortcuts, so a remote Ctrl+K arrives as the same `keys::Event` a real one would. From iced-cube 0.0.22 its `icedwright` and `icedwright-remote` features depend only on the probe line, so they work with any icedwright release. Only its `icedwright-locators` feature, which adds the component locators in `iced_cube::testing`, pins a matching `icedwright-locator`.
 
-`remote-demo` does the same merge by hand, feeding the stream through iced-cube's `keys::Tracker`. It lives in icedwright's workspace, where turning on `icedwright-remote` in one example would turn iced-cube's `icedwright` feature on for every crate in an `--all-features` build:
+Turn it on with the feature that turns on the endpoint, so a release build carries neither. `remote-demo` does this, and its Ctrl+K shortcut test sends the chord through the window root with no OS keyboard:
 
-```rust
---8<-- "remote-demo/src/lib.rs:synthetic-keys"
+```toml
+[features]
+remote = ["icedwright-probe/remote", "iced-cube/icedwright-remote"]
 ```
+
+`icedwright-remote` turns on iced-cube's `icedwright` feature too, so the running app's tree has the components' roles and states, the same tree its in-process tests see.
 
 ## The OS keyboard
 
