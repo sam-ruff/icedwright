@@ -15,7 +15,7 @@ use iced_core::mouse::Button;
 use icedwright_probe::ClickClock;
 use icedwright_semantics::{Kind, Node, NodePath, OperationKind, SemanticTree, WindowId};
 use icedwright_types::role::Capabilities;
-use icedwright_types::{Logical, Point, Role, Vector};
+use icedwright_types::{Logical, Point, Role, ScaleFactor, Vector};
 
 /// The distance under which iced counts two presses as one gesture.
 pub const SEPARATION: f32 = 6.0;
@@ -63,16 +63,39 @@ impl RecordedPress {
 
 /// Every press of a test, per button. A multi-click is recorded once, at its point, since its
 /// own presses are meant to be consecutive.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PressHistory {
     presses: Vec<RecordedPress>,
+    separation: f32,
+}
+
+impl Default for PressHistory {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl PressHistory {
-    /// No presses yet.
+    /// No presses yet, for widgets drawn at scale 1.
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self::for_widget_scale(ScaleFactor::ONE)
+    }
+
+    /// No presses yet, keeping presses [`SEPARATION`] times `max_widget_scale` apart, since a
+    /// widget inside a float scaled by `s` sees window distances multiplied by `s`.
+    #[must_use]
+    pub fn for_widget_scale(max_widget_scale: ScaleFactor) -> Self {
+        Self {
+            presses: Vec::new(),
+            separation: SEPARATION * max_widget_scale.get(),
+        }
+    }
+
+    /// How far apart presses are kept, in logical window pixels.
+    #[must_use]
+    pub fn separation(&self) -> f32 {
+        self.separation
     }
 
     /// Records a press that was sent.
@@ -101,11 +124,13 @@ impl PressHistory {
         self.presses
             .iter()
             .filter(|earlier| earlier.button == press.button && earlier.window == press.window)
-            .find_map(|earlier| meets(earlier, press).map(|frame| (earlier, frame)))
+            .find_map(|earlier| {
+                meets(earlier, press, self.separation).map(|frame| (earlier, frame))
+            })
     }
 }
 
-/// The frame of reference in which two presses lie under 6 px apart.
+/// The frame of reference in which two presses lie closer than the separation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Frame {
     /// Window coordinates.
@@ -126,11 +151,8 @@ impl fmt::Display for Frame {
     }
 }
 
-fn near(a: Point, b: Point) -> bool {
-    a.distance(b) < SEPARATION
-}
-
-fn meets(earlier: &RecordedPress, press: &RecordedPress) -> Option<Frame> {
+fn meets(earlier: &RecordedPress, press: &RecordedPress, separation: f32) -> Option<Frame> {
+    let near = |a: Point, b: Point| a.distance(b) < separation;
     if near(earlier.point, press.point) {
         return Some(Frame::Window);
     }
@@ -147,7 +169,7 @@ fn meets(earlier: &RecordedPress, press: &RecordedPress) -> Option<Frame> {
         earlier
             .offsets
             .iter()
-            .any(|old| (*new - *old).length() < SEPARATION)
+            .any(|old| (*new - *old).length() < separation)
     });
     offset.then_some(Frame::NodeOffset)
 }
@@ -242,8 +264,8 @@ impl fmt::Display for RealCounter {
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ClickRefused {
-    /// The press would land within 6 px of an earlier one and cannot move.
-    #[error("{}", merge_message(*role, *earlier, *frame, *reason))]
+    /// The press would land closer than the separation to an earlier one and cannot move.
+    #[error("{}", merge_message(*role, *earlier, *frame, *separation, *reason))]
     WouldMerge {
         /// The target.
         node: NodePath,
@@ -255,6 +277,8 @@ pub enum ClickRefused {
         earlier: Logical<Point>,
         /// Where the two meet.
         frame: Frame,
+        /// How far apart presses are kept, in logical window pixels.
+        separation: f32,
         /// Why the press could not move.
         reason: MergeReason,
     },
@@ -276,15 +300,29 @@ pub enum ClickRefused {
     },
 }
 
-fn merge_message(role: Role, earlier: Logical<Point>, frame: Frame, reason: MergeReason) -> String {
+fn merge_message(
+    role: Role,
+    earlier: Logical<Point>,
+    frame: Frame,
+    separation: f32,
+    reason: MergeReason,
+) -> String {
     let Logical(p) = earlier;
     let mut out = format!(
-        "An earlier press in this test was at {},{}, less than 6 px away {frame}. \
-         iced counts two presses on one widget under 6 px apart as a double click if they \
-         are less than 300 ms apart in real time (iced_core/src/mouse/click.rs:80), so this \
-         click could ",
+        "An earlier press in this test was at {},{}, less than {separation} px away {frame}. ",
         p.x.round(),
         p.y.round()
+    );
+    if separation > SEPARATION {
+        out.push_str(
+            "That is 6 px times HarnessConfig::max_widget_scale, since a widget in a scaled \
+             float sees window distances multiplied by its scale. ",
+        );
+    }
+    out.push_str(
+        "iced counts two presses on one widget under 6 px apart as a double click if they \
+         are less than 300 ms apart in real time (iced_core/src/mouse/click.rs:80), so this \
+         click could ",
     );
     let editable = role.capabilities().contains(Capabilities::EDITABLE);
     if editable {
@@ -292,18 +330,23 @@ fn merge_message(role: Role, earlier: Logical<Point>, frame: Frame, reason: Merg
     } else {
         out.push_str("count as a double click on one run and a single click on another. ");
     }
-    out.push_str(match reason {
-        MergeReason::PositionMatters if editable => {
-            "icedwright does not move presses in a text box, because the position sets the caret."
+    match reason {
+        MergeReason::PositionMatters if editable => out.push_str(
+            "icedwright does not move presses in a text box, because the position sets the caret.",
+        ),
+        MergeReason::PositionMatters => out.push_str(
+            "icedwright does not move this press, because the position matters to this widget.",
+        ),
+        MergeReason::FixedPosition => {
+            out.push_str("The test fixed this position, so it was not moved.");
         }
-        MergeReason::PositionMatters => {
-            "icedwright does not move this press, because the position matters to this widget."
-        }
-        MergeReason::FixedPosition => "The test fixed this position, so it was not moved.",
         MergeReason::NoFreePoint { .. } => {
-            "No point inside the target is 6 px clear of every earlier press."
+            let _ = write!(
+                out,
+                "No point inside the target is {separation} px clear of every earlier press."
+            );
         }
-    });
+    }
     if let MergeReason::NoFreePoint {
         presses,
         width,
@@ -316,7 +359,7 @@ fn merge_message(role: Role, earlier: Logical<Point>, frame: Frame, reason: Merg
              window, and every one still counts: iced keeps a widget's last click until that \
              widget takes another press, and icedwright cannot see every widget that counts \
              clicks or tell which of them took a later press. So a target takes only as many \
-             presses as fit 6 px apart inside its visible {width}x{height} px, fewer when \
+             presses as fit {separation} px apart inside its visible {width}x{height} px, fewer when \
              targets of the same size share them.\n\nEach test starts with no presses, so \
              split these clicks across tests, or reach the same state without the pointer, \
              through the keyboard or Harness::dispatch."
@@ -377,6 +420,7 @@ pub fn place_press(
         at: wanted,
         earlier: Logical(earlier.point),
         frame,
+        separation: history.separation(),
         reason,
     };
     if position_matters(target) {

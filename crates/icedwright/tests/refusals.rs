@@ -38,6 +38,26 @@ fn five_clicks_on_one_button_are_five_single_clicks() -> icedwright::Result {
     Ok(())
 }
 
+#[test]
+fn a_raised_max_widget_scale_keeps_presses_further_apart() -> icedwright::Result {
+    let mut ui = Harness::builder(zoo::program(Page::Clicks, None))
+        .max_widget_scale(ScaleFactor::TWO)
+        .build()?;
+    let mut count = ui.get_by_role(role::Button).name("Count");
+    let first = count.click()?.report;
+    let second = count.click()?.report;
+    let (Some(Logical(a)), Some(Logical(b))) = (first.point, second.point) else {
+        panic!("every click reports its point");
+    };
+    assert!(second.nudged_from.is_some());
+    assert!(
+        a.distance(b) >= 12.0,
+        "{a:?} and {b:?} are under 12 px apart"
+    );
+    assert_eq!(ui.state().presses, vec!["count"; 2]);
+    Ok(())
+}
+
 /// Every press of a test still counts, so a 24 px icon button takes a fixed number of
 /// clicks, the same on every run, and the next is refused with the budget and a way on.
 #[test]

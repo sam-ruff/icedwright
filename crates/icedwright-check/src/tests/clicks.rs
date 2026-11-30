@@ -3,7 +3,7 @@ use iced_core::mouse::click::{Click, Kind};
 use icedwright_probe::ClickClock;
 use icedwright_protocol::{RawCall, RawNode, WindowId};
 use icedwright_semantics::{NodePath, SemanticTree};
-use icedwright_types::{Logical, Point, Role, Size, Vector};
+use icedwright_types::{Logical, Point, Role, ScaleFactor, Size, Vector};
 use proptest::prelude::*;
 
 use super::{annotated, annotated_with, container, path, rect, scrollable, seeded, tree};
@@ -39,6 +39,33 @@ fn a_second_press_at_the_same_point_moves_6_px() {
     let placed = place_press(&history, &t, &save, Button::Left, Logical(first), false).unwrap();
     assert_eq!(placed.nudged_from, Some(Logical(first)));
     assert_eq!(placed.point.0.distance(first), 6.0);
+}
+
+#[test]
+fn a_raised_widget_scale_multiplies_the_nudge() {
+    let t = tree(vec![annotated(
+        Role::Button,
+        "Save",
+        rect(100.0, 100.0, 80.0, 40.0),
+    )]);
+    let save = path(&t, Role::Button, "Save");
+    let mut history = PressHistory::for_widget_scale(ScaleFactor::X1_5);
+    assert_eq!(history.separation(), 9.0);
+    let first = press(&mut history, &t, &save, Point::new(140.0, 120.0));
+    let placed = place_press(&history, &t, &save, Button::Left, Logical(first), false).unwrap();
+    assert_eq!(placed.point.0.distance(first), 9.0);
+    let fixed = place_press(
+        &history,
+        &t,
+        &save,
+        Button::Left,
+        Logical(first + Vector::new(8.0, 0.0)),
+        true,
+    )
+    .unwrap_err();
+    let message = fixed.to_string();
+    assert!(message.contains("less than 9 px away"), "{message}");
+    assert!(message.contains("max_widget_scale"), "{message}");
 }
 
 #[test]

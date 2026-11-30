@@ -10,7 +10,7 @@ use icedwright_check::clicks::{PressHistory, RecordedPress, place_press};
 use icedwright_check::input::{Gesture, gesture_events};
 use icedwright_check::{ClickCount, KeyboardLayout};
 use icedwright_types::input::{Chord, Keystroke, Modifier, ModifierSet, NamedKey};
-use icedwright_types::{Logical, Point, Vector};
+use icedwright_types::{Logical, Point, ScaleFactor, Vector};
 
 use super::error::{ActionError, ActionFailure};
 use super::options::Click;
@@ -30,6 +30,14 @@ pub(crate) struct Devices {
 }
 
 impl Devices {
+    /// No input yet, keeping presses apart for widgets floated up to `max_widget_scale`.
+    pub(crate) fn for_widget_scale(max_widget_scale: ScaleFactor) -> Self {
+        Self {
+            history: PressHistory::for_widget_scale(max_widget_scale),
+            ..Self::default()
+        }
+    }
+
     /// Whether an action is part way through its pointer events.
     pub(crate) fn pointer_held(&self) -> bool {
         self.holding > 0

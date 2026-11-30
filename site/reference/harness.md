@@ -27,7 +27,7 @@ description: Harness, HarnessBuilder, HarnessConfig<P>, TestProgram, WindowRef, 
 |---|---|---|
 | `size` | the program's own | the main window's logical size |
 | `scale_factor` | `ScaleFactor::ONE` | the system scale factor, multiplied by `Program::scale_factor` |
-| `max_widget_scale` | `ScaleFactor::ONE` | the largest scale a widget may float at, for click placement |
+| `max_widget_scale` | `ScaleFactor::ONE` | the largest scale a widget may float at; presses are kept 6 px times this apart |
 | `system_theme` | light | the system theme at boot |
 | `monitor_size` | 1920 by 1080 | what `window::monitor_size` answers |
 | `wall_clock_start` | 2026-01-01T00:00:00Z | the wall-clock time at boot |
