@@ -17,7 +17,7 @@ The harness renders on the CPU with tiny-skia and bundled fonts, so most of iced
 | Windows x86_64 | weekly and on `main`, not gating releases | not run | not available yet; named pipes are planned |
 | macOS | untested, no runner | not run | untested |
 
-The probe builds on Windows with every feature except `remote`, and that build is checked on each run of the Windows job.
+The probe builds on Windows with every feature except `remote`, and that build is checked on each run of the Windows job. `icedwright-remote`, `icedwright-mcp` and studio build there too and run their unit tests against the mocked transport, but launching or attaching to an app fails with `RemoteError::Unsupported`, and studio's headed mode says it has no socket to listen on, until named pipes arrive.
 
 ## Before each upstream change lands
 

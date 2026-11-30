@@ -16,8 +16,7 @@ use icedwright_protocol::{FrameKind, WireFrame};
 use icedwright_semantics::{SemanticTree, yaml};
 use icedwright_trace::{Step, StepKind};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::unix::OwnedWriteHalf;
+use tokio::io::AsyncWriteExt as _;
 use tokio::sync::Mutex;
 
 use crate::error::StudioError;
@@ -410,7 +409,17 @@ fn parse_tree(text: &str) -> Option<Arc<SemanticTree>> {
     yaml::read(text).ok().map(Arc::new)
 }
 
-type Writers = Arc<Mutex<BTreeMap<ConnectionId, OwnedWriteHalf>>>;
+#[cfg(unix)]
+type Listener = tokio::net::UnixListener;
+#[cfg(unix)]
+type Writer = tokio::net::unix::OwnedWriteHalf;
+/// Nothing listens here until the named-pipe transport exists, so no test ever connects.
+#[cfg(not(unix))]
+type Listener = std::convert::Infallible;
+#[cfg(not(unix))]
+type Writer = tokio::io::Sink;
+
+type Writers = Arc<Mutex<BTreeMap<ConnectionId, Writer>>>;
 
 /// Listens on the headed socket.
 #[derive(Debug, Clone)]
@@ -505,7 +514,8 @@ pub fn check_socket_path(path: &std::path::Path) -> Result<(), StudioError> {
     )))
 }
 
-async fn bind(path: &std::path::Path) -> std::io::Result<tokio::net::UnixListener> {
+#[cfg(unix)]
+async fn bind(path: &std::path::Path) -> std::io::Result<Listener> {
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
@@ -515,11 +525,31 @@ async fn bind(path: &std::path::Path) -> std::io::Result<tokio::net::UnixListene
     tokio::net::UnixListener::bind(path)
 }
 
+#[cfg(not(unix))]
+async fn bind(_: &std::path::Path) -> std::io::Result<Listener> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "headed mode needs a Unix socket; the Windows named-pipe transport is planned for a \
+         milestone after \"Remote and MCP\"",
+    ))
+}
+
+#[cfg(not(unix))]
 async fn accept(
-    listener: tokio::net::UnixListener,
+    listener: Listener,
+    _: futures::channel::mpsc::UnboundedSender<HeadedEvent>,
+    _: Writers,
+) {
+    match listener {}
+}
+
+#[cfg(unix)]
+async fn accept(
+    listener: Listener,
     sender: futures::channel::mpsc::UnboundedSender<HeadedEvent>,
     writers: Writers,
 ) {
+    use tokio::io::AsyncReadExt as _;
     let mut next = 0;
     while let Ok((stream, _)) = listener.accept().await {
         let connection = ConnectionId(next);
@@ -571,6 +601,18 @@ mod tests {
         );
     }
 
+    #[cfg(not(unix))]
+    #[tokio::test]
+    async fn a_listener_says_which_transport_is_missing() {
+        let path = std::env::temp_dir().join(SOCKET);
+        let mut events = SocketHeadedListener::new(Some(path)).listen();
+        let Some(HeadedEvent::Failed(error)) = events.next().await else {
+            panic!("expected the listener to fail");
+        };
+        assert!(error.to_string().contains("named-pipe"), "{error}");
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_listener_says_where_it_listens_or_why_it_cannot() {
         let dir = std::env::temp_dir().join(format!("iw-listen-{}", std::process::id()));
