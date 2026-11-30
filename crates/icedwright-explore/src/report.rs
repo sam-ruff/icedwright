@@ -242,22 +242,9 @@ fn out_dir() -> Result<PathBuf, String> {
     let overrides = icedwright::EnvOverrides::from_env().map_err(|e| e.to_string())?;
     let dir = overrides
         .out_dir
-        .clone()
-        .unwrap_or_else(|| PathBuf::from("target/icedwright"));
-    let Ok(under_target) = dir.strip_prefix("target") else {
-        return Ok(dir);
-    };
-    let exe = std::env::current_exe().ok();
-    let target = exe
         .as_deref()
-        .and_then(Path::parent)
-        .filter(|deps| deps.ends_with("deps"))
-        .and_then(Path::parent)
-        .and_then(Path::parent);
-    Ok(match target {
-        Some(target) => target.join(under_target),
-        None => dir,
-    })
+        .unwrap_or(Path::new("target/icedwright"));
+    Ok(icedwright::testing::resolve_out_dir(dir))
 }
 
 /// Where a test's failing case is saved: `explore/` under the output directory, one

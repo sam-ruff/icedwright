@@ -228,15 +228,28 @@ pub(crate) fn resolve_out_dir(dir: &Path, exe: Option<&Path>) -> PathBuf {
     let Ok(under_target) = dir.strip_prefix("target") else {
         return dir.to_path_buf();
     };
-    let target = exe
-        .and_then(Path::parent)
-        .filter(|deps| deps.ends_with("deps"))
-        .and_then(Path::parent)
-        .and_then(Path::parent);
-    match target {
+    match exe.and_then(built_into) {
         Some(target) => target.join(under_target),
         None => dir.to_path_buf(),
     }
+}
+
+/// The directory cargo built the test binary `exe` into, from where the binary sits:
+/// `<dir>/<profile>/deps/<binary>`, or `<dir>/<profile>/build/<package>/<hash>/out/<binary>`
+/// in the build directory layout newer cargo uses.
+fn built_into(exe: &Path) -> Option<&Path> {
+    let parent = exe.parent()?;
+    if parent.ends_with("deps") {
+        return parent.parent()?.parent();
+    }
+    if !parent.ends_with("out") {
+        return None;
+    }
+    let build = parent.ancestors().nth(3)?;
+    if !build.ends_with("build") {
+        return None;
+    }
+    build.parent()?.parent()
 }
 
 /// Where a test's trace goes: libtest names each test's thread after its path.
@@ -1136,6 +1149,37 @@ mod tests {
             resolve_out_dir(Path::new("target/icedwright"), Some(exe)),
             PathBuf::from("/work/target/agent/icedwright")
         );
+    }
+
+    #[test]
+    fn the_default_out_dir_follows_newer_cargos_build_directory_layout() {
+        let exe =
+            Path::new("/work/target/debug/build/examples-todo/0270882f/out/first_test-0270882f");
+        assert_eq!(
+            resolve_out_dir(Path::new("target/icedwright"), Some(exe)),
+            PathBuf::from("/work/target/icedwright")
+        );
+        let cross = Path::new("/w/t/x86_64-unknown-linux-gnu/release/build/app/12ab/out/app-12ab");
+        assert_eq!(
+            resolve_out_dir(Path::new("target/icedwright"), Some(cross)),
+            PathBuf::from("/w/t/x86_64-unknown-linux-gnu/icedwright")
+        );
+    }
+
+    #[test]
+    fn a_binary_outside_either_layout_leaves_the_directory_relative() {
+        for exe in [
+            "/work/out/tool",
+            "/work/debug/notbuild/app/12ab/out/app",
+            "/out/app",
+            "/app",
+        ] {
+            assert_eq!(
+                resolve_out_dir(Path::new("target/icedwright"), Some(Path::new(exe))),
+                PathBuf::from("target/icedwright"),
+                "{exe}"
+            );
+        }
     }
 
     #[test]

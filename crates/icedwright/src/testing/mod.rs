@@ -10,7 +10,7 @@ mod mount;
 #[doc(hidden)]
 pub mod support;
 
-pub use builtin::{InvalidSeed, Seed, TempDir};
+pub use builtin::{InvalidSeed, Seed, TempDir, resolve_out_dir};
 pub use coverage::{CoverageFile, MessageCoverageFile, NodeCoverage};
 pub use environment::{Environment, Varies};
 pub use fixture::{Fixture, FixtureError, FixtureSet, RuntimeRef, Stage, TestOutcome};

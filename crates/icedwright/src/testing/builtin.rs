@@ -20,10 +20,19 @@ pub(crate) fn out_dir() -> Result<PathBuf, crate::Error> {
     let overrides = EnvOverrides::from_env()?;
     let dir = overrides
         .out_dir
-        .clone()
-        .unwrap_or_else(|| PathBuf::from("target/icedwright"));
+        .as_deref()
+        .unwrap_or(Path::new("target/icedwright"));
+    Ok(resolve_out_dir(dir))
+}
+
+/// `dir` where the harness writes it: a relative directory under `target/` moves into the
+/// target directory the running test binary was built into, so `target/icedwright` follows
+/// `CARGO_TARGET_DIR` whichever directory the test runs from. Any other directory is returned
+/// unchanged.
+#[must_use]
+pub fn resolve_out_dir(dir: &Path) -> PathBuf {
     let exe = std::env::current_exe().ok();
-    Ok(crate::trace::resolve_out_dir(&dir, exe.as_deref()))
+    crate::trace::resolve_out_dir(dir, exe.as_deref())
 }
 
 /// `dir` with one directory per `::` segment of `test`, the last segment as `file`.

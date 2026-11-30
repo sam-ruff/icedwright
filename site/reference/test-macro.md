@@ -62,6 +62,8 @@ Your own fixtures implement `Fixture`. `type Deps` is a tuple of the fixtures it
 
 `TempDir::for_test(package, test)` and `TempDir::at(path)` make one outside the macro, `path()` reads it and `keep()` stops it being deleted. `Seed::for_test(path)` is the hash, `Seed::from_env_or(path)` reads `ICEDWRIGHT_SEED` (`0x..` or `random`), and a malformed seed string is `InvalidSeed`. `Environment::new(test)` with `with_size`, `with_theme`, `with_scale_factor` and `with_locale` builds a combination by hand, `variant()` gives its snapshot `Variant` and `apply(config)` writes it into a `HarnessConfig`.
 
+`resolve_out_dir(dir)` gives the directory the harness actually writes to for `dir`: a relative path under `target/`, such as the default `target/icedwright`, moves into the target directory the running test binary was built into, so it follows `CARGO_TARGET_DIR` whichever directory the test runs from. Any other path comes back unchanged.
+
 ## What it expands to
 
 The body becomes a private function, and a module of the test's name holds one `#[test]` per combination, so the test path reads `the_reader_looks_right::dark_x2`. Each test checks its parameters in a `const` item, builds the fixtures, boots the harness with `Environment::apply` and `config`, runs the body, then tears down and calls `Harness::finish`. A panic in the body still runs teardown, and the panic resumes afterwards.
