@@ -27,10 +27,12 @@ use crate::model::{
 };
 use crate::studio::Message;
 use crate::style::{self, MONO, Tone, metric, size, space};
-use crate::viewer::{DetailTab, NarrowPane, SnapshotTab, Viewer, ViewerMessage};
-use crate::widgets::compare::{Mark, Outline, compare, mark_colour};
+use crate::viewer::{CompareMode, DetailTab, NarrowPane, SnapshotTab, Viewer, ViewerMessage};
 use crate::widgets::ellipsis::ellipsis;
-use crate::widgets::timeline::{Tick, ruler, thumbnails};
+use crate::widgets::filmstrip::{Tick, filmstrip};
+use crate::widgets::frame_view::{Mark, Outline, frame_view, mark_colour};
+use iced_cube::data::image_compare::{self, image_compare};
+use iced_cube::data::timeline::{self as cube_timeline, timeline};
 
 /// What the headed view shows in place of a step: the frame the test shows now and, while it
 /// is paused, the node its next step names.
@@ -136,32 +138,34 @@ impl<'a> Steps<'a> {
             ticks.push(Tick::Next);
             frames.push(None);
         }
-        let places = crate::viewer::positions(self.steps, next);
-        let marks = crate::viewer::ruler_marks(self.steps, next);
-        let breaks = crate::viewer::ruler_breaks(self.steps, next);
-        // The slider's value is where the selected step sits along the ruler, 0 to 1.
-        let at = places
-            .get(self.viewer.selected)
-            .copied()
-            .unwrap_or_default();
         let selected = (!self.steps.is_empty() && !self.showing_next())
             .then_some(self.viewer.selected)
             .or(self.showing_next().then_some(self.steps.len()));
         let select = move |i: usize| on(ViewerMessage::Select(i));
-        let strip = thumbnails(frames, ticks.clone(), selected, select)
-            .inset(space::MD)
-            .hovered(self.viewer.preview)
-            .on_hover(move |i| on(ViewerMessage::Preview(i)));
-        let track = semantic(
-            ruler(ticks, places, marks, selected, select)
-                .breaks(breaks)
-                .hovered(self.viewer.preview)
-                .on_hover(move |i| on(ViewerMessage::Preview(i))),
+        let last = ticks.len().saturating_sub(1);
+        let current = selected.unwrap_or_default();
+        // The slider's bounds are the track the ticks span, inside the playhead's room at
+        // each end, so a value's place along them is the place of its tick.
+        let slider = semantic(
+            Space::new()
+                .width(Length::Fill)
+                .height(Length::Fixed(cube_timeline::TRACK_HEIGHT)),
         )
         .role(role::Slider)
         .name("Timeline")
-        .range(f64::from(at), 0.0..=1.0);
-        column![strip, container(track).padding([0.0, space::XL])].into()
+        .range(current as f64, 0.0..=last as f64);
+        let track = iced::widget::stack![
+            timeline(ticks.iter().map(|tick| tick.tone()), current)
+                .label("Timeline")
+                .on_select(select),
+            container(slider).padding([0.0, cube_timeline::PLAYHEAD_RADIUS]),
+        ];
+        let strip = filmstrip(frames, ticks, selected, select)
+            .hovered(self.viewer.preview)
+            .on_hover(move |i| on(ViewerMessage::Preview(i)));
+        container(column![strip, track])
+            .padding([0.0, space::MD])
+            .into()
     }
 
     fn actions(&self) -> Element<'a, Message> {
@@ -175,10 +179,11 @@ impl<'a> Steps<'a> {
         .name("Filter actions")
         .value(self.viewer.filter.as_str());
         let width = self.actions_width();
+        let timed = timed(self.steps);
         let mut items: Vec<Element<'a, Message>> = visible
             .iter()
             .filter_map(|index| self.steps.get(*index).map(|step| (*index, step)))
-            .map(|(index, step)| self.action_row(index, step, width))
+            .map(|(index, step)| self.action_row(index, step, width, timed))
             .collect();
         if let Some(next) = self.next {
             items.push(self.next_row(next));
@@ -261,7 +266,15 @@ impl<'a> Steps<'a> {
         }
     }
 
-    fn action_row(&self, index: usize, step: &'a StepModel, width: f32) -> Element<'a, Message> {
+    /// One row of the actions list; `timed` is whether any step took time, so rows show
+    /// durations.
+    fn action_row(
+        &self,
+        index: usize,
+        step: &'a StepModel,
+        width: f32,
+        timed: bool,
+    ) -> Element<'a, Message> {
         let on = self.on;
         let selected = index == self.viewer.selected && !self.showing_next();
         let failed = step.failed();
@@ -278,7 +291,6 @@ impl<'a> Steps<'a> {
         let (verb, rest) = step.title();
         // The verb and assertion stay whole where they can; the selector takes what is left,
         // measured, and gives way first.
-        let timed = timed(self.steps);
         let chrome = if timed { ROW_CHROME } else { ROW_CHROME - 56.0 };
         let room = (width - chrome).max(40.0);
         let mut line = row![
@@ -422,7 +434,14 @@ impl<'a> Steps<'a> {
         .spacing(space::XXS)
         .align_y(Alignment::Center);
         let meaning_room = self.snapshot_width() - 300.0 - 4.0 * 36.0;
-        let meaning: Element<'a, Message> = if self.live.is_some() || meaning_room < 120.0 {
+        let comparing = self.live.is_none()
+            && self.viewer.snapshot == SnapshotTab::Compare
+            && meaning_room >= 200.0;
+        let meaning: Element<'a, Message> = if comparing {
+            container(compare_modes(self.viewer.compare, on))
+                .width(Length::Fill)
+                .into()
+        } else if self.live.is_some() || meaning_room < 120.0 {
             Space::new().width(Length::Fill).into()
         } else {
             container(parts::clipped(
@@ -449,7 +468,7 @@ impl<'a> Steps<'a> {
                     .into_iter()
                     .collect();
                 outlines.extend(self.picker_outlines(live.tree));
-                let view = compare(None, live.frame, 0.0)
+                let view = frame_view(live.frame)
                     .outlines(outlines)
                     .zoom(zoom)
                     .on_zoom(move |z| on(ViewerMessage::Zoom(z)))
@@ -459,17 +478,21 @@ impl<'a> Steps<'a> {
             }
             _ => {
                 let shown = self.viewer.shown(self.steps);
-                let view = compare(shown.before, shown.after, self.viewer.divider)
-                    .outlines(self.viewer.outlines(self.steps))
-                    .point(shown.point)
-                    .cursor(shown.cursor)
-                    .badge(shown.badge)
-                    .zoom(zoom)
-                    .on_zoom(move |z| on(ViewerMessage::Zoom(z)))
-                    .on_divider(move |d| on(ViewerMessage::Divider(d)))
-                    .on_hover(move |p| on(ViewerMessage::FrameHovered(p)))
-                    .on_press(move |p| on(ViewerMessage::FramePressed(p)));
-                (view.into(), shown.caption)
+                let outlines = self.viewer.outlines(self.steps);
+                if let (Some(before), Some(after)) = (shown.before, shown.after) {
+                    (self.compare(before, after, &outlines), shown.caption)
+                } else {
+                    let view = frame_view(shown.after.or(shown.before))
+                        .outlines(outlines)
+                        .point(shown.point)
+                        .cursor(shown.cursor)
+                        .badge(shown.badge)
+                        .zoom(zoom)
+                        .on_zoom(move |z| on(ViewerMessage::Zoom(z)))
+                        .on_hover(move |p| on(ViewerMessage::FrameHovered(p)))
+                        .on_press(move |p| on(ViewerMessage::FramePressed(p)));
+                    (view.into(), shown.caption)
+                }
             }
         };
         let stage = semantic(
@@ -517,6 +540,59 @@ impl<'a> Steps<'a> {
         }
         pane = pane.push(stage).push(parts::rule()).push(footer);
         parts::panel(pane)
+    }
+
+    /// The frames before and after a step in iced-cube's image compare, in the viewer's mode,
+    /// fitted to the pane or at its zoom in a scrollable.
+    fn compare(
+        &self,
+        before: &'a FrameImage,
+        after: &'a FrameImage,
+        outlines: &[Outline],
+    ) -> Element<'a, Message> {
+        let on = self.on;
+        let scale = after.scale;
+        let outlines = outlines.iter().map(|outline| {
+            let rect = outline.rect;
+            image_compare::Outline::new(iced::Rectangle {
+                x: rect.x * scale,
+                y: rect.y * scale,
+                width: rect.width * scale,
+                height: rect.height * scale,
+            })
+            .tone(outline.mark.tone())
+        });
+        let to_frame = move |point: iced::Point| {
+            icedwright_types::Point::new(point.x / scale, point.y / scale)
+        };
+        let view = image_compare(before.handle.clone(), after.handle.clone())
+            .mode(self.viewer.compare)
+            .divider(self.viewer.divider)
+            .outlines(outlines)
+            .label("Compare")
+            // Arrow keys, Home and End step through the trace, so the divider is dragged only.
+            .keymap(iced_cube::Keymap::new())
+            .on_divider(move |d| on(ViewerMessage::Divider(d)))
+            .on_hover(move |p| on(ViewerMessage::FrameHovered(p.map(to_frame))))
+            .on_press(move |p| on(ViewerMessage::FramePressed(to_frame(p))));
+        let Some(zoom) = self.viewer.zoom else {
+            return container(view.height(Length::Fill))
+                .padding(space::XS)
+                .into();
+        };
+        let size = after.logical_size();
+        let wide = match self.viewer.compare {
+            CompareMode::SideBySide => 2.0 * size.width * zoom + iced_cube::theme::space::SM,
+            CompareMode::Slider | CompareMode::Overlay => size.width * zoom,
+        };
+        scrollable(container(view.width(wide).height(size.height * zoom)).padding(space::XS))
+            .direction(scrollable::Direction::Both {
+                vertical: scrollable::Scrollbar::default(),
+                horizontal: scrollable::Scrollbar::default(),
+            })
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
     }
 
     /// The marks the shown snapshot draws, for its legend.
@@ -805,7 +881,7 @@ impl<'a> Steps<'a> {
                 let preview: Option<Element<'a, Message>> =
                     match (&attachment.image, &attachment.text) {
                         (Some(image), _) => Some(
-                            container(compare(None, Some(image), 0.0).top())
+                            container(frame_view(Some(image)).top())
                                 .height(Length::Fixed(200.0))
                                 .width(Length::Fill)
                                 .style(style::canvas)
@@ -1002,6 +1078,71 @@ pub(crate) fn tabs_that_fit(width: f32, selected: DetailTab) -> (Vec<DetailTab>,
         shown.push(selected);
     }
     (shown, more)
+}
+
+/// A compact segmented switch between the compare's modes, short enough to sit in the
+/// snapshot's toolbar beside its tabs.
+fn compare_modes<'a>(
+    selected: CompareMode,
+    on: fn(ViewerMessage) -> Message,
+) -> Element<'a, Message> {
+    let buttons = CompareMode::ALL.into_iter().map(|mode| {
+        let active = mode == selected;
+        let label = mode.label();
+        let face = text(label).size(size::CAPTION).font(if active {
+            iced_cube::theme::semibold()
+        } else {
+            iced_cube::theme::font()
+        });
+        let pressable = iced::widget::button(face)
+            .padding([2.0, space::SM])
+            .style(move |theme: &iced::Theme, status| {
+                let tokens = iced_cube::theme::Tokens::of(theme);
+                let hovered = matches!(status, iced::widget::button::Status::Hovered);
+                let background = if active {
+                    Some(tokens.background)
+                } else if hovered {
+                    Some(tokens.accent)
+                } else {
+                    None
+                };
+                iced::widget::button::Style {
+                    background: background.map(iced::Background::Color),
+                    text_color: if active {
+                        tokens.foreground
+                    } else {
+                        style::muted_ink(&tokens)
+                    },
+                    border: iced::Border {
+                        color: if active {
+                            tokens.border
+                        } else {
+                            iced::Color::TRANSPARENT
+                        },
+                        width: if active { 1.0 } else { 0.0 },
+                        radius: iced_cube::theme::radius::SM.into(),
+                    },
+                    ..iced::widget::button::Style::default()
+                }
+            })
+            .on_press(on(ViewerMessage::CompareMode(mode)));
+        semantic(pressable)
+            .role(role::Tab)
+            .name(label)
+            .selected(active)
+            .into()
+    });
+    semantic(
+        container(row(buttons).spacing(2.0))
+            .padding(2.0)
+            .style(|theme: &iced::Theme| iced::widget::container::Style {
+                border: iced::Border::default().rounded(iced_cube::theme::radius::MD),
+                ..style::well(theme)
+            }),
+    )
+    .role(role::TabList)
+    .name("Compare mode")
+    .into()
 }
 
 /// What the outline colours mean, for the marks the snapshot draws.

@@ -12,7 +12,8 @@ use icedwright_types::Point;
 use crate::frame::FrameImage;
 use crate::inspect::{self, Picked, Query};
 use crate::model::StepModel;
-pub use crate::widgets::compare::{Mark, Outline};
+pub use crate::widgets::frame_view::{Mark, Outline};
+pub use iced_cube::data::image_compare::Mode as CompareMode;
 
 /// Which frame the snapshot pane shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -54,7 +55,7 @@ impl SnapshotTab {
             SnapshotTab::Action => "The moment the step acted, with its input marked",
             SnapshotTab::Before => "The window before the step ran",
             SnapshotTab::After => "The window the step left",
-            SnapshotTab::Compare => "Before left of the divider, after right of it",
+            SnapshotTab::Compare => "The window before the step and after it",
         }
     }
 
@@ -189,6 +190,8 @@ pub enum ViewerMessage {
     FramePressed(Point),
     /// The compare divider moved.
     Divider(f32),
+    /// The compare shows its frames another way.
+    CompareMode(CompareMode),
     /// The actions filter changed.
     Filter(String),
     /// A narrow window's pane switcher.
@@ -231,6 +234,8 @@ pub struct Viewer {
     pub picked: Option<Picked>,
     /// The compare divider, 0 to 1.
     pub divider: f32,
+    /// How the compare shows the frames before and after.
+    pub compare: CompareMode,
     /// Only steps whose label contains this, ignoring case, are listed.
     pub filter: String,
     /// What a narrow window shows.
@@ -259,6 +264,7 @@ impl Default for Viewer {
             hovered: None,
             picked: None,
             divider: 0.5,
+            compare: CompareMode::Slider,
             filter: String::new(),
             narrow: NarrowPane::Snapshot,
             panes: split_pane::State::new(0.3).min(Extent::Pixels(280.0), Extent::Pixels(360.0)),
@@ -517,6 +523,7 @@ impl Viewer {
                 }
             }
             ViewerMessage::Divider(ratio) => self.divider = ratio.clamp(0.0, 1.0),
+            ViewerMessage::CompareMode(mode) => self.compare = mode,
             ViewerMessage::Filter(filter) => self.filter = filter,
             ViewerMessage::Narrow(pane) => self.narrow = pane,
             ViewerMessage::Panes(event) => {
@@ -556,152 +563,6 @@ impl Viewer {
     }
 }
 
-/// The ruler's anchors: each step's start in virtual time (from the first) and its place,
-/// then the end of the last step, with the step a paused test waits before after it when
-/// `next`. Places follow time, but every step is kept at least half an even share from the
-/// one before, so steps at the same instant stay apart and each can be picked.
-fn anchors(steps: &[StepModel], next: bool) -> (Vec<(u128, f32)>, Option<f32>) {
-    let (points, next_place, _) = anchors_and_breaks(steps, next);
-    (points, next_place)
-}
-
-/// The stretches of the ruler where a step was pushed along to keep it apart from the one
-/// before, each a start and an end 0 to 1: there time does not run evenly, so the ruler marks
-/// them as breaks.
-#[must_use]
-pub fn ruler_breaks(steps: &[StepModel], next: bool) -> Vec<(f32, f32)> {
-    anchors_and_breaks(steps, next).2
-}
-
-type Anchors = (Vec<(u128, f32)>, Option<f32>, Vec<(f32, f32)>);
-
-fn anchors_and_breaks(steps: &[StepModel], next: bool) -> Anchors {
-    let count = steps.len() + usize::from(next);
-    let first = steps
-        .first()
-        .map_or(0, |s| s.step.virtual_start.as_millis());
-    let end = steps
-        .last()
-        .map_or(0, |s| s.step.virtual_end.as_millis())
-        .saturating_sub(first);
-    let gap = if count < 2 {
-        0.0
-    } else {
-        0.5 / (count - 1) as f32
-    };
-    let raw = |t: u128| {
-        if end == 0 { 0.0 } else { t as f32 / end as f32 }
-    };
-    let mut points: Vec<(u128, f32)> = Vec::with_capacity(steps.len() + 1);
-    let mut breaks: Vec<(f32, f32)> = Vec::new();
-    let mut previous: Option<f32> = None;
-    for step in steps {
-        let t = step.step.virtual_start.as_millis().saturating_sub(first);
-        let place = previous.map_or(raw(t), |p| raw(t).max(p + gap));
-        if end > 0
-            && let Some(p) = previous
-            && raw(t) < p + gap - f32::EPSILON
-        {
-            breaks.push((p, place));
-        }
-        points.push((t, place));
-        previous = Some(place);
-    }
-    let last = previous.unwrap_or(0.0);
-    let end_place = if end == 0 { last } else { raw(end).max(last) };
-    let next_place = next.then_some(if steps.is_empty() {
-        0.0
-    } else {
-        end_place + gap
-    });
-    let scale = next_place.unwrap_or(end_place);
-    let scale = if scale <= f32::EPSILON { 1.0 } else { scale };
-    points.push((end, end_place));
-    let points = points.into_iter().map(|(t, p)| (t, p / scale)).collect();
-    let breaks = breaks
-        .into_iter()
-        .map(|(a, b)| (a / scale, b / scale))
-        .collect();
-    (points, next_place.map(|p| p / scale), breaks)
-}
-
-/// Where each step sits along the filmstrip, 0 to 1: by when it started in virtual time,
-/// with steps at the same instant kept apart, or evenly when time never moved. `next` adds
-/// the step a paused test waits before, after the last.
-#[must_use]
-pub fn positions(steps: &[StepModel], next: bool) -> Vec<f32> {
-    let (points, next_place) = anchors(steps, next);
-    let mut at: Vec<f32> = points.iter().take(steps.len()).map(|(_, p)| *p).collect();
-    at.extend(next_place);
-    at
-}
-
-/// Where virtual time `t` (from the first step) falls along the ruler, between the anchors
-/// either side of it.
-fn place_of_time(points: &[(u128, f32)], t: u128) -> f32 {
-    let after = points.iter().position(|(at, _)| *at >= t);
-    match after {
-        Some(0) | None => points
-            .get(after.unwrap_or(points.len().saturating_sub(1)))
-            .map_or(0.0, |p| p.1),
-        Some(i) => {
-            let (Some(a), Some(b)) = (points.get(i - 1), points.get(i)) else {
-                return 0.0;
-            };
-            if b.0 == a.0 {
-                return a.1;
-            }
-            a.1 + (b.1 - a.1) * (t - a.0) as f32 / (b.0 - a.0) as f32
-        }
-    }
-}
-
-/// The ruler's labelled marks, each a place 0 to 1 and its label: regular steps of virtual
-/// time, 1, 2 or 5 of a power of ten, at most eight; or step numbers when time never moved.
-#[must_use]
-pub fn ruler_marks(steps: &[StepModel], next: bool) -> Vec<(f32, String)> {
-    let first = steps.first().map(|s| s.step.virtual_start.as_millis());
-    let last = steps.last().map(|s| s.step.virtual_end.as_millis());
-    if let (Some(first), Some(last)) = (first, last)
-        && last > first
-    {
-        let (points, _) = anchors(steps, next);
-        let span = last - first;
-        let mut unit: u128 = 1;
-        let step = loop {
-            let found = [1, 2, 5]
-                .into_iter()
-                .map(|m| m * unit)
-                .find(|s| span / s <= 8);
-            if let Some(step) = found {
-                break step;
-            }
-            unit *= 10;
-        };
-        return (0..=span / step)
-            .map(|k| {
-                let at = k * step;
-                (
-                    place_of_time(&points, at),
-                    crate::export::duration(icedwright_types::VirtualDuration::from_millis(
-                        u64::try_from(at).unwrap_or(u64::MAX),
-                    )),
-                )
-            })
-            .collect();
-    }
-    let count = steps.len() + usize::from(next);
-    if count == 0 {
-        return vec![(0.0, "0 ms".to_owned())];
-    }
-    let stride = count.div_ceil(10).max(1);
-    let places = positions(steps, next);
-    (0..count)
-        .step_by(stride)
-        .filter_map(|i| places.get(i).map(|p| (*p, format!("{}", i + 1))))
-        .collect()
-}
-
 /// A canonical locator as a `sel!` call the recorder would write.
 #[must_use]
 pub fn sel_code(locator: &str) -> String {
@@ -715,26 +576,15 @@ mod tests {
     use crate::model::TraceModel;
 
     #[test]
-    fn steps_sit_by_time_and_the_ruler_counts_in_round_steps() -> Result<(), StudioError> {
-        let mut steps = TraceModel::load(crate::fixture::trace_bytes()?)?.steps;
-        let at = positions(&steps, false);
-        assert_eq!(at.len(), steps.len());
-        assert_eq!(at.first(), Some(&0.0));
-        assert!(at.windows(2).all(|w| w[0] <= w[1]), "{at:?}");
-        let marks = ruler_marks(&steps, false);
-        assert_eq!(marks.first().map(|m| m.1.as_str()), Some("0 ms"));
-        assert!(marks.len() <= 9 && marks.len() >= 2, "{marks:?}");
-        for step in &mut steps {
-            step.step.virtual_start = icedwright_types::VirtualDuration::from_millis(0);
-            step.step.virtual_end = icedwright_types::VirtualDuration::from_millis(0);
-        }
-        let even = positions(&steps, true);
-        assert_eq!(even.len(), steps.len() + 1);
-        assert_eq!(even.last(), Some(&1.0));
-        let numbered = ruler_marks(&steps, true);
-        assert_eq!(numbered.first().map(|m| m.1.as_str()), Some("1"));
-        assert_eq!(ruler_marks(&[], false), [(0.0, "0 ms".to_owned())]);
-        assert_eq!(ruler_breaks(&steps, true), []);
+    fn the_compare_keeps_its_mode_and_divider_across_steps() -> Result<(), StudioError> {
+        let steps = TraceModel::load(crate::fixture::trace_bytes()?)?.steps;
+        let mut viewer = Viewer::default();
+        assert_eq!(viewer.compare, CompareMode::Slider);
+        viewer.update(ViewerMessage::CompareMode(CompareMode::Overlay), &steps);
+        viewer.update(ViewerMessage::Divider(1.5), &steps);
+        viewer.update(ViewerMessage::Next, &steps);
+        assert_eq!(viewer.compare, CompareMode::Overlay);
+        assert_eq!(viewer.divider, 1.0);
         Ok(())
     }
 
@@ -785,23 +635,6 @@ mod tests {
         viewer.snapshot = SnapshotTab::After;
         viewer.selected = click;
         assert!(viewer.shown(&steps).cursor.is_some());
-        Ok(())
-    }
-
-    #[test]
-    fn steps_at_one_instant_are_spread_and_marked_as_a_break() -> Result<(), StudioError> {
-        let mut steps = TraceModel::load(crate::fixture::trace_bytes()?)?.steps;
-        steps.truncate(3);
-        let times = [(0, 0), (0, 0), (0, 1000)];
-        for (step, (start, end)) in steps.iter_mut().zip(times) {
-            step.step.virtual_start = icedwright_types::VirtualDuration::from_millis(start);
-            step.step.virtual_end = icedwright_types::VirtualDuration::from_millis(end);
-        }
-        let at = positions(&steps, false);
-        let breaks = ruler_breaks(&steps, false);
-        assert_eq!(breaks.len(), 2, "{breaks:?}");
-        assert_eq!(breaks.first().map(|b| b.0), at.first().copied());
-        assert_eq!(breaks.last().map(|b| b.1), at.get(2).copied());
         Ok(())
     }
 }

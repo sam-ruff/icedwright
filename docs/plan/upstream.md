@@ -168,7 +168,9 @@ The change: two generic components in iced-cube's `data` group, each with its do
 
 Why: studio, the trace viewer, needs both, and iced-cube's rule is that generic widgets live there.
 
-Before it lands: studio carries private stand-ins, a step list with a slider and two images side by side, inside `icedwright-studio`, and deletes them when iced-cube releases the components. Studio does not ship a release with the stand-ins and the real components both present. The same change exports iced-cube's single-line text that ends in a measured ellipsis, which its tables use privately; studio carries a copy for its action list until then.
+Released in iced-cube 0.0.20, and studio uses both: the trace's step track is iced-cube's `timeline` and the Compare snapshot is its `image_compare`, in all three modes. Studio keeps two widgets of its own that the components leave out: the frame thumbnails above the timeline, and the single-frame view with zoom, pan and the step markers. It does not enable iced-cube's `icedwright` feature, whose exact pins on icedwright crates would not match inside this workspace, so it annotates the timeline as the "Timeline" slider itself. The ellipsis text was not exported in that release, so studio still carries a copy for its action list.
+
+Before it lands: studio carries private stand-ins, a step list with a slider and two images side by side, inside `icedwright-studio`, and deletes them when iced-cube releases the components.
 
 ## `upstream.toml`
 

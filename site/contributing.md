@@ -26,6 +26,7 @@ cargo xtask lint-seeds                                       # every proptest us
 cargo xtask lint-must-use                                    # #[must_use] placement
 cargo xtask lint-tags                                        # every end-to-end test has its milestone tag
 cargo xtask determinism                                      # runs the suite twice, compares traces
+cargo bench -p icedwright-studio --bench actions             # times studio's common actions
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 node --test scripts/*.test.mjs                               # release script tests
 ```
@@ -39,6 +40,8 @@ A feature is done when it has unit tests beside the code for every decision it m
 Every test gives the same result on every run and under any load. Nothing sleeps: waits are for a condition, on virtual time, and the only real-time limit is the hang detector, which fails a step only when nothing has progressed for its whole window. A flaky test is fixed, never retried. Every proptest takes its seed from `seeded(..)`. Network and IPC calls go behind a trait marked `#[cfg_attr(test, mockall::automock)]`, with the orchestration around them unit-tested against the mock.
 
 `cargo xtask determinism` runs the end-to-end suite twice with `ICEDWRIGHT_TRACE=always`, the second time with twice as many test threads as cores and `cargo xtask burn` keeping every core busy, then fails if either run wrote fewer traces than there are end-to-end tests, or if any two traces differ, printing the first step that does.
+
+The studio benchmark opens a small and a large trace in a harness and times stepping, switching snapshot tabs, scrubbing, filtering, the headed test list and review decisions in a release build, printing a table with the messages and screen turns each action took. Its times are for comparing two builds on one machine; nothing asserts on them.
 
 Compile-fail `.stderr` files change only with the guarantee they test, or in a change that moves the pinned toolchain, which updates `channel` and `rust-version` together and reblesses every case with `TRYBUILD=overwrite`.
 

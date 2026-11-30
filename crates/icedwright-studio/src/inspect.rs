@@ -12,10 +12,20 @@ pub use icedwright_insight::locate::{Candidate, Picked, Query, pick, picked, que
 use crate::frame::FrameImage;
 
 /// A running app's tree and frame at one moment.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Inspection {
     /// The tree.
     pub tree: Arc<SemanticTree>,
     /// The frame, when the app sent one.
     pub frame: Option<FrameImage>,
+}
+
+// A summary, since the whole tree would make every snapshot message as long as the app.
+impl std::fmt::Debug for Inspection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Inspection")
+            .field("nodes", &self.tree.len())
+            .field("frame", &self.frame)
+            .finish()
+    }
 }

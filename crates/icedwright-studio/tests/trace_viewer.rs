@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use icedwright::prelude::*;
 use icedwright::units::{Logical, Point, Size};
-use icedwright_studio::viewer::{DetailTab, Mark, SnapshotTab, ViewerMessage};
+use icedwright_studio::viewer::{CompareMode, DetailTab, Mark, SnapshotTab, ViewerMessage};
 use icedwright_studio::{Appearance, Message, StartMode, Studio};
 
 fn open_at(
@@ -30,10 +30,10 @@ fn open(
     open_at(name, common::DESKTOP, common::FakeExports::default())
 }
 
-/// Where step `index` sits along the timeline slider, 0 to 1.
+/// The timeline slider's value at step `index`, which is the step's index.
 fn place_of(h: &Harness<impl TestProgram<State = Studio>>, index: usize) -> f64 {
-    let places = icedwright_studio::viewer::positions(h.state().trace().steps(), false);
-    places.get(index).copied().map_or(0.0, f64::from)
+    let last = h.state().trace().steps().len().saturating_sub(1);
+    index.min(last) as f64
 }
 
 fn step_label(h: &Harness<impl TestProgram<State = Studio>>, index: usize) -> String {
@@ -164,6 +164,53 @@ fn keys_move_through_the_steps_and_the_snapshot_tabs() -> icedwright::Result {
     ui.keyboard().press(chord!(End))?;
     let last = step_label(&ui, 3);
     expect(ui.get_by_role(role::ListItem).name(last.as_str())).to_be_selected()?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn the_compare_switches_modes_and_leaves_the_arrows_stepping() -> icedwright::Result {
+    let mut ui = open("compare")?;
+    ui.keyboard().press(chord!(Home))?;
+    ui.get_by_role(role::Tab).name("Compare").click()?;
+    expect(ui.get_by_role(role::Tab).name("Slider")).to_be_selected()?;
+    // Pressing the divider makes the compare the last thing pressed, where iced-cube's own
+    // keys would move it.
+    ui.get_by_role(role::Image).name("Snapshot").click()?;
+    ui.keyboard().press(chord!(ArrowRight))?;
+    assert_eq!(
+        selected(&ui),
+        1,
+        "the arrow stepped rather than moving the divider"
+    );
+    ui.keyboard().press(chord!(End))?;
+    assert_eq!(selected(&ui), 3);
+    assert!((ui.state().trace().viewer.divider - 0.5).abs() < f32::EPSILON);
+    ui.get_by_role(role::Tab).name("Side by side").click()?;
+    expect(ui.get_by_role(role::Tab).name("Side by side")).to_be_selected()?;
+    assert_eq!(ui.state().trace().viewer.compare, CompareMode::SideBySide);
+    ui.get_by_role(role::Tab).name("Overlay").click()?;
+    assert_eq!(ui.state().trace().viewer.compare, CompareMode::Overlay);
+    expect(ui.get_by_role(role::Image).name("Snapshot"))
+        .to_have_accessible_description(TextMatch::contains("Step 4, before and after"))?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn the_timeline_takes_its_own_keys_once_pressed() -> icedwright::Result {
+    let mut ui = open("timeline-keys")?;
+    let first = place_of(&ui, 0);
+    ui.get_by_role(role::Slider)
+        .name("Timeline")
+        .set_value(first)?;
+    ui.keyboard().press(chord!(ArrowRight))?;
+    assert_eq!(selected(&ui), 1);
+    expect(ui.get_by_role(role::Slider).name("Timeline")).to_have_value(1.0)?;
+    ui.keyboard().press(chord!(End))?;
+    assert_eq!(selected(&ui), 3);
+    ui.keyboard().press(chord!(ArrowUp))?;
+    assert_eq!(selected(&ui), 2, "studio's own keys still step");
     Ok(())
 }
 

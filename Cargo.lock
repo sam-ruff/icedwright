@@ -915,7 +915,7 @@ version = "0.0.3"
 dependencies = [
  "futures",
  "iced",
- "iced-cube",
+ "iced-cube 0.0.18",
  "icedwright",
  "icedwright-audit",
  "icedwright-probe",
@@ -950,7 +950,7 @@ name = "examples-notes"
 version = "0.0.3"
 dependencies = [
  "iced",
- "iced-cube",
+ "iced-cube 0.0.18",
  "icedwright",
  "icedwright-probe",
  "icedwright-semantics",
@@ -973,7 +973,7 @@ name = "examples-remote-demo"
 version = "0.0.3"
 dependencies = [
  "iced",
- "iced-cube",
+ "iced-cube 0.0.18",
  "icedwright-probe",
  "mockall",
  "thiserror 2.0.21",
@@ -1541,6 +1541,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "iced-cube"
+version = "0.0.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c73f77b16c9e08fd2af4635e52c7c7a23207050507e8d6632e379a5fc5498cd"
+dependencies = [
+ "iced",
+ "jiff",
+ "lucide-static-svg",
+ "num-traits",
+ "serde_json",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "iced_core"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1988,7 +2002,7 @@ dependencies = [
  "examples-windows",
  "futures",
  "iced",
- "iced-cube",
+ "iced-cube 0.0.20",
  "icedwright",
  "icedwright-insight",
  "icedwright-locator",
