@@ -179,10 +179,11 @@ impl<'a> Steps<'a> {
         .name("Filter actions")
         .value(self.viewer.filter.as_str());
         let width = self.actions_width();
+        let timed = timed(self.steps);
         let mut items: Vec<Element<'a, Message>> = visible
             .iter()
             .filter_map(|index| self.steps.get(*index).map(|step| (*index, step)))
-            .map(|(index, step)| self.action_row(index, step, width))
+            .map(|(index, step)| self.action_row(index, step, width, timed))
             .collect();
         if let Some(next) = self.next {
             items.push(self.next_row(next));
@@ -265,7 +266,15 @@ impl<'a> Steps<'a> {
         }
     }
 
-    fn action_row(&self, index: usize, step: &'a StepModel, width: f32) -> Element<'a, Message> {
+    /// One row of the actions list; `timed` is whether any step took time, so rows show
+    /// durations.
+    fn action_row(
+        &self,
+        index: usize,
+        step: &'a StepModel,
+        width: f32,
+        timed: bool,
+    ) -> Element<'a, Message> {
         let on = self.on;
         let selected = index == self.viewer.selected && !self.showing_next();
         let failed = step.failed();
@@ -282,7 +291,6 @@ impl<'a> Steps<'a> {
         let (verb, rest) = step.title();
         // The verb and assertion stay whole where they can; the selector takes what is left,
         // measured, and gives way first.
-        let timed = timed(self.steps);
         let chrome = if timed { ROW_CHROME } else { ROW_CHROME - 56.0 };
         let room = (width - chrome).max(40.0);
         let mut line = row![

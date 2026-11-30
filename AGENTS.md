@@ -36,6 +36,7 @@ cargo xtask lint-seeds                                       # every proptest us
 cargo xtask lint-must-use                                    # #[must_use] placement
 cargo xtask lint-tags                                        # every end-to-end test has its milestone tag
 cargo xtask determinism                                      # runs the suite twice, compares traces
+cargo bench -p icedwright-studio --bench actions             # times studio's common actions
 cargo xtask docs-check                                       # docs coverage, snippets, navigation
 cargo xtask gen-docs                                         # regenerates generated reference pages
 cargo build --all-features -p examples-remote-demo           # display tests start this binary

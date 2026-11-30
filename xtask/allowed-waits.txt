@@ -8,3 +8,4 @@ crates/icedwright/src/harness/turn.rs Harness::sleep_until
 crates/icedwright/src/harness/tests.rs after
 crates/icedwright/tests/debounce.rs debounce
 examples/notes/src/debounce.rs wait
+crates/icedwright-studio/benches/actions.rs timed

@@ -41,6 +41,10 @@ zbus = { version = "6.5.0", default-features = false, features = ["proxy", "toki
 [lints]
 workspace = true
 
+[[bench]]
+name = "actions"
+harness = false
+
 [dev-dependencies]
 examples-motion = { path = "../../examples/motion" }
 examples-todo = { path = "../../examples/todo" }

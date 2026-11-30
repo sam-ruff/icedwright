@@ -22,7 +22,7 @@ use crate::error::StudioError;
 use crate::frame::FrameImage;
 
 /// One step, ready to show: what it says, and its frames decoded.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct StepModel {
     /// What the step says, which every field and method of [`StepInfo`] reads through.
     pub info: StepInfo,
@@ -30,6 +30,18 @@ pub struct StepModel {
     pub frame_before: Option<FrameImage>,
     /// The frame after the step, unless it was not kept.
     pub frame_after: Option<FrameImage>,
+}
+
+// The debug text is a summary: a step's trees run to thousands of nodes, and a test harness
+// records the debug text of every message it applies.
+impl std::fmt::Debug for StepModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StepModel")
+            .field("label", &self.info.label)
+            .field("frame_before", &self.frame_before)
+            .field("frame_after", &self.frame_after)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Deref for StepModel {
@@ -74,12 +86,16 @@ impl StepModel {
     pub fn visual_change(&self) -> Option<bool> {
         let before = self.frame_before.as_ref()?;
         let after = self.frame_after.as_ref()?;
+        // One decoded frame shared by both is unchanged without comparing its pixels.
+        if before.handle.id() == after.handle.id() {
+            return Some(false);
+        }
         Some(before.pixels != after.pixels || before.rgba() != after.rgba())
     }
 }
 
 /// A file the test attached to its trace.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Attachment {
     /// Its file name.
     pub name: String,
@@ -89,6 +105,16 @@ pub struct Attachment {
     pub image: Option<FrameImage>,
     /// The text, when it is short UTF-8.
     pub text: Option<String>,
+}
+
+impl std::fmt::Debug for Attachment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Attachment")
+            .field("name", &self.name)
+            .field("bytes", &self.bytes.len())
+            .field("image", &self.image)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Attachment {
@@ -147,7 +173,7 @@ pub fn open_error(path: &std::path::Path, error: &StudioError) -> String {
 }
 
 /// An opened trace.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TraceModel {
     /// What the trace is of.
     pub meta: TraceMeta,
@@ -161,28 +187,71 @@ pub struct TraceModel {
     pub attachments: Vec<Attachment>,
 }
 
+impl std::fmt::Debug for TraceModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TraceModel")
+            .field("test", &self.meta.test)
+            .field("written_by", &self.written_by)
+            .field("frames_dropped", &self.frames_dropped)
+            .field("steps", &self.steps.len())
+            .field("attachments", &self.attachments)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Frames by hash, so a frame shared by many steps is decoded once.
-#[derive(Default)]
 struct Frames(BTreeMap<BlobHash, FrameImage>);
 
 impl Frames {
-    fn get(
-        &mut self,
+    /// Reads each distinct frame `blobs` name once and decodes them all, spread over the
+    /// machine's cores.
+    fn read<'a>(
         reader: &TraceReader,
-        blob: Option<&BlobRef<Png>>,
+        blobs: impl IntoIterator<Item = &'a BlobRef<Png>>,
         scale: f32,
-    ) -> Result<Option<FrameImage>, StudioError> {
-        let Some(blob) = blob else {
-            return Ok(None);
-        };
-        if let Some(frame) = self.0.get(&blob.hash) {
-            return Ok(Some(frame.clone()));
+    ) -> Result<Self, StudioError> {
+        let mut pngs: BTreeMap<BlobHash, Png> = BTreeMap::new();
+        for blob in blobs {
+            if let std::collections::btree_map::Entry::Vacant(slot) = pngs.entry(blob.hash) {
+                slot.insert(reader.frame(blob)?);
+            }
         }
-        let png = reader.frame(blob)?;
-        let frame = FrameImage::decode_png(png.as_bytes(), scale)?;
-        self.0.insert(blob.hash, frame.clone());
-        Ok(Some(frame))
+        let (hashes, pngs): (Vec<BlobHash>, Vec<Png>) = pngs.into_iter().unzip();
+        let frames = decode_all(&pngs, scale)?;
+        Ok(Self(hashes.into_iter().zip(frames).collect()))
     }
+
+    fn get(&self, blob: Option<&BlobRef<Png>>) -> Option<FrameImage> {
+        blob.and_then(|blob| self.0.get(&blob.hash)).cloned()
+    }
+}
+
+/// Decodes `pngs` in order, on as many threads as the machine has cores.
+fn decode_all(pngs: &[Png], scale: f32) -> Result<Vec<FrameImage>, StudioError> {
+    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let chunk = pngs.len().div_ceil(threads).max(1);
+    let decode = |pngs: &[Png]| {
+        pngs.iter()
+            .map(|png| FrameImage::decode_png(png.as_bytes(), scale))
+            .collect::<Result<Vec<_>, StudioError>>()
+    };
+    if pngs.len() <= chunk {
+        return decode(pngs);
+    }
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = pngs
+            .chunks(chunk)
+            .map(|part| scope.spawn(move || decode(part)))
+            .collect();
+        let mut frames = Vec::with_capacity(pngs.len());
+        for worker in workers {
+            let part = worker
+                .join()
+                .map_err(|_| StudioError::Trace("decoding a frame panicked".to_owned()))??;
+            frames.extend(part);
+        }
+        Ok(frames)
+    })
 }
 
 /// Traces written before every step kept a frame after left it out when nothing was redrawn.
@@ -207,20 +276,21 @@ impl TraceModel {
     pub fn from_reader(reader: &TraceReader) -> Result<Self, StudioError> {
         let scale = reader.meta().scale_factor.get();
         let info = TraceInfo::from_reader(reader)?;
-        let mut frames = Frames::default();
-        let mut steps = info
+        let blobs = info
+            .steps
+            .iter()
+            .flat_map(|info| [&info.step.frame_before, &info.step.frame_after])
+            .flatten();
+        let frames = Frames::read(reader, blobs, scale)?;
+        let mut steps: Vec<StepModel> = info
             .steps
             .into_iter()
-            .map(|info| {
-                let frame_before = frames.get(reader, info.step.frame_before.as_ref(), scale)?;
-                let frame_after = frames.get(reader, info.step.frame_after.as_ref(), scale)?;
-                Ok(StepModel {
-                    info,
-                    frame_before,
-                    frame_after,
-                })
+            .map(|info| StepModel {
+                frame_before: frames.get(info.step.frame_before.as_ref()),
+                frame_after: frames.get(info.step.frame_after.as_ref()),
+                info,
             })
-            .collect::<Result<Vec<_>, StudioError>>()?;
+            .collect();
         if info.frames_dropped == 0 {
             carry_unchanged_frames(&mut steps);
         }
@@ -312,6 +382,85 @@ mod tests {
         let bare = FailureSummary::parse("the app panicked: boom");
         assert_eq!(bare.headline, "the app panicked: boom");
         assert_eq!(bare.reason(), None);
+    }
+
+    #[test]
+    fn frames_decoded_across_threads_keep_their_order() -> Result<(), StudioError> {
+        let reader = TraceReader::from_bytes(fixture::trace_bytes()?)?;
+        let distinct: Vec<Png> = reader
+            .steps()
+            .iter()
+            .flat_map(|step| [&step.frame_before, &step.frame_after])
+            .flatten()
+            .map(|blob| reader.frame(blob))
+            .collect::<Result<_, _>>()?;
+        assert!(distinct.len() > 1);
+        let pngs: Vec<Png> = distinct.iter().cycle().take(97).cloned().collect();
+        let decoded = decode_all(&pngs, 1.0)?;
+        assert_eq!(decoded.len(), pngs.len());
+        for (png, frame) in pngs.iter().zip(&decoded) {
+            let alone = FrameImage::decode_png(png.as_bytes(), 1.0)?;
+            assert_eq!(frame.rgba(), alone.rgba());
+        }
+        assert!(decode_all(&[], 1.0)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_visual_change_is_read_from_the_pixels_or_the_shared_frame() -> Result<(), StudioError> {
+        let mut step = TraceModel::load(fixture::trace_bytes()?)?.steps.remove(0);
+        let grey = FrameImage::from_rgba(2, 1, vec![9; 8], 1.0);
+        step.frame_before = Some(grey.clone());
+        step.frame_after = Some(grey.clone());
+        assert_eq!(step.visual_change(), Some(false), "one frame shared");
+        step.frame_after = Some(FrameImage::from_rgba(2, 1, vec![9; 8], 1.0));
+        assert_eq!(
+            step.visual_change(),
+            Some(false),
+            "two decodes, same pixels"
+        );
+        step.frame_after = Some(FrameImage::from_rgba(2, 1, vec![7; 8], 1.0));
+        assert_eq!(step.visual_change(), Some(true));
+        step.frame_after = None;
+        assert_eq!(step.visual_change(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn each_distinct_frame_is_decoded_once_and_shared() -> Result<(), StudioError> {
+        let model = TraceModel::load(fixture::trace_bytes()?)?;
+        let pairs = model.steps.windows(2);
+        for pair in pairs {
+            let (Some(after), Some(next_before)) = (&pair[0].frame_after, &pair[1].frame_before)
+            else {
+                continue;
+            };
+            if after.rgba() == next_before.rgba() {
+                assert_eq!(
+                    after.handle.id(),
+                    next_before.handle.id(),
+                    "one decode, shared"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_loaded_traces_debug_text_is_a_summary_whatever_its_size() -> Result<(), StudioError> {
+        let model = TraceModel::load(fixture::trace_bytes()?)?;
+        let one = format!("{model:?}");
+        assert!(one.contains("steps: 3"), "{one}");
+        let mut bigger = model.clone();
+        bigger.steps = model.steps.iter().cycle().take(300).cloned().collect();
+        assert_eq!(
+            format!("{bigger:?}").len(),
+            one.len() + 2,
+            "only the step count grows"
+        );
+        let step = format!("{:?}", model.steps[1]);
+        assert!(step.len() < 300, "{step}");
+        Ok(())
     }
 
     #[test]
