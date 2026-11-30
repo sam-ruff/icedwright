@@ -108,10 +108,12 @@ impl Env {
             .filter(|value| !value.is_empty())
     }
 
-    /// Whether `CI` is set, which refuses accepting baselines.
+    /// Whether `CI` is set to anything but `0` or `false`, which refuses accepting baselines.
+    /// The harness and studio read it the same way.
     #[must_use]
     pub fn ci(&self) -> bool {
-        self.get("CI").is_some_and(|value| value != "false")
+        self.get("CI")
+            .is_some_and(|value| !matches!(value, "0" | "false"))
     }
 
     /// Where icedwright writes, as [`out_dir::out_dir`] resolves it.
@@ -419,6 +421,8 @@ mod tests {
         assert!(env(&[("CI", "true")]).ci());
         assert!(env(&[("CI", "1")]).ci());
         assert!(!env(&[("CI", "false")]).ci());
+        assert!(!env(&[("CI", "0")]).ci());
+        assert!(!env(&[("CI", "")]).ci());
     }
 
     #[test]

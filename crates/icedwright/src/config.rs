@@ -462,7 +462,7 @@ impl EnvOverrides {
             .into_iter()
             .filter(|(name, value)| match name.as_str() {
                 "CI" => {
-                    ci = !value.is_empty();
+                    ci = !matches!(value.as_str(), "" | "0" | "false");
                     false
                 }
                 "XDG_RUNTIME_DIR" => {
@@ -646,6 +646,13 @@ mod tests {
             EnvOverrides::from_vars(vars(&[("ICEDWRIGHT_HEADED", "1"), ("CI", "true")])).unwrap();
         assert!(on_ci.ci);
         assert_eq!(applied(&probe(), &on_ci).headed, Headed::Off);
+        for off in ["0", "false"] {
+            let not_ci = EnvOverrides::from_vars(vars(&[("CI", off)])).unwrap();
+            assert!(
+                !not_ci.ci,
+                "CI={off} is not CI, as the snapshot settings read it"
+            );
+        }
         let on_ci_with_runtime_dir = EnvOverrides::from_vars(vars(&[
             ("ICEDWRIGHT_HEADED", "1"),
             ("CI", "true"),
