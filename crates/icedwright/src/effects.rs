@@ -693,7 +693,7 @@ impl<P: TestProgram> Controller for HarnessController<P> {
                 control.errors.push(HarnessError::Unrouted {
                     task: id,
                     name: meta.name,
-                    location: meta.location.to_string(),
+                    location: icedwright_trace::SourceLocation::from(meta.location).to_string(),
                 });
             }
         }

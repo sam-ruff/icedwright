@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use icedwright_check::{CheckError, FailureReport};
 use icedwright_semantics::{NodePath, SemanticTree};
+use icedwright_trace::SourceLocation;
 use icedwright_types::units::Logical;
 use icedwright_types::{Frame, Rect};
 
@@ -157,15 +158,9 @@ pub(crate) fn fail<P: TestProgram>(
         })
         .collect();
     let trace = h.trace.as_ref().map(|trace| trace.path().to_path_buf());
-    let location = format!(
-        "{}:{}:{}",
-        context.location.file(),
-        context.location.line(),
-        context.location.column()
-    );
     let report = FailureReport {
         subject: context.subject.clone(),
-        location: Some(location),
+        location: Some(SourceLocation::from(context.location).to_string()),
         context: context.message.map(str::to_owned),
         clock: "virtual time",
         error: &check,

@@ -83,6 +83,11 @@ fn an_update_that_never_returns_aborts_the_process_with_a_report() -> icedwright
         })?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "the child passed:\n{stderr}");
+    assert_ne!(
+        output.status.code(),
+        Some(101),
+        "a failed test, not an abort:\n{stderr}"
+    );
     #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt as _;

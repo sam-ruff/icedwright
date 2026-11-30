@@ -239,6 +239,12 @@ pub(crate) fn resolve_out_dir(dir: &Path, exe: Option<&Path>) -> PathBuf {
     }
 }
 
+/// `file:line` for `location`, with `/` between directories on every platform.
+fn file_and_line(location: &Location<'_>) -> String {
+    let location = SourceLocation::from(location);
+    format!("{}:{}", location.file, location.line)
+}
+
 /// Where a test's trace goes: libtest names each test's thread after its path.
 fn trace_path(config: &TraceConfig, trace_dir: Option<PathBuf>) -> PathBuf {
     let exe = std::env::current_exe().ok();
@@ -541,7 +547,7 @@ impl<P: TestProgram> Harness<P> {
         let Some(headed) = &mut self.headed else {
             return;
         };
-        let next = format!("{}:{}", location.file(), location.line());
+        let next = file_and_line(location);
         if headed.session.pause(Some(&next), Some(kind), depth) {
             self.hang.progress();
         }
@@ -721,7 +727,7 @@ impl<P: TestProgram> Harness<P> {
         }
         if let Some(stalled) = stalled {
             return Some(HarnessError::Hung {
-                step: format!("{}:{}", location.file(), location.line()),
+                step: file_and_line(location),
                 since_progress: stalled.after,
                 cause: crate::error::HangCause::HeadedStudio,
             });
@@ -1162,13 +1168,12 @@ mod tests {
     fn traces_are_laid_out_by_test_path() {
         let config = TraceConfig::new().out_dir("/out");
         let path = trace_path(&config, None);
-        let text = path.to_string_lossy();
-        assert!(text.starts_with("/out/traces/"), "{text}");
+        assert!(path.starts_with("/out/traces"), "{}", path.display());
         assert!(
-            text.ends_with("traces_are_laid_out_by_test_path.iwtrace"),
-            "{text}"
+            path.ends_with("trace/tests/traces_are_laid_out_by_test_path.iwtrace"),
+            "{}",
+            path.display()
         );
-        assert!(text.contains("/trace/tests/"), "{text}");
         let elsewhere = trace_path(&config, Some(PathBuf::from("/traces")));
         assert!(elsewhere.starts_with("/traces"), "{}", elsewhere.display());
     }

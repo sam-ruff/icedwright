@@ -320,12 +320,8 @@ impl Context {
     }
 
     pub(crate) fn set_step(&self, location: &Location<'_>) {
-        *self.step.borrow_mut() = Some(format!(
-            "{}:{}:{}",
-            location.file(),
-            location.line(),
-            location.column()
-        ));
+        *self.step.borrow_mut() =
+            Some(icedwright_trace::SourceLocation::from(location).to_string());
     }
 
     pub(crate) fn set_message(&self, debug: &str) {

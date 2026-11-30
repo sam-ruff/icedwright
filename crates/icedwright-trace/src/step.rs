@@ -139,7 +139,7 @@ impl SelectorText {
 /// A place in the test's source.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SourceLocation {
-    /// The file, as `file!()` prints it.
+    /// The file, as `file!()` prints it but with `/` between directories on every platform.
     pub file: String,
     /// The one-based line.
     pub line: u32,
@@ -147,13 +147,28 @@ pub struct SourceLocation {
     pub column: u32,
 }
 
+impl SourceLocation {
+    /// A location in `file`, whose `\` separators, as Windows builds print `file!()`, become
+    /// `/`, so reports and traces name the same file the same way everywhere.
+    #[must_use]
+    pub fn new(file: &str, line: u32, column: u32) -> Self {
+        Self {
+            file: file.replace('\\', "/"),
+            line,
+            column,
+        }
+    }
+}
+
 impl From<&std::panic::Location<'_>> for SourceLocation {
     fn from(location: &std::panic::Location<'_>) -> Self {
-        Self {
-            file: location.file().to_owned(),
-            line: location.line(),
-            column: location.column(),
-        }
+        Self::new(location.file(), location.line(), location.column())
+    }
+}
+
+impl std::fmt::Display for SourceLocation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}:{}", self.file, self.line, self.column)
     }
 }
 
@@ -352,6 +367,13 @@ mod tests {
         let location = SourceLocation::from(std::panic::Location::caller());
         assert!(location.file.ends_with("step.rs"));
         assert!(location.line > 0);
+    }
+
+    #[test]
+    fn a_windows_file_path_is_named_with_forward_slashes() {
+        let location = SourceLocation::new(r"examples\todo\tests\report.rs", 27, 56);
+        assert_eq!(location.file, "examples/todo/tests/report.rs");
+        assert_eq!(location.to_string(), "examples/todo/tests/report.rs:27:56");
     }
 
     #[test]

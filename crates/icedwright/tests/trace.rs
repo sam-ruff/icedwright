@@ -71,11 +71,12 @@ fn a_failing_last_step_writes_its_trace() -> icedwright::Result {
     drop(h);
     let written = traces(&dir);
     assert_eq!(written.len(), 1, "{written:?}");
-    let path = written[0].to_string_lossy().into_owned();
-    assert!(path.contains("/traces/"), "{path}");
+    let path = &written[0];
+    assert!(path.starts_with(dir.join("traces")), "{}", path.display());
     assert!(
         path.ends_with("a_failing_last_step_writes_its_trace.iwtrace"),
-        "{path}"
+        "{}",
+        path.display()
     );
     let reader = TraceReader::open(&written[0])?;
     let steps = reader.steps();

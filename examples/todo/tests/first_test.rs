@@ -30,7 +30,7 @@ fn a_failing_expect_says_what_it_found() -> icedwright::Result {
             "Buy bread was never added",
         )));
     };
-    insta::with_settings!({ filters => vec![(r"/\S*/traces/", "[traces]/")] }, {
+    insta::with_settings!({ filters => vec![(r"\S*[/\\]traces[/\\](\S+)[/\\]", "[traces]/$1/")] }, {
         insta::assert_snapshot!(error.to_string());
     });
     Ok(())
