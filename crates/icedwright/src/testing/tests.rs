@@ -354,7 +354,10 @@ fn the_environment_carries_the_combination_and_the_test_path() {
         assert_eq!(env.test(), "testing::tests::case");
         assert_eq!(env.package(), "icedwright");
         ctx.prepare::<Seed>()?;
-        assert_eq!(*ctx.get::<Seed>()?, Seed::for_test("testing::tests::case"));
+        assert_eq!(
+            *ctx.get::<Seed>()?,
+            Seed::from_env_or("testing::tests::case")?
+        );
         Ok(())
     });
     assert!(result.is_ok(), "{result:?}");
