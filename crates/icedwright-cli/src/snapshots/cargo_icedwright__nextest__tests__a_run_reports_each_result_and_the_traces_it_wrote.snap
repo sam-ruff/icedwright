@@ -1,6 +1,6 @@
 ---
 source: crates/icedwright-cli/src/nextest.rs
-expression: report.text()
+expression: unix_spelling(&report.text())
 ---
 
 FAIL  examples-todo::trace_records a_failed_expect

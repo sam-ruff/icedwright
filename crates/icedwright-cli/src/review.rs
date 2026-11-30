@@ -554,12 +554,15 @@ mod tests {
         assert_eq!(report.snapshots[0].test, "ui::reader");
         assert_eq!(report.snapshots[0].score, Some(0.031));
         assert_eq!(report.snapshots[1].score, None);
-        insta::assert_snapshot!(report.text());
+        // Each image is joined onto its directory, so Windows names it with a `\`.
+        insta::assert_snapshot!(report.text().replace(std::path::MAIN_SEPARATOR, "/"));
         let json = serde_json::to_value(&report)?;
         assert_eq!(json["schema"], LIST_SCHEMA);
         assert_eq!(
-            json["snapshots"][0]["actual"],
-            "/out/snapshots-failed/ui::reader/reader@dark/actual.png"
+            json["snapshots"][0]["actual"].as_str().map(Path::new),
+            Some(Path::new(
+                "/out/snapshots-failed/ui::reader/reader@dark/actual.png"
+            ))
         );
         Ok(())
     }

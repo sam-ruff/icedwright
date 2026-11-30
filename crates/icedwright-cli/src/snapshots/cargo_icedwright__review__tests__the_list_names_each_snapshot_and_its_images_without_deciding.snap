@@ -1,6 +1,6 @@
 ---
 source: crates/icedwright-cli/src/review.rs
-expression: report.text()
+expression: "report.text().replace(std::path::MAIN_SEPARATOR, \"/\")"
 ---
 2 changed visual snapshots in /out/snapshots-failed
 

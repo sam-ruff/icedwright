@@ -426,17 +426,28 @@ mod tests {
         assert!(matches!(list(&cargo), Err(CliError::CargoMissing(_))));
     }
 
-    /// A file system whose trace directory gains `written` during the run.
+    /// The trace directory `run` scans when told `/out/traces`, which on Windows gains a drive.
+    fn out_traces() -> PathBuf {
+        std::path::absolute("/out/traces").unwrap_or_else(|_| PathBuf::from("/out/traces"))
+    }
+
+    /// `text` with the trace directory spelt as on Unix, so one snapshot serves every platform.
+    fn unix_spelling(text: &str) -> String {
+        text.replace(&out_traces().display().to_string(), "/out/traces")
+            .replace(std::path::MAIN_SEPARATOR, "/")
+    }
+
+    /// A file system whose trace directory gains `written`, relative to it, during the run.
     fn traces(written: &'static [&'static str]) -> MockFs {
         let mut fs = MockFs::new();
         let mut calls = 0;
         fs.expect_files_under()
-            .with(eq(PathBuf::from("/out/traces")), eq("iwtrace"))
-            .returning(move |_, _| {
+            .with(eq(out_traces()), eq("iwtrace"))
+            .returning(move |dir, _| {
                 calls += 1;
-                let mut found = vec![PathBuf::from("/out/traces/old/kept.iwtrace")];
+                let mut found = vec![dir.join("old/kept.iwtrace")];
                 if calls > 1 {
-                    found.extend(written.iter().map(PathBuf::from));
+                    found.extend(written.iter().map(|path| dir.join(path)));
                 }
                 Ok(found)
             });
@@ -478,7 +489,11 @@ mod tests {
     #[test]
     fn a_run_reports_each_result_and_the_traces_it_wrote() -> Result<(), CliError> {
         let cargo = nextest_prints(RUN, 100);
-        let fs = traces(&["/out/traces/examples-todo/a_failed_expect.iwtrace"]);
+        let fs = traces(&["examples-todo/a_failed_expect.iwtrace"]);
+        let written = out_traces()
+            .join("examples-todo/a_failed_expect.iwtrace")
+            .display()
+            .to_string();
         let mut term = MockTerminal::new();
         let printed = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
         let keep = std::sync::Arc::clone(&printed);
@@ -495,15 +510,9 @@ mod tests {
         };
         let report = run(&cargo, &fs, &mut term, &options)?;
         assert_eq!((report.passed, report.failed), (1, 1));
-        assert_eq!(
-            report.traces,
-            ["/out/traces/examples-todo/a_failed_expect.iwtrace"]
-        );
+        assert_eq!(report.traces, std::slice::from_ref(&written));
         let failed = &report.tests[1];
-        assert_eq!(
-            failed.trace.as_deref(),
-            Some("/out/traces/examples-todo/a_failed_expect.iwtrace")
-        );
+        assert_eq!(failed.trace, Some(written));
         assert_eq!(
             failed.output,
             [
@@ -521,7 +530,7 @@ mod tests {
              PASS  examples-todo::first_test adds_an_item\n\
              FAIL  examples-todo::trace_records a_failed_expect\n"
         );
-        insta::assert_snapshot!(report.text());
+        insta::assert_snapshot!(unix_spelling(&report.text()));
         let json = serde_json::to_value(&report)?;
         assert_eq!(json["schema"], RUN_SCHEMA);
         assert_eq!(json["tests"][1]["passed"], false);

@@ -447,11 +447,13 @@ mod tests {
     #[test]
     fn review_with_nothing_pending_prints_the_header() -> Result<(), CliError> {
         let mut f = Fixture::new(&[("ICEDWRIGHT_OUT_DIR", "/nowhere")]);
+        let root = Path::new("/nowhere").join("snapshots-failed");
         f.term
             .expect_print()
-            .with(eq(
-                "0 changed visual snapshots in /nowhere/snapshots-failed\n\n",
-            ))
+            .with(eq(format!(
+                "0 changed visual snapshots in {}\n\n",
+                root.display()
+            )))
             .times(1)
             .return_const(());
         f.run(Command::Review(ReviewArgs::default()))
@@ -605,7 +607,7 @@ mod tests {
     fn tests_run_watches_the_trace_directory_the_environment_names() -> Result<(), CliError> {
         let mut f = Fixture::new(&[("ICEDWRIGHT_TRACE_DIR", "/traces")]);
         f.fs.expect_files_under()
-            .with(eq(PathBuf::from("/traces")), eq("iwtrace"))
+            .with(eq(std::path::absolute("/traces")?), eq("iwtrace"))
             .times(2)
             .returning(|_, _| Ok(Vec::new()));
         f.cargo.expect_stream().times(1).returning(|_, _, _| Ok(0));
@@ -685,7 +687,7 @@ mod tests {
             .returning(|_| Ok(metadata("/ws/build")));
         f.fs.expect_files_under()
             .with(
-                eq(PathBuf::from("/ws/build/icedwright/traces")),
+                eq(std::path::absolute("/ws/build/icedwright/traces")?),
                 eq("iwtrace"),
             )
             .times(2)
@@ -710,7 +712,10 @@ mod tests {
             }))?;
         let json: serde_json::Value = serde_json::from_str(&text(&out))?;
         assert_eq!(json["count"], 0);
-        assert_eq!(json["root"], "/nowhere/snapshots-failed");
+        assert_eq!(
+            json["root"].as_str().map(Path::new),
+            Some(Path::new("/nowhere/snapshots-failed"))
+        );
         Ok(())
     }
 }
