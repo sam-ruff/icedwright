@@ -33,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Toolchain
-        run: rustup toolchain install stable --profile minimal
+        run: rustup toolchain install stable --profile minimal --component clippy
       - name: Tools
         run: scripts/ci/install-tools.sh cargo-nextest
       - name: Test
@@ -41,6 +41,10 @@ jobs:
           cargo nextest run --locked --workspace --all-features
           cargo test --locked --workspace --all-features --lib
           cargo test --locked --workspace --all-features --doc
+      # New lints show up here before the pin moves; runs even when a test failed.
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
   updated-dependencies:
     name: Latest compatible dependencies

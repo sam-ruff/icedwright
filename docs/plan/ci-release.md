@@ -292,7 +292,7 @@ The job runs on pushes to `main`, by hand, and weekly. It does not run on pull r
 
 Weekly, for the failures that do not come from a commit:
 
-- The `test` job's commands on the newest stable Rust (`cargo +stable`), so a compiler release that breaks the build is seen before the pin is bumped. The compile-fail targets are left out here, because their messages are expected to change with the compiler; they are reblessed when the pin moves.
+- The `test` job's commands on the newest stable Rust (`cargo +stable`), so a compiler release that breaks the build is seen before the pin is bumped. The compile-fail targets are left out here, because their messages are expected to change with the compiler; they are reblessed when the pin moves. Clippy runs there too, with `-D warnings`, so a new lint is fixed before the pin moves rather than in the same change.
 - `cargo update` then the `test` job's commands, so a new iced 0.14.x patch or a dependency's semver-compatible release that breaks icedwright shows up before a user hits it. The updated `Cargo.lock` is uploaded as an artefact, not committed.
 - `cargo deny check advisories` against the current advisory database.
 - lychee with network access over `site-build/`, for external links. On pull requests these are skipped, because a third-party site being down is not a reason to fail a change. Loopback addresses, which only appear as example servers in code samples, and the theme's GitHub edit links, which redirect to sign-in whatever the path and draw GitHub's rate limit with one per page, are excluded.
