@@ -775,9 +775,11 @@ impl<P: TestProgram> Harness<P> {
         Ok(())
     }
 
-    /// Runs `future` on the harness runtime under virtual time.
+    /// Runs `future` on the harness runtime under virtual time, with any blocking work it
+    /// starts free to run.
     pub fn block_on<T>(&mut self, future: impl Future<Output = T>) -> Result<T> {
         let tokio = self.tokio.as_ref().ok_or(HarnessError::Exited)?;
+        let _open = self.blocking.open();
         Ok(tokio.block_on(future))
     }
 }

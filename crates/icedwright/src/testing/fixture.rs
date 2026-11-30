@@ -213,16 +213,24 @@ impl From<FixtureError> for crate::Error {
 #[derive(Debug)]
 pub struct RuntimeRef<'a> {
     runtime: Option<&'a tokio::runtime::Runtime>,
+    blocking: Option<&'a crate::runtime::Blocking>,
 }
 
 impl<'a> RuntimeRef<'a> {
-    pub(crate) fn new(runtime: Option<&'a tokio::runtime::Runtime>) -> Self {
-        Self { runtime }
+    /// `blocking` is the harness's gated blocking work, or `None` for a bare runtime, whose
+    /// blocking work is never gated.
+    pub(crate) fn new(
+        runtime: Option<&'a tokio::runtime::Runtime>,
+        blocking: Option<&'a crate::runtime::Blocking>,
+    ) -> Self {
+        Self { runtime, blocking }
     }
 
-    /// Runs `future` to completion on the runtime.
+    /// Runs `future` to completion on the runtime, with any blocking work it starts free to
+    /// run.
     pub fn block_on<T>(&mut self, future: impl Future<Output = T>) -> crate::Result<T> {
         let runtime = self.runtime.ok_or(crate::HarnessError::Exited)?;
+        let _open = self.blocking.map(crate::runtime::Blocking::open);
         Ok(runtime.block_on(future))
     }
 }
@@ -230,6 +238,6 @@ impl<'a> RuntimeRef<'a> {
 impl<P: TestProgram> Harness<P> {
     /// The harness's runtime with the program type erased, as fixtures receive it.
     pub fn runtime(&mut self) -> RuntimeRef<'_> {
-        RuntimeRef::new(self.tokio.as_ref())
+        RuntimeRef::new(self.tokio.as_ref(), Some(&self.blocking))
     }
 }

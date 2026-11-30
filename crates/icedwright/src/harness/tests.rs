@@ -339,6 +339,39 @@ fn blocking_work_is_done_before_the_turn_after_it_started() -> Result {
     Ok(())
 }
 
+/// `update` calls `spawn_blocking` itself, then a second `update` runs in the same turn. The
+/// job waits for every app call of the turn, so the second update never sees it run.
+#[test]
+fn blocking_work_started_by_update_waits_for_the_turns_app_calls() -> Result {
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let starts = Arc::new(AtomicUsize::new(0));
+    let (shared, counter) = (order.clone(), starts.clone());
+    let boot = move || {
+        let (shared, counter) = (shared.clone(), counter.clone());
+        App {
+            start: Some(Box::new(move || {
+                let call = counter.fetch_add(1, Ordering::SeqCst);
+                shared.lock().unwrap().push(format!("update {call}"));
+                if call == 0 {
+                    let job = shared.clone();
+                    drop(tokio::task::spawn_blocking(move || {
+                        job.lock().unwrap().push("job".to_owned());
+                    }));
+                }
+                Task::none()
+            })),
+            ..App::default()
+        }
+    };
+    let mut h = Harness::new(program(boot, || {
+        Task::batch([Task::done(Message::Start), Task::done(Message::Start)])
+    }))?;
+    h.settle()?;
+    assert_eq!(*order.lock().unwrap(), ["update 0", "update 1", "job"]);
+    assert_eq!(h.blocking.in_flight(), 0);
+    Ok(())
+}
+
 #[test]
 fn the_longest_waits_end_at_the_horizon_instead_of_overflowing() -> Result {
     let mut h = plain(|| after(10, Message::Log("timer".to_owned())))?;

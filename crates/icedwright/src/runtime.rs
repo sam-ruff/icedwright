@@ -61,15 +61,45 @@ impl Signal {
 /// spawning thread before `spawn_blocking` returns, and falls in `on_thread_stop`. With one
 /// thread and no keep-alive, a thread lives exactly while blocking work is queued or running.
 ///
-/// A new blocking thread starts its work only once the runtime round that spawned it has
-/// ended. A job queued behind another runs on the same thread without that gate, so the
-/// harness also waits for the count to reach zero before each turn and each round; together
-/// no round or app call can see blocking work finish, however the OS schedules the threads.
+/// A new blocking thread starts its work only while the gate is open, and the harness opens
+/// it only while it waits for the count to reach zero, which it does before each turn, after
+/// the turn's app calls and before its runtime round, and whenever it waits on owned work.
+/// Work spawned from `update`, `view` or a task's poll therefore waits for the next of those
+/// points, and a job queued behind another runs on the same thread before the wait ends, so
+/// no round or app call can see blocking work run or finish, however the OS schedules the
+/// threads.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Blocking {
     count: Arc<AtomicUsize>,
     signal: Arc<Signal>,
-    in_round: Arc<(Mutex<bool>, Condvar)>,
+    gate: Arc<Gate>,
+}
+
+/// How many holders have the start gate open, and how many threads wait at it.
+#[derive(Debug, Default)]
+struct Gate {
+    state: Mutex<GateState>,
+    changed: Condvar,
+}
+
+#[derive(Debug, Default)]
+struct GateState {
+    openers: usize,
+    parked: usize,
+}
+
+/// Keeps the start gate open until dropped, so an early return never leaves it open.
+#[derive(Debug)]
+#[must_use = "the gate closes again when this is dropped"]
+pub(crate) struct Open {
+    gate: Arc<Gate>,
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        let mut state = lock(&self.gate.state);
+        state.openers = state.openers.saturating_sub(1);
+    }
 }
 
 impl Blocking {
@@ -77,7 +107,24 @@ impl Blocking {
         Self {
             count: Arc::default(),
             signal,
-            in_round: Arc::default(),
+            gate: Arc::default(),
+        }
+    }
+
+    /// Blocking work that starts at once, for a runtime with no app, such as the one fixtures
+    /// of a test without `app` run on, where nothing drains it.
+    pub(crate) fn ungated(signal: Arc<Signal>) -> Self {
+        let gate = Gate {
+            state: Mutex::new(GateState {
+                openers: 1,
+                parked: 0,
+            }),
+            changed: Condvar::new(),
+        };
+        Self {
+            count: Arc::default(),
+            signal,
+            gate: Arc::new(gate),
         }
     }
 
@@ -85,24 +132,28 @@ impl Blocking {
         self.count.load(Ordering::SeqCst)
     }
 
-    /// Runs one runtime round with blocking threads kept from starting until it ends.
-    pub(crate) fn round<T>(&self, round: impl FnOnce() -> T) -> T {
-        let (flag, ended) = &*self.in_round;
-        *lock(flag) = true;
-        let out = round();
-        *lock(flag) = false;
-        ended.notify_all();
-        out
+    /// Lets blocking threads start until the returned guard is dropped.
+    pub(crate) fn open(&self) -> Open {
+        lock(&self.gate.state).openers += 1;
+        self.gate.changed.notify_all();
+        Open {
+            gate: self.gate.clone(),
+        }
     }
 
     fn on_start(&self) -> impl Fn() + Send + Sync + 'static {
-        let in_round = self.in_round.clone();
+        let gate = self.gate.clone();
         move || {
-            let (flag, ended) = &*in_round;
-            let mut running = lock(flag);
-            while *running {
-                running = ended.wait(running).unwrap_or_else(PoisonError::into_inner);
+            let mut state = lock(&gate.state);
+            state.parked += 1;
+            gate.changed.notify_all();
+            while state.openers == 0 {
+                state = gate
+                    .changed
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
             }
+            state.parked = state.parked.saturating_sub(1);
         }
     }
 
@@ -558,6 +609,7 @@ mod tests {
     fn blocking_work_counts_from_the_moment_spawn_blocking_returns() {
         let blocking = Blocking::new(Arc::default());
         let rt = runtime(&blocking);
+        let _open = blocking.open();
         let (release, gate) = std::sync::mpsc::channel::<()>();
         let seen = rt.block_on(async {
             let handle = tokio::task::spawn_blocking(move || {
@@ -581,6 +633,7 @@ mod tests {
     fn two_queued_jobs_keep_the_count_at_one_until_the_second_finishes() {
         let blocking = Blocking::new(Arc::default());
         let rt = runtime(&blocking);
+        let _open = blocking.open();
         let (first_go, first_gate) = std::sync::mpsc::channel::<()>();
         let (second_go, second_gate) = std::sync::mpsc::channel::<()>();
         let order = Arc::new(Mutex::new(Vec::new()));
@@ -678,21 +731,46 @@ mod tests {
         assert!(lock(&book).foreign.is_empty());
     }
 
+    /// Blocks until `count` threads wait at the gate, or 15 s pass; returns how many do.
+    fn parked(blocking: &Blocking, count: usize) -> usize {
+        let gate = &blocking.gate;
+        let state = lock(&gate.state);
+        let (state, _) = gate
+            .changed
+            .wait_timeout_while(state, Duration::from_secs(15), |state| state.parked < count)
+            .unwrap_or_else(PoisonError::into_inner);
+        state.parked
+    }
+
+    /// The spawn is made outside any runtime round, as `update` makes one, and the job is
+    /// seen waiting at the gate rather than running.
     #[test]
-    fn blocking_work_starts_only_after_the_round_that_spawned_it() {
+    fn blocking_work_spawned_outside_a_round_waits_until_the_gate_opens() {
         let blocking = Blocking::new(Arc::default());
         let rt = runtime(&blocking);
         let ran = Arc::new(AtomicUsize::new(0));
         let job = ran.clone();
-        let handle = blocking.round(|| {
+        let handle = {
             let _entered = rt.enter();
-            let handle = tokio::task::spawn_blocking(move || job.fetch_add(1, Ordering::SeqCst));
-            rt.block_on(tokio::task::yield_now());
-            assert_eq!(ran.load(Ordering::SeqCst), 0);
-            handle
-        });
+            tokio::task::spawn_blocking(move || job.fetch_add(1, Ordering::SeqCst))
+        };
+        rt.block_on(tokio::task::yield_now());
+        assert_eq!(parked(&blocking, 1), 1);
+        assert_eq!(ran.load(Ordering::SeqCst), 0);
+        let open = blocking.open();
         assert_eq!(rt.block_on(handle).unwrap(), 0);
+        drop(open);
         assert_eq!(ran.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn an_ungated_runtime_runs_blocking_work_at_once() {
+        let blocking = Blocking::ungated(Arc::default());
+        let rt = runtime(&blocking);
+        let done = rt
+            .block_on(async { tokio::task::spawn_blocking(|| 7).await })
+            .unwrap();
+        assert_eq!(done, 7);
     }
 
     #[test]
