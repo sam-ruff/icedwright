@@ -191,7 +191,7 @@ pub fn program(services: Services, start: StartMode) -> impl TestProgram<State =
 
 ## Output paths
 
-Everything icedwright writes goes under one directory, `target/icedwright/` by default (found through `CARGO_TARGET_DIR`, or the `target` directory above `CARGO_MANIFEST_DIR`), overridden with `ICEDWRIGHT_OUT_DIR`:
+Everything icedwright writes goes under one directory, `target/icedwright/` by default (found through `CARGO_TARGET_DIR`; otherwise the harness uses the target directory its test binary was built into and `cargo icedwright` asks `cargo metadata` for `target_directory`, so both follow `build.target-dir`), overridden with `ICEDWRIGHT_OUT_DIR`:
 
 ```text
 <out>/traces/<crate>/<module path>/<test name>.iwtrace

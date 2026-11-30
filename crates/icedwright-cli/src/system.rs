@@ -113,23 +113,32 @@ impl Env {
     }
 
     /// Where icedwright writes: `ICEDWRIGHT_OUT_DIR`, else `icedwright` under
-    /// `CARGO_TARGET_DIR`, else `target/icedwright`.
+    /// [`Env::target_dir`].
     #[must_use]
-    pub fn out_dir(&self) -> PathBuf {
+    pub fn out_dir(&self, cargo: &dyn Cargo) -> PathBuf {
         if let Some(dir) = self.get("ICEDWRIGHT_OUT_DIR") {
             return PathBuf::from(dir);
         }
-        let target = self.get("CARGO_TARGET_DIR").unwrap_or("target");
-        Path::new(target).join("icedwright")
+        self.target_dir(cargo).join("icedwright")
+    }
+
+    /// The workspace's target directory: `CARGO_TARGET_DIR`, else the one `cargo metadata`
+    /// reports, which follows `build.target-dir`, else `target`.
+    #[must_use]
+    pub fn target_dir(&self, cargo: &dyn Cargo) -> PathBuf {
+        if let Some(dir) = self.get("CARGO_TARGET_DIR") {
+            return PathBuf::from(dir);
+        }
+        metadata_target_dir(cargo).unwrap_or_else(|| PathBuf::from("target"))
     }
 
     /// Where test runs write traces: `ICEDWRIGHT_TRACE_DIR`, else `traces` under
     /// [`Env::out_dir`].
     #[must_use]
-    pub fn traces_dir(&self) -> PathBuf {
+    pub fn traces_dir(&self, cargo: &dyn Cargo) -> PathBuf {
         match self.get("ICEDWRIGHT_TRACE_DIR") {
             Some(dir) => PathBuf::from(dir),
-            None => self.out_dir().join("traces"),
+            None => self.out_dir(cargo).join("traces"),
         }
     }
 
@@ -138,6 +147,20 @@ impl Env {
     pub fn studio(&self) -> PathBuf {
         PathBuf::from(self.get("ICEDWRIGHT_STUDIO").unwrap_or("icedwright-studio"))
     }
+}
+
+#[derive(serde::Deserialize)]
+struct Metadata {
+    target_directory: PathBuf,
+}
+
+/// The target directory `cargo metadata` reports, `None` when cargo cannot say, such as
+/// outside a workspace.
+fn metadata_target_dir(cargo: &dyn Cargo) -> Option<PathBuf> {
+    let args = ["metadata", "--format-version", "1", "--no-deps"].map(str::to_owned);
+    let output = cargo.output(&args).ok().filter(|output| output.code == 0)?;
+    let metadata: Metadata = serde_json::from_slice(&output.stdout).ok()?;
+    Some(metadata.target_directory)
 }
 
 /// The real file system.
@@ -311,11 +334,41 @@ mod tests {
         Env::from_vars(vars.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())))
     }
 
+    /// Cargo that answers `cargo metadata` with `reply` and is asked nothing else.
+    fn cargo(reply: io::Result<Captured>) -> MockCargo {
+        let mut cargo = MockCargo::new();
+        let reply = std::sync::Mutex::new(Some(reply));
+        cargo
+            .expect_output()
+            .withf(|args| args == ["metadata", "--format-version", "1", "--no-deps"])
+            .returning(move |_| {
+                reply
+                    .lock()
+                    .ok()
+                    .and_then(|mut reply| reply.take())
+                    .unwrap_or_else(|| Err(io::ErrorKind::Other.into()))
+            });
+        cargo
+    }
+
+    fn metadata(stdout: &str) -> io::Result<Captured> {
+        Ok(Captured {
+            code: 0,
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: String::new(),
+        })
+    }
+
+    fn unused_cargo() -> MockCargo {
+        let mut cargo = MockCargo::new();
+        cargo.expect_output().never();
+        cargo
+    }
+
     #[test]
     fn the_out_dir_follows_the_documented_order() {
-        assert_eq!(env(&[]).out_dir(), PathBuf::from("target/icedwright"));
         assert_eq!(
-            env(&[("CARGO_TARGET_DIR", "/build")]).out_dir(),
+            env(&[("CARGO_TARGET_DIR", "/build")]).out_dir(&unused_cargo()),
             PathBuf::from("/build/icedwright")
         );
         assert_eq!(
@@ -323,23 +376,41 @@ mod tests {
                 ("CARGO_TARGET_DIR", "/build"),
                 ("ICEDWRIGHT_OUT_DIR", "/out")
             ])
-            .out_dir(),
+            .out_dir(&unused_cargo()),
             PathBuf::from("/out")
         );
         assert_eq!(
-            env(&[("ICEDWRIGHT_OUT_DIR", "")]).out_dir(),
-            PathBuf::from("target/icedwright")
+            env(&[("ICEDWRIGHT_OUT_DIR", "")])
+                .out_dir(&cargo(metadata(r#"{"target_directory":"/ws/out"}"#))),
+            PathBuf::from("/ws/out/icedwright")
         );
+    }
+
+    #[test]
+    fn the_target_dir_falls_back_to_target_when_cargo_cannot_say() {
+        let answers = [
+            Err(io::ErrorKind::NotFound.into()),
+            Ok(Captured {
+                code: 101,
+                stdout: Vec::new(),
+                stderr: "could not find `Cargo.toml`".to_owned(),
+            }),
+            metadata("not json"),
+            metadata(r#"{"packages":[]}"#),
+        ];
+        for answer in answers {
+            assert_eq!(env(&[]).target_dir(&cargo(answer)), PathBuf::from("target"));
+        }
     }
 
     #[test]
     fn traces_go_where_the_harness_writes_them() {
         assert_eq!(
-            env(&[]).traces_dir(),
-            PathBuf::from("target/icedwright/traces")
+            env(&[]).traces_dir(&cargo(metadata(r#"{"target_directory":"/ws/out"}"#))),
+            PathBuf::from("/ws/out/icedwright/traces")
         );
         assert_eq!(
-            env(&[("ICEDWRIGHT_OUT_DIR", "/out")]).traces_dir(),
+            env(&[("ICEDWRIGHT_OUT_DIR", "/out")]).traces_dir(&unused_cargo()),
             PathBuf::from("/out/traces")
         );
         assert_eq!(
@@ -347,7 +418,7 @@ mod tests {
                 ("ICEDWRIGHT_OUT_DIR", "/out"),
                 ("ICEDWRIGHT_TRACE_DIR", "/t")
             ])
-            .traces_dir(),
+            .traces_dir(&unused_cargo()),
             PathBuf::from("/t")
         );
     }

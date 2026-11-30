@@ -151,7 +151,7 @@ fn tests_run(args: &TestsRunArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
             chosen
         }
     };
-    let traces_dir = deps.env.traces_dir();
+    let traces_dir = deps.env.traces_dir(deps.cargo);
     let options = RunOptions {
         tests: &tests,
         trace: args.trace,
@@ -164,7 +164,10 @@ fn tests_run(args: &TestsRunArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
 }
 
 fn review_list(args: &ReviewListArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
-    let out = args.out_dir.clone().unwrap_or_else(|| deps.env.out_dir());
+    let out = args
+        .out_dir
+        .clone()
+        .unwrap_or_else(|| deps.env.out_dir(deps.cargo));
     let store = (deps.pending)(&out);
     let report = review::ListReport::new(
         store.as_ref(),
@@ -181,7 +184,7 @@ fn coverage_show(args: &CoverageShowArgs, deps: &mut Deps<'_>) -> Result<(), Cli
         None => args
             .out_dir
             .clone()
-            .unwrap_or_else(|| deps.env.out_dir())
+            .unwrap_or_else(|| deps.env.out_dir(deps.cargo))
             .join("coverage-merged.json"),
     };
     let report = coverage::ShowReport::read(deps.fs, &file)?;
@@ -189,7 +192,10 @@ fn coverage_show(args: &CoverageShowArgs, deps: &mut Deps<'_>) -> Result<(), Cli
 }
 
 fn review_command(args: &ReviewArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
-    let out = args.out_dir.clone().unwrap_or_else(|| deps.env.out_dir());
+    let out = args
+        .out_dir
+        .clone()
+        .unwrap_or_else(|| deps.env.out_dir(deps.cargo));
     if args.studio {
         let studio_args = [
             OsString::from("review"),
@@ -247,7 +253,10 @@ fn run_studio(args: &[OsString], deps: &Deps<'_>) -> Result<(), CliError> {
 }
 
 fn merge_command(args: &MergeArgs, deps: &mut Deps<'_>) -> Result<(), CliError> {
-    let out = args.out_dir.clone().unwrap_or_else(|| deps.env.out_dir());
+    let out = args
+        .out_dir
+        .clone()
+        .unwrap_or_else(|| deps.env.out_dir(deps.cargo));
     let paths = MergePaths {
         files: args.files.clone(),
         coverage_dir: out.join("coverage"),
@@ -619,6 +628,72 @@ mod tests {
         assert!(
             matches!(result, Err(CliError::NotFound(path)) if path == Path::new("/out/coverage-merged.json"))
         );
+    }
+
+    fn metadata(target_directory: &str) -> Captured {
+        Captured {
+            code: 0,
+            stdout: serde_json::json!({ "target_directory": target_directory, "packages": [] })
+                .to_string()
+                .into_bytes(),
+            stderr: String::new(),
+        }
+    }
+
+    #[test]
+    fn the_default_out_dir_is_the_target_directory_cargo_reports() {
+        let mut f = Fixture::new(&[]);
+        f.cargo
+            .expect_output()
+            .withf(|args| args.first().is_some_and(|a| a == "metadata"))
+            .times(1)
+            .returning(|_| Ok(metadata("/ws/build")));
+        f.fs.expect_is_file()
+            .with(eq(PathBuf::from(
+                "/ws/build/icedwright/coverage-merged.json",
+            )))
+            .returning(|_| false);
+        let result = f.run(Command::Coverage(CoverageCommand::Show(
+            CoverageShowArgs::default(),
+        )));
+        assert!(
+            matches!(&result, Err(CliError::NotFound(path)) if path == Path::new("/ws/build/icedwright/coverage-merged.json")),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn cargo_target_dir_wins_over_what_cargo_metadata_reports() {
+        let mut f = Fixture::new(&[("CARGO_TARGET_DIR", "/env")]);
+        f.cargo.expect_output().never();
+        f.fs.expect_is_file().returning(|_| false);
+        let result = f.run(Command::Coverage(CoverageCommand::Show(
+            CoverageShowArgs::default(),
+        )));
+        assert!(
+            matches!(&result, Err(CliError::NotFound(path)) if path == Path::new("/env/icedwright/coverage-merged.json")),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn tests_run_watches_traces_under_the_target_directory_cargo_reports() -> Result<(), CliError> {
+        let mut f = Fixture::new(&[]);
+        f.cargo
+            .expect_output()
+            .withf(|args| args.first().is_some_and(|a| a == "metadata"))
+            .returning(|_| Ok(metadata("/ws/build")));
+        f.fs.expect_files_under()
+            .with(
+                eq(PathBuf::from("/ws/build/icedwright/traces")),
+                eq("iwtrace"),
+            )
+            .times(2)
+            .returning(|_, _| Ok(Vec::new()));
+        f.cargo.expect_stream().times(1).returning(|_, _, _| Ok(0));
+        let out = printed();
+        f.printing(&out)
+            .run(Command::Tests(TestsCommand::Run(TestsRunArgs::default())))
     }
 
     #[test]
