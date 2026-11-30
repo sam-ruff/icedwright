@@ -38,7 +38,7 @@ impl KeyHub {
     }
 
     /// Every key event published from now on, until the stream is dropped.
-    #[must_use]
+    #[must_use = "the stream only hears keys while it is kept and polled"]
     pub fn subscribe(&self) -> BoxStream<subscription::Event> {
         let (sender, receiver) = mpsc::unbounded();
         self.lock().push(sender);
@@ -75,7 +75,7 @@ impl KeyHub {
 /// use `Subscription::run(synthetic_keys)` beside it, to give remote sessions working
 /// shortcuts. Outside a remote session it yields nothing. Keys a client sends through the OS
 /// keyboard reach subscriptions as real input and are not repeated here.
-#[must_use]
+#[must_use = "the stream only hears keys while it is kept and polled"]
 pub fn synthetic_keys() -> BoxStream<subscription::Event> {
     KeyHub::global().subscribe()
 }
