@@ -4,27 +4,27 @@ members = ["crates/*", "examples/*", "xtask"]
 exclude = ["examples/leaky"]
 
 [workspace.package]
-version = "0.0.4"
+version = "0.0.5"
 edition = "2024"
 rust-version = "1.98.1"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/sam-ruff/icedwright"
 
 [workspace.dependencies]
-icedwright-types = { path = "crates/icedwright-types", version = "0.1.1" }
-icedwright-probe-macros = { path = "crates/icedwright-probe-macros", version = "=0.1.1" }
-icedwright-probe = { path = "crates/icedwright-probe", version = "0.1.1" }
-icedwright-protocol = { path = "crates/icedwright-protocol", version = "0.1.1" }
-icedwright-semantics = { path = "crates/icedwright-semantics", version = "=0.0.4" }
-icedwright-locator = { path = "crates/icedwright-locator", version = "=0.0.4" }
-icedwright-trace = { path = "crates/icedwright-trace", version = "=0.0.4" }
-icedwright-check = { path = "crates/icedwright-check", version = "=0.0.4" }
-icedwright-macros = { path = "crates/icedwright-macros", version = "=0.0.4" }
-icedwright = { path = "crates/icedwright", version = "=0.0.4" }
-icedwright-remote = { path = "crates/icedwright-remote", version = "=0.0.4" }
-icedwright-audit = { path = "crates/icedwright-audit", version = "=0.0.4" }
-icedwright-explore = { path = "crates/icedwright-explore", version = "=0.0.4" }
-icedwright-insight = { path = "crates/icedwright-insight", version = "=0.0.4" }
+icedwright-types = { path = "crates/icedwright-types", version = "0.1.2" }
+icedwright-probe-macros = { path = "crates/icedwright-probe-macros", version = "=0.1.2" }
+icedwright-probe = { path = "crates/icedwright-probe", version = "0.1.2" }
+icedwright-protocol = { path = "crates/icedwright-protocol", version = "0.1.2" }
+icedwright-semantics = { path = "crates/icedwright-semantics", version = "=0.0.5" }
+icedwright-locator = { path = "crates/icedwright-locator", version = "=0.0.5" }
+icedwright-trace = { path = "crates/icedwright-trace", version = "=0.0.5" }
+icedwright-check = { path = "crates/icedwright-check", version = "=0.0.5" }
+icedwright-macros = { path = "crates/icedwright-macros", version = "=0.0.5" }
+icedwright = { path = "crates/icedwright", version = "=0.0.5" }
+icedwright-remote = { path = "crates/icedwright-remote", version = "=0.0.5" }
+icedwright-audit = { path = "crates/icedwright-audit", version = "=0.0.5" }
+icedwright-explore = { path = "crates/icedwright-explore", version = "=0.0.5" }
+icedwright-insight = { path = "crates/icedwright-insight", version = "=0.0.5" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
