@@ -347,6 +347,33 @@ fn order_dedupe_and_or() {
     assert!(found(&tree, &get_by_role(role::CheckBox).nth(5)).is_empty());
 }
 
+#[test]
+fn an_or_chained_with_locator_searches_inside_the_outer_matches() {
+    use icedwright_types::Role;
+    let tree = todo();
+    let list = get_by_test_id("todo-list");
+    let inside = list.clone().locator(
+        get_by_role_dyn(Role::CheckBox)
+            .name("Buy milk")
+            .or(get_by_role_dyn(Role::TextBox)),
+    );
+    assert_eq!(found(&tree, &inside), ["Buy milk"]);
+    let nested =
+        list.clone()
+            .locator(get_by_role_dyn(Role::CheckBox).name("Nowhere").or(
+                get_by_role_dyn(Role::TextBox).or(get_by_role_dyn(Role::Button).name("Delete all")),
+            ));
+    assert_eq!(found(&tree, &nested), ["Delete all"]);
+    let deeper = page().locator(list.locator(
+        get_by_role_dyn(Role::TextBox).or(get_by_role_dyn(Role::CheckBox).name("Walk the dog")),
+    ));
+    assert_eq!(found(&tree, &deeper), ["Walk the dog"]);
+    for locator in [inside, nested] {
+        let printed: Locator = locator.to_string().parse().unwrap();
+        assert_eq!(found(&tree, &printed), found(&tree, &locator), "{locator}");
+    }
+}
+
 fn boxes(rects: &[(&str, f32, f32, f32, f32)]) -> SemanticTree {
     let mut builder = TreeBuilder::window("Layout");
     for (name, x, y, w, h) in rects {
