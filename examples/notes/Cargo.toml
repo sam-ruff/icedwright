@@ -21,7 +21,7 @@ remote = ["icedwright-probe/remote"]
 
 [dependencies]
 iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland"] }
-iced-cube = { version = "0.0.18", default-features = false, features = ["selectable-text"] }
+iced-cube = { version = "0.0.23", default-features = false, features = ["selectable-text"] }
 icedwright-probe.workspace = true
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
