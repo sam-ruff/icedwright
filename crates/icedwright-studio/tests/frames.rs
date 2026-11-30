@@ -77,7 +77,7 @@ impl Session {
     fn chunks(self) -> usize {
         match self {
             Session::TodoLong => 4,
-            Session::ZooForms => 2,
+            Session::ZooForms | Session::Motion => 2,
             _ => 1,
         }
     }
@@ -476,9 +476,12 @@ walks! {
     zoo_list_1: ZooForms List 1;
     zoo_filmstrip_0: ZooForms Filmstrip 0;
     zoo_filmstrip_1: ZooForms Filmstrip 1;
-    motion_keys: Motion Keys 0;
-    motion_list: Motion List 0;
-    motion_filmstrip: Motion Filmstrip 0;
+    motion_keys_0: Motion Keys 0;
+    motion_keys_1: Motion Keys 1;
+    motion_list_0: Motion List 0;
+    motion_list_1: Motion List 1;
+    motion_filmstrip_0: Motion Filmstrip 0;
+    motion_filmstrip_1: Motion Filmstrip 1;
     windows_keys: Windows Keys 0;
     windows_list: Windows List 0;
     windows_filmstrip: Windows Filmstrip 0;

@@ -181,6 +181,26 @@ impl FromStr for Locator<AnyRole> {
     }
 }
 
+/// `steps` as they read once appended to `outer`. The other side of an `or` searches from
+/// where its run began, which after appending is the whole tree, so each one, at any depth
+/// of `or`, is given `outer` first to keep it inside the outer matches.
+fn scope_ors(steps: Vec<Step>, outer: &[Step]) -> Vec<Step> {
+    if outer.is_empty() {
+        return steps;
+    }
+    steps
+        .into_iter()
+        .map(|step| {
+            let Step::Or(other) = step else {
+                return step;
+            };
+            let mut scoped = outer.to_vec();
+            scoped.extend(scope_ors(other.steps, outer));
+            Step::Or(Locator::from_steps(scoped))
+        })
+        .collect()
+}
+
 fn scope<R: RoleKind>(engine: Engine) -> Locator<R> {
     Locator::from_steps(vec![Step::Scope(ScopeStep::new(engine))])
 }
@@ -840,7 +860,8 @@ pub trait Scope: Sized {
     fn locator<R2: RoleKind>(self, inner: impl IntoLocator<R2>) -> Self::With<R2> {
         let inner = inner.into_locator();
         self.map_locator(|mut l| {
-            l.steps.extend(inner.steps);
+            let scoped = scope_ors(inner.steps, &l.steps);
+            l.steps.extend(scoped);
             l.retype()
         })
     }

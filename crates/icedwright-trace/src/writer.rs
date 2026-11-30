@@ -544,7 +544,8 @@ impl StepBuilder<'_> {
         let keeps_frames = match writer.policy {
             FramePolicy::None => false,
             FramePolicy::EveryStep => true,
-            FramePolicy::ActionsOnly => self.kind.is_action(),
+            // A failing step keeps what it saw, so the cap protects it like any failure.
+            FramePolicy::ActionsOnly => self.kind.is_action() || outcome.is_failure(),
         };
         let (frame_before, before_from) = if keeps_frames {
             writer.latest_stored()

@@ -69,6 +69,16 @@ Every mistake icedwright rejects at compile time has a case file in its crate's 
 --8<-- "icedwright/tests/compile_fail/fixture_deps_not_fixture.stderr"
 ```
 
+### `icedwright`: `hang_after_zero`
+
+```rust
+--8<-- "icedwright/tests/compile_fail/hang_after_zero.rs"
+```
+
+```text
+--8<-- "icedwright/tests/compile_fail/hang_after_zero.stderr"
+```
+
 ### `icedwright`: `into_role_on_typed_handle`
 
 ```rust
@@ -107,6 +117,16 @@ Every mistake icedwright rejects at compile time has a case file in its crate's 
 
 ```text
 --8<-- "icedwright/tests/compile_fail/mount_wrong_message.stderr"
+```
+
+### `icedwright`: `mouse_click_with_locator_options`
+
+```rust
+--8<-- "icedwright/tests/compile_fail/mouse_click_with_locator_options.rs"
+```
+
+```text
+--8<-- "icedwright/tests/compile_fail/mouse_click_with_locator_options.stderr"
 ```
 
 ### `icedwright`: `raw_scale_factor`
@@ -487,6 +507,16 @@ Every mistake icedwright rejects at compile time has a case file in its crate's 
 
 ```text
 --8<-- "icedwright-macros/tests/compile_fail/chord_unknown_key.stderr"
+```
+
+### `icedwright-macros`: `chord_wrong_literal`
+
+```rust
+--8<-- "icedwright-macros/tests/compile_fail/chord_wrong_literal.rs"
+```
+
+```text
+--8<-- "icedwright-macros/tests/compile_fail/chord_wrong_literal.stderr"
 ```
 
 ### `icedwright-macros`: `sel_syntax_error`

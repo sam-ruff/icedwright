@@ -1,0 +1,29 @@
+error: a character key is written as a string, such as `"é"`, not as the char literal `'é'`
+  --> tests/compile_fail/chord_wrong_literal.rs:21:27
+   |
+21 |     let _ = chord!(Ctrl + 'é');
+   |                           ^^^
+
+error: a raw string is not accepted in a chord; write the character as an ordinary string, such as `"é"`
+  --> tests/compile_fail/chord_wrong_literal.rs:22:27
+   |
+22 |     let _ = chord!(Ctrl + r"é");
+   |                           ^^^^
+
+error: a raw string is not accepted in a chord; write the character as an ordinary string, such as `"é"`
+  --> tests/compile_fail/chord_wrong_literal.rs:23:27
+   |
+23 |     let _ = chord!(Ctrl + r#"é"#);
+   |                           ^^^^^^
+
+error: `b"a"` is not a key; write a character key as a string, such as `"a"`
+  --> tests/compile_fail/chord_wrong_literal.rs:24:27
+   |
+24 |     let _ = chord!(Ctrl + b"a");
+   |                           ^^^^
+
+error: a character key is written as a string, such as `"a"`, not as the char literal `'a'`
+  --> tests/compile_fail/chord_wrong_literal.rs:25:24
+   |
+25 |     let _ = keystroke!('a');
+   |                        ^^^

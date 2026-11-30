@@ -202,7 +202,8 @@ fn batches(
     let mut pointer = from.map(Logical);
     let mut out = Vec::new();
     for gesture in gestures {
-        for batch in gesture_events(gesture, pointer, &config.layout) {
+        // The remote client has no way to hold a key between calls, so nothing is held.
+        for batch in gesture_events(gesture, pointer, ModifierSet::NONE, &config.layout) {
             let mut wire = Vec::with_capacity(batch.len());
             for event in &batch {
                 let Some(converted) = to_wire(event) else {

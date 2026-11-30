@@ -339,6 +339,39 @@ fn blocking_work_is_done_before_the_turn_after_it_started() -> Result {
     Ok(())
 }
 
+/// `update` calls `spawn_blocking` itself, then a second `update` runs in the same turn. The
+/// job waits for every app call of the turn, so the second update never sees it run.
+#[test]
+fn blocking_work_started_by_update_waits_for_the_turns_app_calls() -> Result {
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let starts = Arc::new(AtomicUsize::new(0));
+    let (shared, counter) = (order.clone(), starts.clone());
+    let boot = move || {
+        let (shared, counter) = (shared.clone(), counter.clone());
+        App {
+            start: Some(Box::new(move || {
+                let call = counter.fetch_add(1, Ordering::SeqCst);
+                shared.lock().unwrap().push(format!("update {call}"));
+                if call == 0 {
+                    let job = shared.clone();
+                    drop(tokio::task::spawn_blocking(move || {
+                        job.lock().unwrap().push("job".to_owned());
+                    }));
+                }
+                Task::none()
+            })),
+            ..App::default()
+        }
+    };
+    let mut h = Harness::new(program(boot, || {
+        Task::batch([Task::done(Message::Start), Task::done(Message::Start)])
+    }))?;
+    h.settle()?;
+    assert_eq!(*order.lock().unwrap(), ["update 0", "update 1", "job"]);
+    assert_eq!(h.blocking.in_flight(), 0);
+    Ok(())
+}
+
 #[test]
 fn the_longest_waits_end_at_the_horizon_instead_of_overflowing() -> Result {
     let mut h = plain(|| after(10, Message::Log("timer".to_owned())))?;
@@ -349,8 +382,7 @@ fn the_longest_waits_end_at_the_horizon_instead_of_overflowing() -> Result {
     assert_eq!(log(&h), vec!["timer"]);
     assert!(waited.at > at(10));
     h.advance(VirtualDuration::MAX)?;
-    let began = h.real_now();
-    let _ = h.wait(VirtualInstant::__from_offset(VirtualDuration::MAX), began)?;
+    let _ = h.wait(VirtualInstant::__from_offset(VirtualDuration::MAX))?;
     Ok(())
 }
 
@@ -481,8 +513,7 @@ fn a_wait_does_not_end_at_a_widget_timer_that_changed_nothing() -> Result {
     let mut h = Harness::new(program(boot, Task::none))?;
     let count = redraws.load(Ordering::SeqCst);
     let deadline = at(1200);
-    let began = h.real_now();
-    let waited = h.wait(deadline, began)?;
+    let waited = h.wait(deadline)?;
     assert_eq!(
         waited.at, deadline,
         "the caret-like timers at 500 and 1000 ms were passed"
@@ -501,8 +532,7 @@ fn a_widget_timer_before_a_pending_frame_does_not_take_its_place() -> Result {
     let mut h = Harness::new(program(boot, Task::none))?;
     h.dispatch(Message::Log("changed".to_owned()))?;
     let generation = h.generation();
-    let began = h.real_now();
-    let waited = h.wait(at(40), began)?;
+    let waited = h.wait(at(40))?;
     let boundary = crate::time::next_frame_boundary(at(0), h.frame_interval());
     assert!(
         waited.at >= boundary && waited.at < at(20),
@@ -709,7 +739,9 @@ fn a_declared_delivery_is_waited_for() -> Result {
     let (key, sender) = fed();
     let mut h = Harness::builder(fed_program(key))
         .external_source(ExternalSource::Subscriptions)
-        .hang_after(crate::config::HangAfter::After(Duration::from_secs(15)))
+        .hang_after(crate::config::HangAfter::After(
+            crate::config::HangWindow::from_secs(std::num::NonZeroU64::new(15).unwrap()),
+        ))
         .build()?;
     let thread = std::thread::spawn(move || sender.unbounded_send(7).is_ok());
     let deadline = h.now() + VirtualDuration::from_secs(5);
@@ -752,7 +784,7 @@ fn a_wait_on_a_silent_declared_source_ends_at_the_fixed_ceiling() -> Result {
     );
     assert_eq!(h.now(), deadline);
     let began = h.real_now();
-    let waited = h.wait(deadline, began)?;
+    let waited = h.wait(deadline)?;
     assert!(!waited.ceiling_reached);
     assert_eq!(waited.external, vec!["subscriptions".to_owned()]);
     let waited = h.wait_external(began)?;
@@ -1164,5 +1196,58 @@ fn a_message_at_an_instant_already_drawn_asks_for_the_next_frame() -> Result {
     let boundaries: Vec<VirtualInstant> =
         (1..=4).map(|n| started + h.frame_interval() * n).collect();
     assert_eq!(frames, boundaries);
+    Ok(())
+}
+
+static DEBUG_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+/// A message whose `Debug` text is large and counted.
+#[derive(Clone)]
+struct Payload(u32);
+
+impl std::fmt::Debug for Payload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        DEBUG_CALLS.fetch_add(1, Ordering::SeqCst);
+        write!(f, "Payload({}, {})", self.0, "x".repeat(64 * 1024))
+    }
+}
+
+/// A task that produces `next` and then stays alive.
+fn produce(next: u32) -> Task<Payload> {
+    use iced::futures::StreamExt;
+    let stream = iced::futures::stream::once(std::future::ready(Payload(next)))
+        .chain(iced::futures::stream::pending());
+    Task::run(stream, |payload| payload)
+}
+
+/// Five messages, each from a task that stays alive, so every turn after the first sees
+/// several tasks that hold a large message's text.
+#[test]
+fn task_records_share_message_text_instead_of_copying_it() -> Result {
+    fn update(seen: &mut u32, Payload(n): Payload) -> Task<Payload> {
+        *seen = n;
+        if n < 5 { produce(n + 1) } else { Task::none() }
+    }
+    fn view(seen: &u32) -> Element<'_, Payload> {
+        text(seen.to_string()).into()
+    }
+    DEBUG_CALLS.store(0, Ordering::SeqCst);
+    let program = iced::application(|| (0, produce(1)), update, view).theme(Theme::Light);
+    let mut h = Harness::new(program)?;
+    h.settle()?;
+    assert_eq!(*h.state(), 5);
+    assert_eq!(DEBUG_CALLS.load(Ordering::SeqCst), 5, "once per message");
+    let (first, second) = (h.task_infos(), h.task_infos());
+    assert_eq!(first.len(), second.len());
+    let mut produced = 0;
+    for (a, b) in first.iter().zip(&second) {
+        assert!(std::ptr::eq(a.spawn(), b.spawn()), "{a:?}");
+        if !a.produced().is_empty() {
+            produced += 1;
+            assert!(std::ptr::eq(a.produced(), b.produced()), "{a:?}");
+        }
+    }
+    assert_eq!(produced, 5);
+    assert_eq!(DEBUG_CALLS.load(Ordering::SeqCst), 5);
     Ok(())
 }

@@ -114,6 +114,51 @@ impl Click {
     }
 }
 
+/// How [`Mouse::click`](super::Mouse::click) presses at a window point. It has no target, so
+/// none of the locator options (checks, trial, force, timeout, position) apply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub struct MouseClick {
+    pub(crate) button: mouse::Button,
+    pub(crate) count: ClickCount,
+    pub(crate) modifiers: ModifierSet,
+}
+
+impl Default for MouseClick {
+    fn default() -> Self {
+        Self {
+            button: mouse::Button::Left,
+            count: ClickCount::Single,
+            modifiers: ModifierSet::NONE,
+        }
+    }
+}
+
+impl MouseClick {
+    /// A single left click.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The mouse button.
+    pub fn button(mut self, button: mouse::Button) -> Self {
+        self.button = button;
+        self
+    }
+
+    /// How many presses.
+    pub fn count(mut self, count: ClickCount) -> Self {
+        self.count = count;
+        self
+    }
+
+    /// Modifiers held for the whole click, on top of any held with `Keyboard::down`.
+    pub fn modifiers(mut self, modifiers: ModifierSet) -> Self {
+        self.modifiers = modifiers;
+        self
+    }
+}
+
 /// How a hover is sent.
 #[derive(Debug, Clone, PartialEq)]
 #[must_use]

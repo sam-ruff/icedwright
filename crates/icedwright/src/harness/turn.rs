@@ -142,6 +142,7 @@ impl<P: TestProgram> Harness<P> {
     /// Blocks until blocking work or a declared one-shot reports, failing if nothing
     /// progresses for the hang window.
     fn wait_owned_work(&mut self, seen: u64) -> Result {
+        let _open = self.blocking.open();
         let mut seen = seen;
         loop {
             let external = self.control.borrow().external_in_flight().len();
@@ -165,10 +166,11 @@ impl<P: TestProgram> Harness<P> {
         }
     }
 
-    /// Waits until no blocking work is in flight, failing if nothing progresses for the hang
-    /// window. A job queued behind another runs on the same thread without passing the
-    /// thread's start gate, so this is what keeps every job apart from app code and rounds.
+    /// Opens the blocking threads' start gate and waits until no blocking work is in flight,
+    /// failing if nothing progresses for the hang window. This is the only place blocking
+    /// work spawned by app code runs, so it never runs beside app code or a round.
     pub(crate) fn drain_blocking(&mut self) -> Result {
+        let _open = self.blocking.open();
         let mut seen = self.signal.generation();
         while self.blocking.in_flight() > 0 {
             let now = self.signal.wait_past(seen, RECHECK);
@@ -227,16 +229,14 @@ impl<P: TestProgram> Harness<P> {
         if worked {
             self.generation += 1;
         }
-        // `update` or `view` may have started blocking work, which must not run beside the
-        // round.
+        // Blocking work `update` or `view` started has waited at the gate; it runs now, after
+        // every app call of the turn and before the round.
         self.drain_blocking()?;
         let polls = lock(&self.book).polls;
         self.executor.hub().deliver_held();
         if let Some(tokio) = &self.tokio {
-            self.blocking.round(|| {
-                crate::watchdog::app_call("a task's poll", || {
-                    tokio.block_on(tokio::task::yield_now());
-                });
+            crate::watchdog::app_call("a task's poll", || {
+                tokio.block_on(tokio::task::yield_now());
             });
         }
         if lock(&self.book).polls != polls {
@@ -456,7 +456,7 @@ impl<P: TestProgram> Harness<P> {
             if let MessageOrigin::Task(id) = origin
                 && let Some(task) = lock(&self.book).tasks.get_mut(&id)
             {
-                task.produced.push(record.debug.clone());
+                Arc::make_mut(&mut task.produced).push(record.debug.clone());
             }
             let held = self.rules.borrow().holds_unnamed(&message);
             let spawn = Spawn::Update {
@@ -1126,8 +1126,20 @@ impl<P: TestProgram> Harness<P> {
         }
     }
 
-    /// Advances to the next frame boundary and delivers a frame to every window.
+    /// Advances to the next frame boundary and delivers a frame to every window. Traced as an
+    /// advance.
+    #[track_caller]
     pub fn next_frame(&mut self) -> Result {
+        let by = crate::time::next_frame_boundary(self.now(), self.frame_interval)
+            .duration_since(self.now());
+        self.step(
+            || icedwright_trace::StepKind::Advance { by },
+            Self::next_frame_inner,
+        )
+    }
+
+    /// [`Harness::next_frame`] inside an action or wait that is already the step.
+    pub(crate) fn next_frame_inner(&mut self) -> Result {
         let target = crate::time::next_frame_boundary(self.now(), self.frame_interval);
         self.advance_to_inner(target)?;
         if self.broadcast_at != Some(self.now()) {
@@ -1188,11 +1200,7 @@ impl<P: TestProgram> Harness<P> {
     /// change or `deadline` passes, on virtual time, whether or not external sources are
     /// declared. `external` lists the declared sources still live when it returns, which
     /// [`Harness::wait_external`] can then block on.
-    pub fn wait(
-        &mut self,
-        deadline: VirtualInstant,
-        _began: std::time::Instant,
-    ) -> Result<Waited<VirtualInstant>> {
+    pub fn wait(&mut self, deadline: VirtualInstant) -> Result<Waited<VirtualInstant>> {
         let deadline = deadline.min(VirtualClock::horizon());
         self.run_until_settled()?;
         let work_before = self.last_work_at;
@@ -1403,7 +1411,7 @@ impl<P: TestProgram> Harness<P> {
         self.external_sources
             .contains(&ExternalSource::Subscriptions)
             && lock(&self.book).tasks.values().any(|record| {
-                record.spawn == Spawn::Subscription
+                *record.spawn == Spawn::Subscription
                     && matches!(record.state, TaskState::Pending | TaskState::Held)
             })
     }
@@ -1464,7 +1472,7 @@ impl<P: TestProgram> Harness<P> {
             .contains(&ExternalSource::Subscriptions)
         {
             live.extend(lock(&self.book).tasks.iter().filter_map(|(id, record)| {
-                (record.spawn == Spawn::Subscription && record.state == TaskState::Pending)
+                (*record.spawn == Spawn::Subscription && record.state == TaskState::Pending)
                     .then_some(*id)
             }));
         }
@@ -1486,6 +1494,6 @@ impl<P: TestProgram> Harness<P> {
             && lock(&self.book)
                 .tasks
                 .get(&task)
-                .is_some_and(|record| record.spawn == Spawn::Subscription)
+                .is_some_and(|record| *record.spawn == Spawn::Subscription)
     }
 }

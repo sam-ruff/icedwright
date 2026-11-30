@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use iced_core::mouse::Interaction;
-use icedwright_check::Rgba;
-use icedwright_semantics::{SemanticTree, TreeBuilder, WindowId};
-use icedwright_types::{Frame, Logical, Point, Rect, role};
+use icedwright_check::{LayerCursors, Rgba};
+use icedwright_semantics::{Layer, SemanticTree, TreeBuilder, WindowId};
+use icedwright_types::{CursorSeen, Frame, Logical, Point, Rect, role};
 
 use super::{TestResult, frame, rect, window};
 use crate::drive::{AuditDriver, record};
@@ -139,6 +139,16 @@ impl AuditDriver for FakeApp {
         } else {
             Interaction::None
         })
+    }
+
+    fn layer_readings(
+        &mut self,
+        _window: WindowId,
+        at: Logical<Point>,
+    ) -> Result<LayerCursors, AuditError> {
+        self.log.push(format!("layers at {},{}", at.0.x, at.0.y));
+        self.move_pointer(Some(at));
+        Ok(LayerCursors::new().with(Layer::Base, CursorSeen::Unavailable))
     }
 
     fn put_pointer(
@@ -302,6 +312,33 @@ fn a_probe_that_causes_nothing_lists_nothing() -> TestResult {
         !report.to_string().contains("pointer probe caused"),
         "{report}"
     );
+    Ok(())
+}
+
+#[test]
+fn layer_readings_are_taken_over_the_focused_node_and_the_pointer_put_back() -> TestResult {
+    let mut app = FakeApp::new(true, true, None);
+    app.tree = Arc::new(
+        TreeBuilder::window("Fake")
+            .child(role::TextBox, "Name", |t| {
+                t.focused(true).bounds(10.0, 40.0, 100.0, 20.0)
+            })
+            .build(),
+    );
+    let recording = record(&mut app, &[Needs::LayerReadings])?;
+    assert_eq!(
+        recording.cursors,
+        Some(LayerCursors::new().with(Layer::Base, CursorSeen::Unavailable))
+    );
+    assert_eq!(app.log, ["layers at 60,50", "put_pointer"]);
+    assert_eq!(app.pointer, Some(Logical(Point::new(5.0, 5.0))));
+    let report = recording.evaluate(&Audit::wcag22_aa().only(&[Rule::FocusNotObscured]))?;
+    assert_eq!(report.findings.len(), 1, "{report}");
+
+    let mut unfocused = FakeApp::new(true, true, None);
+    let recording = record(&mut unfocused, &[Needs::LayerReadings])?;
+    assert_eq!(recording.cursors, Some(LayerCursors::new()));
+    assert!(unfocused.log.is_empty(), "{:?}", unfocused.log);
     Ok(())
 }
 

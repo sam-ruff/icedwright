@@ -349,6 +349,8 @@ Blobs are named by their blake3 hash, so an unchanged tree or frame is stored on
 
 The default cap is 64 MiB per file (`ICEDWRIGHT_TRACE_MAX_MB`). When the encoded size would pass it, the writer drops frames in this order until it fits: frames of steps whose tree did not change, then every other frame of the remaining run, keeping the first step, the last step, the failing step and the step before it. Dropped frames leave their `BlobRef` as `None` and the meta counts them. The choice depends only on sizes, so it is the same in every run. Trees and steps are never dropped.
 
+Under `FramePolicy::ActionsOnly` a failing step keeps frames as an action does, so the frame it saw is its protected frame before, rather than an unprotected frame of some earlier action.
+
 Precisely: a frame is identified by the step that produced it (or the boot render), and a step's frame after is the next step's frame before, so dropping a frame clears both slots. A step that drew nothing new has the frame it started from as its frame after, identified by the same producer, so every step that keeps frames has both until the cap drops one. A protected step (the first, the last, every failing step and the step before each) keeps both its frames. The order lists every unprotected frame: first those produced by steps whose tree did not change, in step order; then, of the rest, the ones at odd positions, pass after pass over what remains, until one is left, which goes last. The writer renders the archive exactly and drops the shortest prefix of that order that fits, found by binary search over the prefix length; if even dropping every listed frame does not fit, it writes that anyway.
 
 ### Retention

@@ -571,24 +571,45 @@ impl SemanticTree {
     /// Each node appears once.
     pub fn descendants(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
         let mut seen = vec![false; self.nodes.len()];
-        if let Some(flag) = seen.get_mut(id.index()) {
-            *flag = true;
-        }
         let mut stack: Vec<NodeId> = self.next_level(id).rev().collect();
-        std::iter::from_fn(move || {
-            while let Some(next) = stack.pop() {
-                let Some(flag) = seen.get_mut(next.index()) else {
-                    continue;
-                };
-                if *flag {
-                    continue;
-                }
-                *flag = true;
-                stack.extend(self.next_level(next).rev());
-                return Some(next);
+        std::iter::from_fn(move || self.next_unseen(id, &mut stack, &mut seen))
+    }
+
+    /// Like [`descendants`](Self::descendants), with `seen`, one flag per node, shared
+    /// between calls: a node already marked is neither yielded nor walked into, since its own
+    /// descendants were walked when it was marked. Walking from several starts this way
+    /// visits each node once and allocates no flags of its own.
+    pub fn descendants_unseen<'a>(
+        &'a self,
+        id: NodeId,
+        seen: &'a mut [bool],
+    ) -> impl Iterator<Item = NodeId> + 'a {
+        let mut stack: Vec<NodeId> = self.next_level(id).rev().collect();
+        std::iter::from_fn(move || self.next_unseen(id, &mut stack, seen))
+    }
+
+    /// The next node of a depth-first walk below `start`, marking it in `seen`.
+    fn next_unseen(
+        &self,
+        start: NodeId,
+        stack: &mut Vec<NodeId>,
+        seen: &mut [bool],
+    ) -> Option<NodeId> {
+        while let Some(next) = stack.pop() {
+            if next == start {
+                continue;
             }
-            None
-        })
+            let Some(flag) = seen.get_mut(next.index()) else {
+                continue;
+            };
+            if *flag {
+                continue;
+            }
+            *flag = true;
+            stack.extend(self.next_level(next).rev());
+            return Some(next);
+        }
+        None
     }
 
     fn next_level(&self, id: NodeId) -> impl DoubleEndedIterator<Item = NodeId> + '_ {

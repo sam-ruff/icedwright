@@ -236,7 +236,7 @@ impl Context {
         if let Some(runtime) = self.bare.take() {
             return Ok(runtime);
         }
-        let runtime = runtime::build(&Blocking::new(Arc::new(Signal::default())))?;
+        let runtime = runtime::build(&Blocking::ungated(Arc::new(Signal::default())))?;
         runtime.block_on(tokio::time::advance(EPOCH_OFFSET));
         Ok(runtime)
     }
@@ -244,7 +244,7 @@ impl Context {
     /// Runs `started` on every fixture over a bare runtime, for a test with no app.
     pub fn start_bare(&mut self) -> Result<(), FixtureError> {
         let runtime = self.take_bare()?;
-        let result = self.started(&mut RuntimeRef::new(Some(&runtime)));
+        let result = self.started(&mut RuntimeRef::new(Some(&runtime), None));
         self.bare = Some(runtime);
         result
     }
@@ -295,7 +295,7 @@ impl Context {
     pub fn finish_bare(&mut self, caught: Caught) -> crate::Result {
         let (outcome, result, panic) = split(caught);
         let runtime = self.bare.take();
-        let errors = self.teardown(&outcome, &mut RuntimeRef::new(runtime.as_ref()));
+        let errors = self.teardown(&outcome, &mut RuntimeRef::new(runtime.as_ref(), None));
         self.bare = runtime;
         let problems = errors.into_iter().map(crate::Error::from).collect();
         conclude(result, problems, Vec::new(), panic)
@@ -411,7 +411,7 @@ pub fn run(
         ),
     };
     let bare = context.take_bare().ok();
-    let errors = context.teardown(&outcome, &mut RuntimeRef::new(bare.as_ref()));
+    let errors = context.teardown(&outcome, &mut RuntimeRef::new(bare.as_ref(), None));
     let problems = errors.into_iter().map(crate::Error::from).collect();
     conclude(result, problems, Vec::new(), panic)
 }

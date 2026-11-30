@@ -11,7 +11,7 @@ description: What the app demonstrates and which guides use it.
 --8<-- "blocking/tests/reads.rs:click-returns"
 ```
 
-The harness runs blocking work on one thread with no keep-alive, counts each job as pending work from the moment `spawn_blocking` returns, and starts a job only after the runtime round that spawned it ends. So `settle` waits for every job, and they finish in the order they were spawned:
+The harness runs blocking work on one thread with no keep-alive, counts each job as pending work from the moment `spawn_blocking` returns, and starts a job only once the app code or runtime round that spawned it has finished, even when `update` calls `spawn_blocking` itself. So `settle` waits for every job, and they finish in the order they were spawned:
 
 ```rust
 --8<-- "blocking/tests/reads.rs:spawn-order"

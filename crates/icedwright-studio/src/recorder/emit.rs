@@ -227,7 +227,7 @@ fn chord_macro(chord: &icedwright_types::input::Chord) -> String {
 fn point_click(target: &Target, receiver: &str, needs_units: &mut bool) -> String {
     *needs_units = true;
     format!(
-        "{}{receiver}.mouse().click(Logical(Point::new({:?}, {:?})), Click::new())?;\n",
+        "{}{receiver}.mouse().click(Logical(Point::new({:?}, {:?})), MouseClick::new())?;\n",
         todo("no widget a locator can find was under the pointer; annotate it"),
         target.point.x,
         target.point.y
@@ -564,7 +564,7 @@ mod tests {
             "{code}"
         );
         assert!(
-            code.contains("ui.mouse().click(Logical(Point::new(1.0, 2.0)), Click::new())?;"),
+            code.contains("ui.mouse().click(Logical(Point::new(1.0, 2.0)), MouseClick::new())?;"),
             "{code}"
         );
         Ok(())

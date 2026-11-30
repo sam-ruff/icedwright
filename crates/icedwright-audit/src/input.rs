@@ -211,6 +211,7 @@ impl<'a> AuditInput<'a> {
             Needs::TabPress => self.walk.is_some() && self.tab.is_some(),
             Needs::FocusFrames => self.focus_frames.is_some(),
             Needs::PointerReadings => self.pointer.is_some(),
+            Needs::LayerReadings => self.cursors.is_some(),
         }
     }
 }

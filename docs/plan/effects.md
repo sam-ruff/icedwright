@@ -342,6 +342,8 @@ The harness wraps each `Task<Message>` stream the program returns in its `Instru
 - whether it was ever woken from a foreign thread;
 - any named probes running inside it, as children.
 
+Each message's `Debug` text is formatted once, when it is applied. A task's record holds its spawn and its produced texts behind an `Arc`, and every `TaskInfo` taken of it shares them, so taking the infos each turn copies no message text however large the messages are (`task_records_share_message_text_instead_of_copying_it`).
+
 It does not know the file and line of the `Task::perform` that made it, or the future's type. `Task` stores a boxed stream of `Action<T>` and nothing else (`iced_runtime-0.14.0/src/task.rs:21`), and `Task::perform` has no `#[track_caller]`, so that information is gone by the time the harness sees the task. Named probes record both. upstream.md's `track-caller` puts `#[track_caller]` on `Task::perform`, `future`, `run`, `stream` and `sip` and keeps a `&'static Location` in `Task`, with `Task::location()` to read it. Until that lands, `location()` is `None` for unnamed tasks.
 
 An unnamed task can still be held and replaced, at the message boundary, where the type is the program's own `P::Message`. `hold_unnamed(|m| matches!(m, Message::Refresh))` holds every task started by `update(Refresh)`; the harness does not poll its stream. `replace_with_message(id, Message::ListLoaded(Ok(list())))` drops the stream and queues the message as if the task had produced it. There is no `resolve` or `fail` for unnamed tasks, because they have no name type to check an output against. The trace marks replaced tasks so a reviewer can see that the message never came from the real future.

@@ -1,6 +1,7 @@
 //! Text matching. A bare `&str` is the whole text, exactly, after whitespace normalisation;
 //! substrings and regular expressions are asked for by name.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
@@ -34,6 +35,22 @@ pub struct TextMatch {
     flags: RegexFlags,
     case_sensitive: bool,
     normalise_whitespace: bool,
+}
+
+/// [`normalise`], borrowing `text` when it is already normalised.
+fn normalised(text: &str) -> Cow<'_, str> {
+    let mut after_space = true;
+    for c in text.chars() {
+        let space = c.is_whitespace();
+        if space && (c != ' ' || after_space) {
+            return Cow::Owned(normalise(text));
+        }
+        after_space = space;
+    }
+    if after_space && !text.is_empty() {
+        return Cow::Owned(normalise(text));
+    }
+    Cow::Borrowed(text)
 }
 
 /// Trims and collapses every run of Unicode whitespace to one space.
@@ -166,7 +183,7 @@ impl TextMatch {
     #[must_use]
     pub fn matches(&self, haystack: &str) -> bool {
         if self.normalise_whitespace {
-            return self.matches_normalised(&normalise(haystack));
+            return self.matches_normalised(&normalised(haystack));
         }
         self.compare(haystack)
     }
@@ -188,18 +205,22 @@ impl TextMatch {
             return matches!(&self.regex, Some(Ok(regex)) if regex.is_match(haystack));
         }
         let needle = if self.normalise_whitespace {
-            normalise(&self.text)
+            normalised(&self.text)
         } else {
-            self.text.clone()
+            Cow::Borrowed(self.text.as_str())
         };
+        // `str::to_lowercase` rather than folding char by char, for its final sigma rule.
         let (haystack, needle) = if self.case_sensitive {
-            (haystack.to_owned(), needle)
+            (Cow::Borrowed(haystack), needle)
         } else {
-            (haystack.to_lowercase(), needle.to_lowercase())
+            (
+                Cow::Owned(haystack.to_lowercase()),
+                Cow::Owned(needle.to_lowercase()),
+            )
         };
         match self.kind {
             Kind::Whole => haystack == needle,
-            Kind::Contains => haystack.contains(&needle),
+            Kind::Contains => haystack.contains(&*needle),
             Kind::Regex => false,
         }
     }
@@ -357,6 +378,28 @@ mod tests {
         assert!(kept.matches("xa  by"));
         assert!(!kept.matches("xa by"));
         assert!(!TextMatch::from("a b").preserve_whitespace().matches(" a b"));
+    }
+
+    #[test]
+    fn normalised_text_is_borrowed_and_anything_else_normalised() {
+        for text in ["", "Save", "Save as template"] {
+            assert!(
+                matches!(normalised(text), Cow::Borrowed(t) if t == text),
+                "{text:?}"
+            );
+        }
+        for text in [
+            " Save",
+            "Save ",
+            "Save  as",
+            "Save\tas",
+            "Save\u{a0}as",
+            " ",
+        ] {
+            let out = normalised(text);
+            assert!(matches!(out, Cow::Owned(_)), "{text:?}");
+            assert_eq!(out, normalise(text), "{text:?}");
+        }
     }
 
     #[test]

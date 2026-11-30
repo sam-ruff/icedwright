@@ -57,7 +57,7 @@ fn send_batches<P: TestProgram>(
         let last = index + 1 == count;
         statuses.extend(deliver(h, window, batch, !(last && no_wait_after))?);
         if !last {
-            h.next_frame()?;
+            h.next_frame_inner()?;
         }
     }
     Ok(statuses)
@@ -111,7 +111,7 @@ pub(crate) fn send_keys<P: TestProgram>(
     layout: Option<&icedwright_check::KeyboardLayout>,
 ) -> Result {
     let layout = layout.cloned().unwrap_or_else(|| h.devices.layout.clone());
-    let batches = gesture_events(gesture, None, &layout);
+    let batches = gesture_events(gesture, None, h.devices.held(), &layout);
     let count = batches.len();
     for (index, batch) in batches.into_iter().enumerate() {
         let _ = deliver(h, window, batch, true)?;
@@ -270,10 +270,11 @@ fn click_held<P: TestProgram>(
         modifiers: options.modifiers,
     };
     let first_message = h.messages.len();
+    let held = h.devices.held();
     let statuses = send_click_batches(
         h,
         window,
-        gesture_events(&gesture, from, &layout),
+        gesture_events(&gesture, from, held, &layout),
         options.count,
         options.no_wait_after,
     )?;
@@ -349,6 +350,7 @@ pub(crate) fn hover<P: TestProgram>(
                     steps: options.steps,
                 },
                 from,
+                h.devices.held(),
                 &layout,
             );
             send_frames(h, window, moves)?;
@@ -967,10 +969,11 @@ fn drag_slider<P: TestProgram>(
             steps: drag_steps(),
             modifiers: ModifierSet::NONE,
         };
+        let held = h.devices.held();
         report.statuses.extend(send_batches(
             h,
             window,
-            gesture_events(&gesture, from, &layout),
+            gesture_events(&gesture, from, held, &layout),
             false,
         )?);
         h.devices.history.record(RecordedPress::at(
@@ -1035,12 +1038,12 @@ pub(crate) fn drag_to<P: TestProgram>(
             steps: options.steps,
             modifiers: options.modifiers,
         };
-        let mut batches = gesture_events(&gesture, pointer, &layout);
+        let mut batches = gesture_events(&gesture, pointer, h.devices.held(), &layout);
         let release = batches.pop().unwrap_or_default();
         let last_move = batches.pop().unwrap_or_default();
         for batch in batches {
             report.statuses.extend(deliver(h, window, batch, true)?);
-            h.next_frame()?;
+            h.next_frame_inner()?;
         }
         let probed = h.send_probed(window, &last_move)?;
         report.statuses.extend(probed.statuses.iter().copied());
@@ -1049,7 +1052,7 @@ pub(crate) fn drag_to<P: TestProgram>(
         } else {
             obscured_by(&probed.tree, to.found.path(), to.point, &probed.cursors)
         };
-        h.next_frame()?;
+        h.next_frame_inner()?;
         report.statuses.extend(deliver(h, window, release, true)?);
         h.devices.history.record(RecordedPress::at(
             &from.found.tree,
@@ -1116,6 +1119,7 @@ pub(crate) fn scroll<P: TestProgram>(
                 delta,
             },
             Some(ready.point),
+            h.devices.held(),
             &layout,
         );
         report
@@ -1352,10 +1356,11 @@ fn drag_text<P: TestProgram>(
             steps: drag_steps(),
             modifiers: ModifierSet::NONE,
         };
+        let held = h.devices.held();
         report.statuses.extend(send_batches(
             h,
             window,
-            gesture_events(&gesture, pointer, &layout),
+            gesture_events(&gesture, pointer, held, &layout),
             false,
         )?);
         h.devices.history.record(RecordedPress::at(

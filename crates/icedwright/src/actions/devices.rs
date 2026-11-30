@@ -10,10 +10,10 @@ use icedwright_check::clicks::{PressHistory, RecordedPress, place_press};
 use icedwright_check::input::{Gesture, gesture_events};
 use icedwright_check::{ClickCount, KeyboardLayout};
 use icedwright_types::input::{Chord, Keystroke, Modifier, ModifierSet, NamedKey};
-use icedwright_types::{Logical, Point, Vector};
+use icedwright_types::{Logical, Point, ScaleFactor, Vector};
 
 use super::error::{ActionError, ActionFailure};
-use super::options::Click;
+use super::options::MouseClick;
 use super::pointer;
 use crate::error::{HarnessError, Result};
 use crate::harness::{Harness, TestProgram};
@@ -30,6 +30,14 @@ pub(crate) struct Devices {
 }
 
 impl Devices {
+    /// No input yet, keeping presses apart for widgets floated up to `max_widget_scale`.
+    pub(crate) fn for_widget_scale(max_widget_scale: ScaleFactor) -> Self {
+        Self {
+            history: PressHistory::for_widget_scale(max_widget_scale),
+            ..Self::default()
+        }
+    }
+
     /// Whether an action is part way through its pointer events.
     pub(crate) fn pointer_held(&self) -> bool {
         self.holding > 0
@@ -96,6 +104,7 @@ impl<P: TestProgram> Mouse<'_, P> {
                 steps,
             },
             from,
+            h.devices.held,
             &layout,
         );
         pointer::send_frames(h, window, batches)
@@ -131,9 +140,9 @@ impl<P: TestProgram> Mouse<'_, P> {
         Ok(())
     }
 
-    /// Clicks at a window point, with the button, count and modifiers of `options`. A
-    /// multi-click is refused on whatever under the point counts clicks with the real clock.
-    pub fn click(&mut self, at: impl Into<Logical<Point>>, options: Click) -> Result {
+    /// Clicks at a window point. A multi-click is refused on whatever under the point counts
+    /// clicks with the real clock.
+    pub fn click(&mut self, at: impl Into<Logical<Point>>, options: MouseClick) -> Result {
         let at = at.into();
         let h = &mut *self.harness;
         let window = h.focused_window()?;
@@ -164,10 +173,11 @@ impl<P: TestProgram> Mouse<'_, P> {
             modifiers: options.modifiers,
         };
         h.devices.hold();
+        let held = h.devices.held;
         let sent = pointer::send_click(
             h,
             window,
-            gesture_events(&gesture, from, &layout),
+            gesture_events(&gesture, from, held, &layout),
             options.count,
         );
         h.devices.release();
@@ -190,6 +200,7 @@ impl<P: TestProgram> Mouse<'_, P> {
                 delta: delta.into(),
             },
             Some(at),
+            h.devices.held,
             &layout,
         );
         pointer::send_frames(h, window, batches)
@@ -312,7 +323,12 @@ fn key_event(
     layout: &KeyboardLayout,
     down: bool,
 ) -> Option<Event> {
-    let batches = gesture_events(&Gesture::Chord(Chord::new(held, key)), None, layout);
+    let batches = gesture_events(
+        &Gesture::Chord(Chord::new(ModifierSet::NONE, key)),
+        None,
+        held,
+        layout,
+    );
     batches.into_iter().flatten().find(|event| match event {
         Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) if down => !is_modifier_key(key),
         Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) if !down => !is_modifier_key(key),
@@ -335,10 +351,10 @@ impl<P: TestProgram> Keyboard<'_, P> {
         )
     }
 
-    /// Holds a key down. A held modifier applies to later [`Keyboard::down`] and
-    /// [`Keyboard::up`] calls until it is released; [`Keyboard::press`], typing and pointer
-    /// actions send only the modifiers they name, and tell the app every modifier is up once
-    /// they finish.
+    /// Holds a key down. A held modifier stays down until [`Keyboard::up`] releases it: every
+    /// later key and pointer event carries it, [`Keyboard::press`] resolves its key with it
+    /// (Shift held makes `KeyA` type `A`), and typing reports it while still typing the text
+    /// given.
     pub fn down(&mut self, key: Keystroke) -> Result {
         let h = &mut *self.harness;
         let window = h.focused_window()?;

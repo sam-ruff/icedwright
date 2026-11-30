@@ -488,7 +488,7 @@ impl<P: TestProgram> Harness<P> {
             traced_tasks: BTreeMap::new(),
             previous_tree: None,
             variant: config.variant,
-            devices: crate::actions::Devices::default(),
+            devices: crate::actions::Devices::for_widget_scale(config.max_widget_scale),
             expectations: crate::expect::ExpectState::default(),
             observers: crate::observer::Observers::new(std::mem::take(&mut config.observers)),
             headed: None,
@@ -775,9 +775,11 @@ impl<P: TestProgram> Harness<P> {
         Ok(())
     }
 
-    /// Runs `future` on the harness runtime under virtual time.
+    /// Runs `future` on the harness runtime under virtual time, with any blocking work it
+    /// starts free to run.
     pub fn block_on<T>(&mut self, future: impl Future<Output = T>) -> Result<T> {
         let tokio = self.tokio.as_ref().ok_or(HarnessError::Exited)?;
+        let _open = self.blocking.open();
         Ok(tokio.block_on(future))
     }
 }

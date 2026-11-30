@@ -23,4 +23,4 @@ pub use error::{ActionError, ActionFailure, Blocker};
 pub use handle::Done;
 pub use icedwright_check::input::{ControlText, KeyboardLayout};
 pub use icedwright_check::{ActionReport, ClickCount, ClickRefused, NotActionable};
-pub use options::{Click, Drag, Hover, OptionMatch, Type};
+pub use options::{Click, Drag, Hover, MouseClick, OptionMatch, Type};

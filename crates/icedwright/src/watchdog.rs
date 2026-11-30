@@ -282,7 +282,7 @@ pub(crate) fn budget(env: Option<HangAfter>, config: HangAfter) -> Option<Durati
         return None;
     }
     match env.unwrap_or_default() {
-        HangAfter::After(budget) => Some(budget),
+        HangAfter::After(budget) => Some(budget.get()),
         HangAfter::Off => None,
     }
 }
@@ -582,7 +582,9 @@ mod tests {
 
     #[test]
     fn the_budget_comes_from_the_environment_and_off_wins() {
-        let second = HangAfter::After(Duration::from_secs(1));
+        let second = HangAfter::After(crate::config::HangWindow::from_secs(
+            std::num::NonZeroU64::MIN,
+        ));
         assert_eq!(
             budget(None, second),
             Some(Duration::from_secs(120)),

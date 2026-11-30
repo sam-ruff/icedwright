@@ -61,7 +61,7 @@ impl<P: TestProgram, R: RoleKind> Handle<'_, P, R> {
     pub fn stable_semantic_yaml(&mut self, options: &YamlOptions) -> Result<String> {
         let mut previous = self.semantic_yaml(options)?;
         for _ in 0..STABLE_FRAMES {
-            self.harness.next_frame()?;
+            self.harness.next_frame_inner()?;
             let next = self.semantic_yaml(options)?;
             if next == previous {
                 return Ok(next);

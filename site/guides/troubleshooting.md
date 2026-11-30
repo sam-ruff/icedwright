@@ -59,7 +59,7 @@ A waiting `expect` fails fast once nothing the harness owns can run, jumping to 
 
 ## "the process hung"
 
-The hang detector is not a timeout. It fails a step only when nothing at all has progressed (no task polled to completion, no message, no frame) for its whole window, 120 seconds of real time by default, set with `HarnessConfig::hang_after(HangAfter::After(..))`, `HangAfter::Off` for a debugger session, or `ICEDWRIGHT_WATCHDOG`. The message is "the process hung: no progress for .. during .." with the step's name, followed by the cause.
+The hang detector is not a timeout. It fails a step only when nothing at all has progressed (no task polled to completion, no message, no frame) for its whole window, 120 seconds of real time by default, set with `HarnessConfig::hang_after(HangAfter::After(..))` with a `HangWindow`, which is never zero, `HangAfter::Off` for a debugger session, or `ICEDWRIGHT_WATCHDOG`. The message is "the process hung: no progress for .. during .." with the step's name, followed by the cause.
 
 A cause of "A spawn_blocking job never finished" means a long-lived worker holds the harness's single blocking thread. Blocking work runs one job at a time, in spawn order, and counts as pending work, so `settle()` waits for it. Run the worker on a thread of the app's own and declare it as an external source, or put it behind the app's own trait and fake it in tests. A blocking job that waits for an async task to make progress hangs for the same reason.
 

@@ -18,13 +18,13 @@ struct Written {
 }
 
 impl Written {
-    fn of(tokens: TokenStream) -> Self {
+    fn of(tokens: TokenStream) -> syn::Result<Self> {
         let mut written = Self::default();
-        written.push_all(tokens);
-        written
+        written.push_all(tokens)?;
+        Ok(written)
     }
 
-    fn push_all(&mut self, tokens: TokenStream) {
+    fn push_all(&mut self, tokens: TokenStream) -> syn::Result<()> {
         let mut previous_ident = false;
         for (index, token) in tokens.into_iter().enumerate() {
             let is_group =
@@ -38,13 +38,18 @@ impl Written {
             match token {
                 TokenTree::Group(group) if group.delimiter() == Delimiter::Parenthesis => {
                     self.text.push('(');
-                    self.push_all(group.stream());
+                    self.push_all(group.stream())?;
                     self.text.push(')');
+                }
+                TokenTree::Literal(literal) => {
+                    check_literal(&literal)?;
+                    self.text.push_str(&literal.to_string());
                 }
                 other => self.text.push_str(&other.to_string()),
             }
             self.spans.push((start..self.text.len(), span));
         }
+        Ok(())
     }
 
     /// The narrowest token covering the start of the error, or the whole call.
@@ -59,6 +64,32 @@ impl Written {
 
     fn error(&self, error: &ChordError) -> syn::Error {
         syn::Error::new(self.span_of(error), error.to_string())
+    }
+}
+
+/// Accepts the literals a chord can hold, an ordinary string such as `"é"` and a plain number
+/// for a digit key, and says what to write instead of any other.
+fn check_literal(literal: &Literal) -> syn::Result<()> {
+    let text = literal.to_string();
+    let wrong = |message: String| Err(syn::Error::new(literal.span(), message));
+    match syn::Lit::new(literal.clone()) {
+        syn::Lit::Str(raw) if text.starts_with('r') => wrong(format!(
+            "a raw string is not accepted in a chord; write the character as an ordinary \
+             string, such as `{:?}`",
+            raw.value()
+        )),
+        syn::Lit::Str(_) => Ok(()),
+        // A digit key such as `1` is an integer token; the grammar reads it.
+        syn::Lit::Int(int) if int.suffix().is_empty() => Ok(()),
+        syn::Lit::Float(float) if float.suffix().is_empty() => Ok(()),
+        syn::Lit::Char(c) => wrong(format!(
+            "a character key is written as a string, such as `{:?}`, not as the char \
+             literal `{text}`",
+            c.value().to_string()
+        )),
+        _ => wrong(format!(
+            "`{text}` is not a key; write a character key as a string, such as `\"a\"`"
+        )),
     }
 }
 
@@ -99,7 +130,7 @@ fn input_path(krate: &TokenStream) -> TokenStream {
 /// `chord_impl!($crate, Ctrl + Shift + K)`.
 pub fn expand_chord(tokens: TokenStream) -> syn::Result<TokenStream> {
     let (krate, rest) = split::krate(tokens)?;
-    let written = Written::of(rest);
+    let written = Written::of(rest)?;
     let chord = parse_chord(&written.text).map_err(|e| written.error(&e))?;
     let input = input_path(&krate);
     let value = chord_tokens(&input, chord);
@@ -112,7 +143,7 @@ pub fn expand_chord(tokens: TokenStream) -> syn::Result<TokenStream> {
 /// `keystroke_impl!($crate, Shift)`.
 pub fn expand_keystroke(tokens: TokenStream) -> syn::Result<TokenStream> {
     let (krate, rest) = split::krate(tokens)?;
-    let written = Written::of(rest);
+    let written = Written::of(rest)?;
     let key = parse_keystroke(&written.text).map_err(|e| written.error(&e))?;
     let input = input_path(&krate);
     let value = keystroke_tokens(&input, key);
@@ -130,10 +161,26 @@ mod tests {
 
     #[test]
     fn tokens_are_written_back_as_the_grammar_reads_them() {
-        let written = Written::of(quote!(Ctrl + Shift + Code(KeyK)));
+        let written = Written::of(quote!(Ctrl + Shift + Code(KeyK))).unwrap();
         assert_eq!(written.text, "Ctrl + Shift + Code(KeyK)");
-        assert_eq!(Written::of(quote!(Shift + "é")).text, "Shift + \"é\"");
-        assert_eq!(Written::of(quote!(Key(Shift))).text, "Key(Shift)");
+        assert_eq!(
+            Written::of(quote!(Shift + "é")).unwrap().text,
+            "Shift + \"é\""
+        );
+        assert_eq!(Written::of(quote!(Key(Shift))).unwrap().text, "Key(Shift)");
+    }
+
+    #[test]
+    fn literals_other_than_a_string_say_what_to_write() {
+        for (tokens, message) in [
+            (quote!(Ctrl + 'é'), "written as a string, such as `\"é\"`"),
+            (quote!(Ctrl + r"é"), "a raw string is not accepted"),
+            (quote!(Ctrl + b"a"), "`b\"a\"` is not a key"),
+            (quote!(Ctrl + 1u8), "`1u8` is not a key"),
+        ] {
+            let error = Written::of(tokens).unwrap_err().to_string();
+            assert!(error.contains(message), "{error}");
+        }
     }
 
     #[test]

@@ -13,7 +13,7 @@ Two things the design calls for are not built yet. The harness records no state 
 
 `ICEDWRIGHT_TRACE` takes `off`, `on-failure` (the default) or `always`, the three `TraceMode`s. In every mode the harness records the same way, so the mode never changes what the app does; it only decides whether the file is written. A test counts as failed when it is panicking or its last traced step returned an error. Files go to `<out>/traces/<package>/<module path>/<test>.iwtrace`, where `<out>` is `target/icedwright/` under the target directory the test binary was built into, or `ICEDWRIGHT_OUT_DIR`. A failure report prints the path and the command that opens it.
 
-In code, `TraceConfig` sets the same things on a `HarnessConfig` through `.trace(..)`: `mode`, `out_dir`, `max_size` (a `ByteSize`, 64 MiB by default, also `ICEDWRIGHT_TRACE_MAX_MB`) and `frames`, a `FramePolicy` of `None`, `EveryStep` (the default) or `ActionsOnly`. `TraceConfig::from_env` applies the environment over a configuration, reading it through a closure so it can be tested.
+In code, `TraceConfig` sets the same things on a `HarnessConfig` through `.trace(..)`: `mode`, `out_dir`, `max_size` (a `ByteSize`, 64 MiB by default, also `ICEDWRIGHT_TRACE_MAX_MB`) and `frames`, a `FramePolicy` of `None`, `EveryStep` (the default) or `ActionsOnly`, which also keeps the frames of a failing step, so the size cap never drops what a failure saw. `TraceConfig::from_env` applies the environment over a configuration, reading it through a closure so it can be tested.
 
 ## Archive layout
 

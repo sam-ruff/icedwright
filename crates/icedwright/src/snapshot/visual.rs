@@ -291,14 +291,14 @@ impl<P: TestProgram> Harness<P> {
     ) -> Result<Frame> {
         let mut previous = self.render_with(window, options)?;
         for _ in 0..STABLE_FRAMES {
-            self.next_frame()?;
+            self.next_frame_inner()?;
             let next = self.render_with(window, options)?;
             if next == previous {
                 return Ok(next);
             }
             previous = next;
         }
-        self.next_frame()?;
+        self.next_frame_inner()?;
         let last = self.render_with(window, options)?;
         let previous_path = dir.join("previous.png");
         let last_path = dir.join("last.png");
@@ -515,7 +515,6 @@ fn match_image<P: TestProgram, R: RoleKind>(
     let baseline = read_baseline(&target.baseline)?;
     let timeout = options.timeout.unwrap_or(harness.default_timeout());
     let deadline = harness.now() + timeout;
-    let began = harness.real_now();
     loop {
         let shot = shoot(harness, options, element, &target.failed)?;
         let diff_options = options.diff_options(shot.mask.clone());
@@ -528,7 +527,7 @@ fn match_image<P: TestProgram, R: RoleKind>(
             verdict,
             super::baseline::Verdict::Pass | super::baseline::Verdict::New
         ) && harness.now() < deadline;
-        if retry && harness.wait(deadline, began)?.idle_since.is_none() {
+        if retry && harness.wait(deadline)?.idle_since.is_none() {
             continue;
         }
         let finish = Finish {

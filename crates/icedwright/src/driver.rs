@@ -44,9 +44,9 @@ impl<P: TestProgram> Driver for Harness<P> {
     fn wait(
         &mut self,
         deadline: VirtualInstant,
-        began: std::time::Instant,
+        _began: std::time::Instant,
     ) -> Result<Waited<VirtualInstant>> {
-        Harness::wait(self, deadline, began)
+        Harness::wait(self, deadline)
     }
 
     fn wait_external(&mut self, began: std::time::Instant) -> Result<Waited<VirtualInstant>> {
@@ -109,9 +109,9 @@ impl<P: TestProgram> Driver for Scoped<'_, P> {
     fn wait(
         &mut self,
         deadline: VirtualInstant,
-        began: std::time::Instant,
+        _began: std::time::Instant,
     ) -> Result<Waited<VirtualInstant>> {
-        self.harness.wait(deadline, began)
+        self.harness.wait(deadline)
     }
 
     fn wait_external(&mut self, began: std::time::Instant) -> Result<Waited<VirtualInstant>> {

@@ -104,10 +104,16 @@ type Batch = Vec<Event>;
 
 /// The events for `gesture`, one batch per frame. `from` is where the pointer is, or `None`
 /// when it is outside the window, in which case a `CursorEntered` comes first.
+///
+/// `held` is the modifiers already down, which the app has been told about. Every key event
+/// carries them, a pressed key is resolved with them as Playwright does, and the gesture
+/// presses and releases only the modifiers it adds, so they are still held when it ends.
+/// Typed text is the given text whatever is held.
 #[must_use]
 pub fn gesture_events(
     gesture: &Gesture,
     from: Option<Logical<Point>>,
+    held: ModifierSet,
     layout: &KeyboardLayout,
 ) -> Vec<Batch> {
     match gesture {
@@ -117,13 +123,13 @@ pub fn gesture_events(
             button,
             count,
             modifiers,
-        } => click(from, *at, *button, *count, *modifiers),
+        } => click(from, *at, *button, *count, Held::new(held, *modifiers)),
         Gesture::Drag {
             from: start,
             to,
             steps,
             modifiers,
-        } => drag(from, *start, *to, *steps, *modifiers),
+        } => drag(from, *start, *to, *steps, Held::new(held, *modifiers)),
         Gesture::Wheel { at, delta } => {
             let mut batches = approach(from, *at);
             batches.push(vec![Event::Mouse(mouse::Event::WheelScrolled {
@@ -136,8 +142,8 @@ pub fn gesture_events(
             batches
         }
         Gesture::Leave => vec![vec![Event::Mouse(mouse::Event::CursorLeft)]],
-        Gesture::Chord(chord) => vec![chord_events(*chord, layout)],
-        Gesture::Type(text) => text.chars().map(|c| typed(c, layout)).collect(),
+        Gesture::Chord(chord) => vec![chord_events(*chord, held, layout)],
+        Gesture::Type(text) => text.chars().map(|c| typed(c, held, layout)).collect(),
         Gesture::Commit(text) => vec![vec![ime(input_method::Event::Commit(text.clone()))]],
         Gesture::Compose { steps, result } => {
             let mut batch = vec![ime(input_method::Event::Opened)];
@@ -206,20 +212,20 @@ fn click(
     at: Logical<Point>,
     button: Button,
     count: ClickCount,
-    modifiers: ModifierSet,
+    held: Held,
 ) -> Vec<Batch> {
     let mut batches = approach(from, at);
     let presses = count.presses();
     for press in 0..presses {
         let mut down = Vec::new();
         if press == 0 {
-            down.extend(press_modifiers(modifiers));
+            down.extend(held.press());
         }
         down.push(pressed(button));
         batches.push(down);
         let mut up = vec![released(button)];
         if press + 1 == presses {
-            up.extend(release_modifiers(modifiers));
+            up.extend(held.release());
         }
         batches.push(up);
     }
@@ -231,17 +237,92 @@ fn drag(
     from: Logical<Point>,
     to: Logical<Point>,
     steps: NonZeroU16,
-    modifiers: ModifierSet,
+    held: Held,
 ) -> Vec<Batch> {
     let mut batches = approach(pointer, from);
-    let mut down = press_modifiers(modifiers);
+    let mut down = held.press();
     down.push(pressed(Button::Left));
     batches.push(down);
     batches.extend(moves(Some(from), to, steps));
     let mut up = vec![released(Button::Left)];
-    up.extend(release_modifiers(modifiers));
+    up.extend(held.release());
     batches.push(up);
     batches
+}
+
+/// The modifiers down before a gesture, and the ones it adds for its own length.
+#[derive(Debug, Clone, Copy)]
+struct Held {
+    before: ModifierSet,
+    added: ModifierSet,
+}
+
+impl Held {
+    fn new(before: ModifierSet, wanted: ModifierSet) -> Self {
+        Self {
+            before,
+            added: wanted.iter().filter(|m| !before.has(*m)).collect(),
+        }
+    }
+
+    /// Everything down while the gesture runs.
+    fn during(self) -> ModifierSet {
+        self.before.union(self.added)
+    }
+
+    /// `ModifiersChanged` then the modifier's own `KeyPressed`, for each added modifier in
+    /// order.
+    fn press(self) -> Vec<Event> {
+        let mut held = self.before;
+        let mut events = Vec::new();
+        for modifier in self.added.iter() {
+            held = held.with(modifier);
+            let (key, physical_key, location) = modifier_key(modifier);
+            events.push(Event::Keyboard(keyboard::Event::ModifiersChanged(
+                held.into(),
+            )));
+            events.push(Event::Keyboard(keyboard::Event::KeyPressed {
+                key: key.clone(),
+                modified_key: key,
+                physical_key,
+                location,
+                modifiers: held.into(),
+                text: None,
+                repeat: false,
+            }));
+        }
+        events
+    }
+
+    /// The matching `KeyReleased` events in reverse order, each followed by its
+    /// `ModifiersChanged`, ending with only the modifiers held before.
+    fn release(self) -> Vec<Event> {
+        let added: Vec<Modifier> = self.added.iter().collect();
+        let mut events = Vec::new();
+        for index in (0..added.len()).rev() {
+            let Some(modifier) = added.get(index) else {
+                continue;
+            };
+            let still = self
+                .before
+                .union(added.iter().take(index + 1).copied().collect());
+            let after = self
+                .before
+                .union(added.iter().take(index).copied().collect());
+            let (key, physical_key, location) = modifier_key(*modifier);
+            events.push(Event::Keyboard(keyboard::Event::KeyReleased {
+                key: key.clone(),
+                modified_key: key,
+                physical_key,
+                location,
+                modifiers: still.into(),
+            }));
+            events.push(Event::Keyboard(keyboard::Event::ModifiersChanged(
+                after.into(),
+            )));
+        }
+        events
+    }
 }
 
 /// The named key, physical key and location of a modifier's own key. The logo key is
@@ -255,55 +336,6 @@ fn modifier_key(modifier: Modifier) -> (Key, Physical, Location) {
     };
     let (physical, location) = named_physical(named);
     (Key::Named(named.into()), physical, location)
-}
-
-/// `ModifiersChanged` then the modifier's own `KeyPressed`, for each held modifier in order.
-fn press_modifiers(set: ModifierSet) -> Vec<Event> {
-    let mut held = ModifierSet::NONE;
-    let mut events = Vec::new();
-    for modifier in set.iter() {
-        held = held.with(modifier);
-        let (key, physical_key, location) = modifier_key(modifier);
-        events.push(Event::Keyboard(keyboard::Event::ModifiersChanged(
-            held.into(),
-        )));
-        events.push(Event::Keyboard(keyboard::Event::KeyPressed {
-            key: key.clone(),
-            modified_key: key,
-            physical_key,
-            location,
-            modifiers: held.into(),
-            text: None,
-            repeat: false,
-        }));
-    }
-    events
-}
-
-/// The matching `KeyReleased` events in reverse order, each followed by its
-/// `ModifiersChanged`.
-fn release_modifiers(set: ModifierSet) -> Vec<Event> {
-    let held: Vec<Modifier> = set.iter().collect();
-    let mut events = Vec::new();
-    for index in (0..held.len()).rev() {
-        let still: ModifierSet = held.iter().take(index + 1).copied().collect();
-        let after: ModifierSet = held.iter().take(index).copied().collect();
-        let Some(modifier) = held.get(index) else {
-            continue;
-        };
-        let (key, physical_key, location) = modifier_key(*modifier);
-        events.push(Event::Keyboard(keyboard::Event::KeyReleased {
-            key: key.clone(),
-            modified_key: key,
-            physical_key,
-            location,
-            modifiers: still.into(),
-        }));
-        events.push(Event::Keyboard(keyboard::Event::ModifiersChanged(
-            after.into(),
-        )));
-    }
-    events
 }
 
 /// One key as iced sees it.
@@ -455,13 +487,34 @@ fn alt_gr_key(down: bool, held: Modifiers) -> Event {
     })
 }
 
-/// A key pressed and released with `held` down, wrapped in the modifier events.
-fn stroke(key: Keystroke, held: ModifierSet, layout: &KeyboardLayout) -> Vec<Event> {
-    let first = key_parts(key, held, layout);
-    let all = held.union(first.implied);
-    let parts = key_parts(key, all, layout);
+/// Whether a key is resolved with the modifiers held before it, or only with its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Resolve {
+    /// A pressed key, which a held Shift raises, as Playwright's `press` does.
+    WithHeld,
+    /// A typed character, which stays the character asked for.
+    OwnOnly,
+}
+
+/// A key pressed and released with `own` added to the modifiers `held` before it, wrapped in
+/// the events for the modifiers it adds.
+fn stroke(
+    key: Keystroke,
+    own: ModifierSet,
+    held: ModifierSet,
+    resolve: Resolve,
+    layout: &KeyboardLayout,
+) -> Vec<Event> {
+    let level_from = match resolve {
+        Resolve::WithHeld => held.union(own),
+        Resolve::OwnOnly => own,
+    };
+    let first = key_parts(key, level_from, layout);
+    let parts = key_parts(key, level_from.union(first.implied), layout);
+    let around = Held::new(held, own.union(first.implied));
+    let all = around.during();
+    let mut events = around.press();
     let modifiers: Modifiers = all.into();
-    let mut events = press_modifiers(all);
     if first.alt_gr {
         events.push(alt_gr_key(true, modifiers));
     }
@@ -484,24 +537,30 @@ fn stroke(key: Keystroke, held: ModifierSet, layout: &KeyboardLayout) -> Vec<Eve
     if first.alt_gr {
         events.push(alt_gr_key(false, modifiers));
     }
-    events.extend(release_modifiers(all));
+    events.extend(around.release());
     events
 }
 
-fn chord_events(chord: Chord, layout: &KeyboardLayout) -> Vec<Event> {
-    stroke(chord.key(), chord.modifiers(), layout)
+fn chord_events(chord: Chord, held: ModifierSet, layout: &KeyboardLayout) -> Vec<Event> {
+    stroke(
+        chord.key(),
+        chord.modifiers(),
+        held,
+        Resolve::WithHeld,
+        layout,
+    )
 }
 
 /// One typed character: a key press through the layout, or an input method commit for a
 /// character the layout cannot type.
-fn typed(c: char, layout: &KeyboardLayout) -> Vec<Event> {
-    match c {
-        '\n' => return stroke(Keystroke::Named(NamedKey::Enter), ModifierSet::NONE, layout),
-        '\t' => return stroke(Keystroke::Named(NamedKey::Tab), ModifierSet::NONE, layout),
-        _ => {}
-    }
-    if layout.locate(c).is_none() {
-        return vec![ime(input_method::Event::Commit(c.to_string()))];
-    }
-    stroke(Keystroke::Character(c), ModifierSet::NONE, layout)
+fn typed(c: char, held: ModifierSet, layout: &KeyboardLayout) -> Vec<Event> {
+    let key = match c {
+        '\n' => Keystroke::Named(NamedKey::Enter),
+        '\t' => Keystroke::Named(NamedKey::Tab),
+        _ if layout.locate(c).is_none() => {
+            return vec![ime(input_method::Event::Commit(c.to_string()))];
+        }
+        _ => Keystroke::Character(c),
+    };
+    stroke(key, ModifierSet::NONE, held, Resolve::OwnOnly, layout)
 }

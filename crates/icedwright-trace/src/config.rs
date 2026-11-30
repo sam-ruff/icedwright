@@ -37,7 +37,7 @@ pub enum FramePolicy {
     /// Every step.
     #[default]
     EveryStep,
-    /// Action steps only.
+    /// Action steps and failing steps, so a failure always shows what it saw.
     ActionsOnly,
 }
 

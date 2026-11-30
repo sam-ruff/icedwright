@@ -27,13 +27,13 @@ description: Harness, HarnessBuilder, HarnessConfig<P>, TestProgram, WindowRef, 
 |---|---|---|
 | `size` | the program's own | the main window's logical size |
 | `scale_factor` | `ScaleFactor::ONE` | the system scale factor, multiplied by `Program::scale_factor` |
-| `max_widget_scale` | `ScaleFactor::ONE` | the largest scale a widget may float at, for click placement |
+| `max_widget_scale` | `ScaleFactor::ONE` | the largest scale a widget may float at; presses are kept 6 px times this apart |
 | `system_theme` | light | the system theme at boot |
 | `monitor_size` | 1920 by 1080 | what `window::monitor_size` answers |
 | `wall_clock_start` | 2026-01-01T00:00:00Z | the wall-clock time at boot |
 | `frame_interval` | 16.667 ms | the virtual time between frames |
 | `default_timeout` | 5 s | how long waits wait, in virtual time |
-| `hang_after` | `HangAfter::After(120 s)` | the real-time hang detector's window, or `HangAfter::Off` |
+| `hang_after` | `HangAfter::After(HangWindow::DEFAULT)`, 120 s | the real-time hang detector's window, a `HangWindow` that is never zero (`from_secs` and `from_millis` take a `NonZeroU64`, `new` checks a `Duration`), or `HangAfter::Off` |
 | `real_clock` | `SystemClock` | the `RealClock` the hang detector reads |
 | `platform` | `Platform::X11` | platform quirks the fakes follow; under `Platform::Wayland` winit delivers no file drops |
 | `preset` | none | a `Program::presets()` entry to boot from |
@@ -84,7 +84,7 @@ A `WindowRef` has `id`, `info` (a `WindowInfo` with title, logical and physical 
 
 ## Devices
 
-Most input goes through handles, but `mouse()`, `keyboard()` and `ime()` drive the devices directly. `Mouse` has `move_to`, `down`, `up`, `click`, `wheel`, `leave` and `position`. `Keyboard` has `press(chord)`, `down` and `up` for one `Keystroke`, `type_text`, `insert_text`, `layout(KeyboardLayout)` and `held`, the `ModifierSet` currently down. `Ime` has `open`, `preedit`, `commit`, `close`, `compose` and `requested`; each sending method fails with `ActionFailure::ImeNotEnabled` until a widget in the focused window has enabled the input method, as winit requires. The options types `Click`, `ClickCount`, `Drag`, `Hover`, `Type` and `OptionMatch`, and the results `Done`, `ActionReport`, `ActionError`, `ActionFailure` and `Blocker`, are on [Clicking and typing](../guides/clicking-and-typing.md).
+Most input goes through handles, but `mouse()`, `keyboard()` and `ime()` drive the devices directly. `Mouse` has `move_to`, `down`, `up`, `click`, `wheel`, `leave` and `position`. `Keyboard` has `press(chord)`, `down` and `up` for one `Keystroke`, `type_text`, `insert_text`, `layout(KeyboardLayout)` and `held`, the `ModifierSet` currently down. `Ime` has `open`, `preedit`, `commit`, `close`, `compose` and `requested`; each sending method fails with `ActionFailure::ImeNotEnabled` until a widget in the focused window has enabled the input method, as winit requires. The options types `Click`, `MouseClick`, `ClickCount`, `Drag`, `Hover`, `Type` and `OptionMatch`, and the results `Done`, `ActionReport`, `ActionError`, `ActionFailure` and `Blocker`, are on [Clicking and typing](../guides/clicking-and-typing.md).
 
 ## Errors
 
