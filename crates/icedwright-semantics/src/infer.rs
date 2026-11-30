@@ -8,7 +8,9 @@
 //!   have its bounds, taking the fields it left unset from them.
 //! - `stack-annotations`: annotations in that chain merge too, app annotations above component
 //!   ones and outer above inner. The chain stops at an annotation naming a role other than the
-//!   one it already has, so a one-item list keeps its item.
+//!   one it already has, so a one-item list keeps its item, unless the app narrows a
+//!   component's role: a toggle button or tab over a component button, or a search box over a
+//!   component text box, is one control.
 //! - `role-text`, `role-textbox`, `role-editor`, `role-scrollview`, `role-generic`: the role an
 //!   unannotated call gets.
 //! - `viewport`: scroll translation and clipping as `iced_selector` computes them, reset to
@@ -339,15 +341,32 @@ fn absorb_chain<'a>(unit: &Unit<'a>, first: &'a RawAnnotation, context: &Context
     }
 }
 
-/// Whether `inner` names a role other than the one the chain already has.
+/// Whether `inner` names a role other than the one the chain already has, and is not a role
+/// the app narrows.
 fn conflicts(chain: &[&RawAnnotation], inner: &RawAnnotation) -> bool {
     let Some(inner_role) = inner.role else {
         return false;
     };
-    chain
-        .iter()
-        .find_map(|a| a.role)
-        .is_some_and(|role| role != inner_role)
+    let Some(held) = chain.iter().find(|a| a.role.is_some()) else {
+        return false;
+    };
+    held.role
+        .is_some_and(|role| role != inner_role && !narrows(held, inner))
+}
+
+/// Whether one of two annotations is the app's and gives the other, a component's, a more
+/// specific role for the same control, such as a toggle button made from a component button.
+fn narrows(a: &RawAnnotation, b: &RawAnnotation) -> bool {
+    let (app, component) = match (a.source, b.source) {
+        (AnnotationSource::App, AnnotationSource::Component) => (a, b),
+        (AnnotationSource::Component, AnnotationSource::App) => (b, a),
+        _ => return false,
+    };
+    matches!(
+        (app.role, component.role),
+        (Some(Role::ToggleButton | Role::Tab), Some(Role::Button))
+            | (Some(Role::SearchBox), Some(Role::TextBox))
+    )
 }
 
 fn state_source(source: AnnotationSource) -> StateSource {

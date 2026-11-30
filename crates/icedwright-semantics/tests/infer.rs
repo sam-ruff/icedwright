@@ -264,6 +264,49 @@ fn stack_annotations_keep_different_roles_apart_at_equal_bounds() {
 }
 
 #[test]
+fn stack_annotations_let_the_app_narrow_a_components_role() {
+    let bounds = rect(0.0, 0.0, 80.0, 30.0);
+    for (app_role, component_role) in [
+        (Role::ToggleButton, Role::Button),
+        (Role::Tab, Role::Button),
+        (Role::SearchBox, Role::TextBox),
+    ] {
+        let mut component = annotation(Some(component_role), None);
+        component.source = AnnotationSource::Component;
+        component.states = vec![(StateName::Disabled, StateValue::Bool(true))];
+        let tree = infer(&window(vec![annotated(
+            annotation(Some(app_role), Some("Filter")),
+            bounds,
+            vec![annotated(component, bounds, vec![])],
+        )]));
+        assert_eq!(
+            visible(&tree).len(),
+            1,
+            "{app_role:?} over {component_role:?}"
+        );
+        let node = only(&tree, app_role);
+        assert_eq!(node.name.as_deref(), Some("Filter"));
+        assert_eq!(node.states.disabled, Some(true));
+        assert!(node.sources.annotation && node.sources.component);
+    }
+}
+
+#[test]
+fn a_component_cannot_narrow_the_apps_role() {
+    let bounds = rect(0.0, 0.0, 80.0, 30.0);
+    let mut component = annotation(Some(Role::ToggleButton), None);
+    component.source = AnnotationSource::Component;
+    let tree = infer(&window(vec![annotated(
+        annotation(Some(Role::Button), Some("Bold")),
+        bounds,
+        vec![annotated(component, bounds, vec![])],
+    )]));
+    let button = only(&tree, Role::Button);
+    let toggle = only(&tree, Role::ToggleButton);
+    assert_eq!(button.children, vec![toggle.id]);
+}
+
+#[test]
 fn a_one_item_list_keeps_its_item_at_equal_bounds() {
     let bounds = rect(0.0, 0.0, 200.0, 24.0);
     let tree = infer(&window(vec![annotated(
