@@ -14,8 +14,13 @@ use crate::render;
 use crate::tools;
 use crate::validate::{AppSession, Sessions, Shown, ToolCall, validate};
 
-/// The MCP protocol version this server speaks when the client asks for none.
+/// The latest MCP protocol version this server speaks, offered when the client asks for one
+/// it does not.
 const PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// Every MCP protocol version this server speaks. 2025-03-26 is left out because it requires
+/// JSON-RPC batches, which this server does not accept.
+const SUPPORTED_VERSIONS: &[&str] = &[PROTOCOL_VERSION, "2024-11-05"];
 
 /// What a tool returns.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +55,16 @@ fn describe(error: &RemoteError) -> String {
     text
 }
 
+/// The version to answer `initialize` with: the client's own when this server speaks it,
+/// otherwise the latest this server speaks, which the client may then refuse.
+fn negotiate(asked: Option<&str>) -> &'static str {
+    SUPPORTED_VERSIONS
+        .iter()
+        .copied()
+        .find(|version| Some(*version) == asked)
+        .unwrap_or(PROTOCOL_VERSION)
+}
+
 fn rpc_error(id: Value, code: i64, message: impl Into<String>) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message.into() } })
 }
@@ -75,12 +90,9 @@ impl Server {
         let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
         let result = match method {
             "initialize" => {
-                let version = params
-                    .get("protocolVersion")
-                    .and_then(Value::as_str)
-                    .unwrap_or(PROTOCOL_VERSION);
+                let asked = params.get("protocolVersion").and_then(Value::as_str);
                 Ok(json!({
-                    "protocolVersion": version,
+                    "protocolVersion": negotiate(asked),
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": { "name": "icedwright-mcp", "version": env!("CARGO_PKG_VERSION") },
                 }))

@@ -428,3 +428,36 @@ async fn an_unknown_tool_is_an_invalid_params_error() {
     let reply: Value = serde_json::from_str(&reply).unwrap_or(Value::Null);
     assert_eq!(reply["error"]["code"], -32602);
 }
+
+async fn negotiated(params: &str) -> Value {
+    let server = Server::new(Arc::new(MockRemoteClient::new()), allow());
+    let line = format!(r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{params}}}"#);
+    let reply = server.handle_line(&line).await.unwrap_or_default();
+    let reply: Value = serde_json::from_str(&reply).unwrap_or(Value::Null);
+    reply["result"]["protocolVersion"].clone()
+}
+
+#[tokio::test]
+async fn initialize_answers_a_supported_version_with_the_same_version() {
+    for version in SUPPORTED_VERSIONS {
+        let params = format!(r#"{{"protocolVersion":"{version}","capabilities":{{}}}}"#);
+        assert_eq!(negotiated(&params).await, *version);
+    }
+}
+
+#[tokio::test]
+async fn initialize_answers_an_unknown_version_with_the_latest_supported() {
+    for asked in ["1999-01-01", "2099-12-31", "not a date"] {
+        let params = format!(r#"{{"protocolVersion":"{asked}","capabilities":{{}}}}"#);
+        assert_eq!(negotiated(&params).await, PROTOCOL_VERSION, "{asked}");
+    }
+}
+
+#[tokio::test]
+async fn initialize_without_a_version_answers_the_latest_supported() {
+    assert_eq!(negotiated("{}").await, PROTOCOL_VERSION);
+    assert_eq!(
+        negotiated(r#"{"protocolVersion":7}"#).await,
+        PROTOCOL_VERSION
+    );
+}
