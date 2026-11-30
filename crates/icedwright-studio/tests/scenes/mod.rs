@@ -409,6 +409,30 @@ pub fn trace() -> Vec<Scene> {
                 vec![trace_send(ViewerMessage::Select(1)), Act::Tab("Compare")],
             )
         },
+        Scene {
+            narrow: false,
+            ..scene(
+                "trace-step-compare-side-by-side",
+                Start::Trace,
+                vec![
+                    trace_send(ViewerMessage::Select(1)),
+                    Act::Tab("Compare"),
+                    Act::Tab("Side by side"),
+                ],
+            )
+        },
+        Scene {
+            narrow: false,
+            ..scene(
+                "trace-step-compare-overlay",
+                Start::Trace,
+                vec![
+                    trace_send(ViewerMessage::Select(1)),
+                    Act::Tab("Compare"),
+                    Act::Tab("Overlay"),
+                ],
+            )
+        },
         scene(
             "trace-filmstrip-preview",
             Start::Trace,

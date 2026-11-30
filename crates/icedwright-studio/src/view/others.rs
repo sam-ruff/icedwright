@@ -14,7 +14,7 @@ use crate::recorder::CodeStyle;
 use crate::review::ReviewEntry;
 use crate::studio::{Message, Studio};
 use crate::style::{self, MONO, Tone, metric, size, space};
-use crate::widgets::compare::{Mark, Outline, compare};
+use crate::widgets::frame_view::{Mark, Outline, frame_view};
 
 /// Every locator that finds exactly the picked node, best first, each with a Copy button.
 pub(crate) fn locators(picked: &Picked) -> Element<'_, Message> {
@@ -267,7 +267,7 @@ impl Studio {
         );
         let frame = semantic(
             container(
-                compare(None, inspection.frame.as_ref(), 0.0)
+                frame_view(inspection.frame.as_ref())
                     .outlines(outlines)
                     .on_hover(Message::LiveHovered)
                     .on_press(Message::LivePressed),
@@ -988,10 +988,7 @@ fn image_pane<'a>(
         (false, _) => missing,
     };
     let image: Element<'a, Message> = match frame {
-        Some(frame) => compare(None, Some(frame), 0.0)
-            .overlay(overlay)
-            .top()
-            .into(),
+        Some(frame) => frame_view(Some(frame)).overlay(overlay).top().into(),
         None => container(text(missing).size(size::BODY).style(style::muted))
             .center_x(Length::Fill)
             .center_y(Length::Fill)

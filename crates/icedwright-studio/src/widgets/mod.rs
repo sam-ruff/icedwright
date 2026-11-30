@@ -1,6 +1,8 @@
-//! Widgets studio needs that iced-cube does not have yet, or keeps private. Each is generic
-//! and should move to iced-cube once it releases its own (`docs/plan/upstream.md`).
+//! Widgets studio needs that iced-cube does not have. The step timeline and the before and
+//! after compare are iced-cube's `timeline` and `image_compare`; these draw what those leave
+//! out: frame thumbnails over the timeline, and a single frame that zooms, pans and marks the
+//! point and keys a step used.
 
-pub mod compare;
 pub mod ellipsis;
-pub mod timeline;
+pub mod filmstrip;
+pub mod frame_view;

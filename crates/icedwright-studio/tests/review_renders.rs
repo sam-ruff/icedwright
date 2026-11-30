@@ -71,7 +71,8 @@ renders! {
     trace_6: trace 6 false;
     trace_7: trace 7 false;
     trace_8: trace 8 false;
-    trace_9: trace 9 true;
+    trace_9: trace 9 false;
+    trace_10: trace 10 true;
     trace_tabs_0: trace_tabs 0 false;
     trace_tabs_1: trace_tabs 1 false;
     trace_tabs_2: trace_tabs 2 false;

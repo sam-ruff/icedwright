@@ -1,10 +1,8 @@
-//! An image compare: the frame after a step, with the frame before it showing left of a
-//! divider that can be dragged, outlines drawn over both and the point an action used marked.
-//! With one frame it is a plain frame view that reports where the pointer is, for hit testing.
-//! The frame fills the widget at its own shape, or is drawn at a zoom the page chooses, where
-//! Ctrl and the wheel zoom and the wheel alone pans. It is generic and belongs in iced-cube,
-//! where it is planned (`docs/plan/upstream.md`); it lives here, drawn with iced-cube's
-//! tokens, until iced-cube releases one.
+//! One frame with outlines drawn over it, the point an action used and the keys it sent
+//! marked, and where the pointer is reported, for hit testing. The frame fills the widget at
+//! its own shape, or is drawn at a zoom the page chooses, where Ctrl and the wheel zoom and
+//! the wheel alone pans. iced-cube's `image_compare` shows two frames; this adds the zoom and
+//! the step markers a single frame needs.
 
 use iced::advanced::image::{self, Renderer as _};
 use iced::advanced::layout::{self, Layout};
@@ -19,8 +17,6 @@ use icedwright_types::{Point, Rect};
 
 use crate::frame::FrameImage;
 
-/// How close to the divider a press grabs it.
-const GRAB: f32 = 8.0;
 /// The gap kept around the frame inside the widget.
 const INSET: f32 = 4.0;
 /// How far one wheel line pans a zoomed frame.
@@ -76,6 +72,18 @@ pub fn mark_colour(tokens: &Tokens, mark: Mark) -> Color {
         Mark::Hovered => mix(tokens.primary, tokens.background, 0.35),
         Mark::Picked => tokens.primary,
         Mark::Match | Mark::Closest => tokens.warning,
+    }
+}
+
+impl Mark {
+    /// The iced-cube tone nearest [`mark_colour`], for outlines iced-cube draws.
+    #[must_use]
+    pub fn tone(self) -> iced_cube::theme::Tone {
+        match self {
+            Mark::Target => iced_cube::theme::Tone::Destructive,
+            Mark::Hovered | Mark::Picked => iced_cube::theme::Tone::Primary,
+            Mark::Match | Mark::Closest => iced_cube::theme::Tone::Warning,
+        }
     }
 }
 
@@ -178,60 +186,48 @@ pub fn zoomed(current: f32, lines: f32, range: (f32, f32)) -> f32 {
     (current * ZOOM_STEP.powf(lines)).clamp(range.0, range.1)
 }
 
-/// The compare widget.
-pub struct Compare<'a, Message> {
-    before: Option<&'a FrameImage>,
-    after: Option<&'a FrameImage>,
+/// The frame view widget.
+pub struct FrameView<'a, Message> {
+    frame: Option<&'a FrameImage>,
     overlay: Option<&'a FrameImage>,
-    divider: f32,
     outlines: Vec<Outline>,
     point: Option<Point>,
     cursor: Option<Point>,
     badge: Option<(Option<Rect>, String)>,
     zoom: Option<f32>,
     top: bool,
-    on_divider: Option<Box<dyn Fn(f32) -> Message + 'a>>,
     on_hover: Option<Box<dyn Fn(Option<Point>) -> Message + 'a>>,
     on_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
     on_zoom: Option<Box<dyn Fn(Option<f32>) -> Message + 'a>>,
 }
 
-impl<Message> std::fmt::Debug for Compare<'_, Message> {
+impl<Message> std::fmt::Debug for FrameView<'_, Message> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Compare")
-            .field("before", &self.before)
-            .field("after", &self.after)
-            .field("divider", &self.divider)
+        f.debug_struct("FrameView")
+            .field("frame", &self.frame)
             .field("zoom", &self.zoom)
             .finish_non_exhaustive()
     }
 }
 
-/// The frame after, with the frame before left of a divider at `divider` (0 to 1).
-pub fn compare<'a, Message>(
-    before: Option<&'a FrameImage>,
-    after: Option<&'a FrameImage>,
-    divider: f32,
-) -> Compare<'a, Message> {
-    Compare {
-        before,
-        after,
+/// A view of `frame`, which draws nothing when there is none.
+pub fn frame_view<'a, Message>(frame: Option<&'a FrameImage>) -> FrameView<'a, Message> {
+    FrameView {
+        frame,
         overlay: None,
-        divider: divider.clamp(0.0, 1.0),
         outlines: Vec::new(),
         point: None,
         cursor: None,
         badge: None,
         zoom: None,
         top: false,
-        on_divider: None,
         on_hover: None,
         on_press: None,
         on_zoom: None,
     }
 }
 
-impl<'a, Message> Compare<'a, Message> {
+impl<'a, Message> FrameView<'a, Message> {
     /// Rectangles to outline, in frame coordinates.
     pub fn outlines(mut self, outlines: impl IntoIterator<Item = Outline>) -> Self {
         self.outlines = outlines.into_iter().collect();
@@ -274,12 +270,6 @@ impl<'a, Message> Compare<'a, Message> {
         self
     }
 
-    /// Sent while the divider is dragged, with its new place.
-    pub fn on_divider(mut self, on_divider: impl Fn(f32) -> Message + 'a) -> Self {
-        self.on_divider = Some(Box::new(on_divider));
-        self
-    }
-
     /// Sent when the frame point under the pointer changes.
     pub fn on_hover(mut self, on_hover: impl Fn(Option<Point>) -> Message + 'a) -> Self {
         self.on_hover = Some(Box::new(on_hover));
@@ -298,17 +288,8 @@ impl<'a, Message> Compare<'a, Message> {
         self
     }
 
-    fn reference(&self) -> Option<&FrameImage> {
-        self.after.or(self.before)
-    }
-
-    fn divider_x(&self, fitted: Rectangle) -> Option<f32> {
-        (self.before.is_some() && self.after.is_some())
-            .then_some(fitted.x + fitted.width * self.divider)
-    }
-
     fn placed(&self, state: &State, bounds: Rectangle) -> Option<(Rectangle, Vector)> {
-        let size = self.reference()?.logical_size();
+        let size = self.frame?.logical_size();
         Some(place(size, stage(bounds), self.zoom, state.pan, self.top))
     }
 }
@@ -392,7 +373,6 @@ fn draw_badge(
 
 #[derive(Debug, Default)]
 struct State {
-    dragging: bool,
     hovered: Option<Point>,
     pan: Vector,
     control: bool,
@@ -410,7 +390,7 @@ fn draw_frame(
     renderer.draw_image(image, fitted, clip);
 }
 
-impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
+impl<Message> Widget<Message, Theme, iced::Renderer> for FrameView<'_, Message> {
     fn size(&self) -> Size<Length> {
         Size::new(Length::Fill, Length::Fill)
     }
@@ -444,14 +424,14 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
     ) {
         let bounds = layout.bounds();
         let state = tree.state.downcast_ref::<State>();
-        let Some(reference) = self.reference() else {
+        let Some(frame) = self.frame else {
             return;
         };
         let Some((fitted, _)) = self.placed(state, bounds) else {
             return;
         };
         let tokens = Tokens::of(theme);
-        let size = reference.logical_size();
+        let size = frame.logical_size();
         renderer.with_layer(bounds, |renderer| {
             renderer.fill_quad(
                 renderer::Quad {
@@ -465,61 +445,12 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
                 },
                 tokens.border,
             );
-            if let Some(after) = self.after {
-                draw_frame(renderer, after, fitted, bounds, 1.0);
-            }
-            if let Some(before) = self.before {
-                let clip = match self.divider_x(fitted) {
-                    Some(x) => Rectangle {
-                        width: (x - fitted.x).max(0.0),
-                        ..fitted
-                    },
-                    None => fitted,
-                }
-                .intersection(&bounds)
-                .unwrap_or(Rectangle {
-                    width: 0.0,
-                    height: 0.0,
-                    ..bounds
-                });
-                draw_frame(renderer, before, fitted, clip, 1.0);
-            }
+            draw_frame(renderer, frame, fitted, bounds, 1.0);
             if let Some(overlay) = self.overlay {
                 draw_frame(renderer, overlay, fitted, bounds, OVERLAY);
             }
         });
         renderer.with_layer(bounds, |renderer| {
-            if let Some(x) = self.divider_x(fitted) {
-                renderer.fill_quad(
-                    renderer::Quad {
-                        bounds: Rectangle {
-                            x: x - 1.0,
-                            y: fitted.y,
-                            width: 2.0,
-                            height: fitted.height,
-                        },
-                        ..renderer::Quad::default()
-                    },
-                    tokens.primary,
-                );
-                renderer.fill_quad(
-                    renderer::Quad {
-                        bounds: Rectangle {
-                            x: x - 6.0,
-                            y: fitted.y + fitted.height / 2.0 - 14.0,
-                            width: 12.0,
-                            height: 28.0,
-                        },
-                        border: Border {
-                            color: tokens.background,
-                            width: 2.0,
-                            radius: 6.0.into(),
-                        },
-                        ..renderer::Quad::default()
-                    },
-                    tokens.primary,
-                );
-            }
             for outline in &self.outlines {
                 let colour = mark_colour(&tokens, outline.mark);
                 renderer.fill_quad(
@@ -616,10 +547,10 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
     ) {
         let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
-        let Some(reference) = self.reference() else {
+        let Some(frame) = self.frame else {
             return;
         };
-        let size = reference.logical_size();
+        let size = frame.logical_size();
         let Some((fitted, pan)) = self.placed(state, bounds) else {
             return;
         };
@@ -655,14 +586,6 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
                 shell.capture_event();
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                if state.dragging
-                    && let Some(on_divider) = &self.on_divider
-                    && fitted.width > 0.0
-                {
-                    let ratio = ((position.x - fitted.x) / fitted.width).clamp(0.0, 1.0);
-                    shell.publish(on_divider(ratio));
-                    return;
-                }
                 let point = bounds
                     .contains(*position)
                     .then(|| to_frame(*position, fitted, size))
@@ -688,24 +611,12 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
                 if !fitted.contains(position) {
                     return;
                 }
-                let on_divider = self
-                    .divider_x(fitted)
-                    .is_some_and(|x| (position.x - x).abs() <= GRAB);
-                if on_divider && self.on_divider.is_some() {
-                    state.dragging = true;
-                    shell.capture_event();
-                    return;
-                }
                 if let (Some(on_press), Some(point)) =
                     (&self.on_press, to_frame(position, fitted, size))
                 {
                     shell.publish(on_press(point));
                     shell.capture_event();
                 }
-            }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if state.dragging => {
-                state.dragging = false;
-                shell.capture_event();
             }
             _ => {}
         }
@@ -729,17 +640,17 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Compare<'_, Message> {
         if !fitted.contains(position) {
             return mouse::Interaction::None;
         }
-        match self.divider_x(fitted) {
-            Some(x) if (position.x - x).abs() <= GRAB => mouse::Interaction::ResizingHorizontally,
-            _ if self.on_press.is_some() => mouse::Interaction::Crosshair,
-            _ => mouse::Interaction::None,
+        if self.on_press.is_some() {
+            mouse::Interaction::Crosshair
+        } else {
+            mouse::Interaction::None
         }
     }
 }
 
-impl<'a, Message: 'a> From<Compare<'a, Message>> for Element<'a, Message> {
-    fn from(compare: Compare<'a, Message>) -> Self {
-        Element::new(compare)
+impl<'a, Message: 'a> From<FrameView<'a, Message>> for Element<'a, Message> {
+    fn from(view: FrameView<'a, Message>) -> Self {
+        Element::new(view)
     }
 }
 
@@ -759,6 +670,16 @@ mod tests {
             width: 400.0,
             height: 400.0,
         }
+    }
+
+    #[test]
+    fn marks_take_the_tone_nearest_their_colour() {
+        use iced_cube::theme::Tone;
+        assert_eq!(Mark::Target.tone(), Tone::Destructive);
+        assert_eq!(Mark::Hovered.tone(), Tone::Primary);
+        assert_eq!(Mark::Picked.tone(), Tone::Primary);
+        assert_eq!(Mark::Match.tone(), Tone::Warning);
+        assert_eq!(Mark::Closest.tone(), Tone::Warning);
     }
 
     #[test]
