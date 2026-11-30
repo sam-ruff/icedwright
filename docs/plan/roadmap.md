@@ -85,7 +85,7 @@ Crates and features:
 - `icedwright-cli`: `cargo icedwright trace`.
 - CI: the `display` job with weston and Xvfb from apt on `[self-hosted, sophie]`, and the `recorded-output` check.
 
-Upstream: `cube-timeline` lands in iced-cube. Until it is released the studio uses its private stand-ins; since iced-cube 0.0.20 it uses the released components.
+Upstream: `cube-timeline` lands in iced-cube. Until it is released the studio uses its private stand-ins; since iced-cube 0.0.20 it uses the released components, and since 0.0.23 the timeline places steps by virtual time with a ruler and hover previews.
 
 Example apps: `examples/recorded`.
 
