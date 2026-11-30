@@ -39,10 +39,10 @@ pub fn thumb_width(frames: &[Option<&FrameImage>]) -> f32 {
     (THUMB * aspect).clamp(THUMB * 0.6, THUMB * 2.0)
 }
 
-/// Where the tick of step `index` of `count` sits along a strip `width` wide, when iced-cube's
+/// Where a tick `place` along the track (0 to 1) sits in a strip `width` wide, when iced-cube's
 /// timeline is laid out at the same width under it.
 #[must_use]
-pub fn tick_x(index: usize, count: usize, width: f32) -> f32 {
+pub fn tick_x(place: f32, width: f32) -> f32 {
     let track = cube_timeline::track_bounds(
         iced::Rectangle {
             x: 0.0,
@@ -52,15 +52,16 @@ pub fn tick_x(index: usize, count: usize, width: f32) -> f32 {
         },
         0.0,
     );
-    track.x + cube_timeline::position_of(index, track.width, count)
+    track.x + place * track.width
 }
 
-/// Which of `count` steps get a thumbnail in a strip `width` wide, with thumbnails `thumb`
-/// wide, each with its left edge from the strip's start: every step when they fit, or an even
-/// sample that always keeps `selected`. Each sits centred over its tick where it can, kept
-/// apart from its neighbours and wholly inside the strip.
+/// Which of the steps at `places` get a thumbnail in a strip `width` wide, with thumbnails
+/// `thumb` wide, each with its left edge from the strip's start: every step when they fit, or
+/// an even sample that always keeps `selected`. Each sits centred over its tick where it can,
+/// kept apart from its neighbours and wholly inside the strip.
 #[must_use]
-pub fn placed(count: usize, width: f32, thumb: f32, selected: usize) -> Vec<(usize, f32)> {
+pub fn placed(places: &[f32], width: f32, thumb: f32, selected: usize) -> Vec<(usize, f32)> {
+    let count = places.len();
     if count == 0 || thumb <= 0.0 || width < thumb {
         return Vec::new();
     }
@@ -89,7 +90,7 @@ pub fn placed(count: usize, width: f32, thumb: f32, selected: usize) -> Vec<(usi
     let pitch = thumb + GAP;
     let mut lefts: Vec<f32> = indices
         .iter()
-        .map(|index| tick_x(*index, count, width) - thumb / 2.0)
+        .map(|index| tick_x(places.get(*index).copied().unwrap_or(0.0), width) - thumb / 2.0)
         .collect();
     let mut floor = 0.0_f32;
     for left in &mut lefts {
@@ -139,6 +140,7 @@ impl Tick {
 /// The thumbnail strip.
 pub struct Filmstrip<'a, Message> {
     ticks: Vec<Tick>,
+    places: Vec<f32>,
     frames: Vec<Option<&'a FrameImage>>,
     current: Option<usize>,
     hovered: Option<usize>,
@@ -156,18 +158,22 @@ impl<Message> std::fmt::Debug for Filmstrip<'_, Message> {
     }
 }
 
-/// The thumbnails of `frames` in step order, with `current` selected; pressing sends
-/// `on_select`.
+/// The thumbnails of `frames` in step order, over ticks at `places` along the timeline (0 to
+/// 1), with `current` selected; pressing sends `on_select`.
 pub fn filmstrip<'a, Message>(
     frames: Vec<Option<&'a FrameImage>>,
     ticks: Vec<Tick>,
+    places: Vec<f32>,
     current: Option<usize>,
     on_select: impl Fn(usize) -> Message + 'a,
 ) -> Filmstrip<'a, Message> {
     let mut frames = frames;
     frames.resize(ticks.len(), None);
+    let mut places = places;
+    places.resize(ticks.len(), places.last().copied().unwrap_or(0.0));
     Filmstrip {
         ticks,
+        places,
         frames,
         current,
         hovered: None,
@@ -193,7 +199,7 @@ impl<'a, Message> Filmstrip<'a, Message> {
     fn shown(&self, width: f32) -> Vec<(usize, f32)> {
         let thumb = thumb_width(&self.frames);
         let selected = self.current.unwrap_or(usize::MAX);
-        placed(self.ticks.len(), width, thumb, selected)
+        placed(&self.places, width, thumb, selected)
     }
 
     fn index_at(&self, x: f32, bounds: Rectangle) -> Option<usize> {
@@ -419,23 +425,50 @@ mod tests {
             .all(|w| w[1].1 - w[0].1 >= thumb + GAP - 1e-3)
     }
 
+    /// `count` places spread evenly from 0 to 1.
+    fn even(count: usize) -> Vec<f32> {
+        (0..count)
+            .map(|index| cube_timeline::position_of(index, 1.0, count))
+            .collect()
+    }
+
     #[test]
     fn thumbnails_sit_over_their_ticks_when_there_is_room() {
-        let all = placed(5, 1000.0, 80.0, 0);
+        let places = even(5);
+        let all = placed(&places, 1000.0, 80.0, 0);
         assert_eq!(indices(&all), [0, 1, 2, 3, 4]);
         assert!(inside(&all, 80.0, 1000.0), "{all:?}");
         assert!(apart(&all, 80.0), "{all:?}");
         for (index, left) in all.iter().skip(1).take(3) {
             let centre = left + 40.0;
-            assert!((centre - tick_x(*index, 5, 1000.0)).abs() < 1e-3, "{all:?}");
+            assert!(
+                (centre - tick_x(places[*index], 1000.0)).abs() < 1e-3,
+                "{all:?}"
+            );
         }
         assert_eq!(all.first().map(|t| t.1), Some(0.0), "the first stays in");
         assert_eq!(all.last().map(|t| t.1), Some(920.0), "the last stays in");
     }
 
     #[test]
+    fn thumbnails_follow_ticks_placed_by_time_and_push_apart_where_they_crowd() {
+        let places = [0.0, 0.02, 0.5, 1.0];
+        let all = placed(&places, 1000.0, 80.0, 0);
+        assert_eq!(indices(&all), [0, 1, 2, 3]);
+        assert!(inside(&all, 80.0, 1000.0), "{all:?}");
+        assert!(apart(&all, 80.0), "{all:?}");
+        let centre = all.get(2).map_or(0.0, |t| t.1 + 40.0);
+        assert!((centre - tick_x(0.5, 1000.0)).abs() < 1e-3, "{all:?}");
+        assert_eq!(
+            all.get(1).map(|t| t.1),
+            Some(80.0 + GAP),
+            "the second sits just after the first, not over its own tick"
+        );
+    }
+
+    #[test]
     fn crowded_thumbnails_are_sampled_in_order_keeping_the_selected_step() {
-        let sampled = placed(40, 430.0, 80.0, 17);
+        let sampled = placed(&even(40), 430.0, 80.0, 17);
         let shown = indices(&sampled);
         assert_eq!(shown.len(), 5, "{shown:?}");
         assert!(shown.contains(&17) && shown.contains(&0), "{shown:?}");
@@ -446,14 +479,14 @@ mod tests {
 
     #[test]
     fn no_room_or_no_steps_shows_nothing() {
-        assert_eq!(placed(0, 1000.0, 80.0, 0), []);
-        assert_eq!(placed(3, 50.0, 80.0, 0), []);
-        assert_eq!(indices(&placed(9, 100.0, 80.0, 4)), [4]);
+        assert_eq!(placed(&[], 1000.0, 80.0, 0), []);
+        assert_eq!(placed(&even(3), 50.0, 80.0, 0), []);
+        assert_eq!(indices(&placed(&even(9), 100.0, 80.0, 4)), [4]);
     }
 
     #[test]
     fn a_point_finds_the_thumbnail_under_it_or_none_between() {
-        let all = placed(3, 1000.0, 80.0, 0);
+        let all = placed(&even(3), 1000.0, 80.0, 0);
         assert_eq!(thumbnail_at(&all, 80.0, 10.0), Some(0));
         let middle = all.get(1).map_or(0.0, |t| t.1 + 40.0);
         assert_eq!(thumbnail_at(&all, 80.0, middle), Some(1));

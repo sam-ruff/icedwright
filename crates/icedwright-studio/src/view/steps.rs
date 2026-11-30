@@ -27,7 +27,10 @@ use crate::model::{
 };
 use crate::studio::Message;
 use crate::style::{self, MONO, Tone, metric, size, space};
-use crate::viewer::{CompareMode, DetailTab, NarrowPane, SnapshotTab, Viewer, ViewerMessage};
+use crate::viewer::{
+    CompareMode, DetailTab, NarrowPane, SnapshotTab, StepTimes, Viewer, ViewerMessage, even_places,
+    ruler_label,
+};
 use crate::widgets::ellipsis::ellipsis;
 use crate::widgets::filmstrip::{Tick, filmstrip};
 use crate::widgets::frame_view::{Mark, Outline, frame_view, mark_colour};
@@ -142,10 +145,29 @@ impl<'a> Steps<'a> {
             .then_some(self.viewer.selected)
             .or(self.showing_next().then_some(self.steps.len()));
         let select = move |i: usize| on(ViewerMessage::Select(i));
-        let last = ticks.len().saturating_sub(1);
         let current = selected.unwrap_or_default();
+        let times = StepTimes::of(self.steps, next);
+        let mut track = timeline(ticks.iter().map(|tick| tick.tone()), current)
+            .label("Timeline")
+            .ruler(true)
+            .ruler_format(ruler_label)
+            .on_select(select)
+            .on_hover(move |i| on(ViewerMessage::TimelineHover(i)));
+        if times.moves() {
+            // `times` goes last, so the steps are placed once, with the end and gaps set.
+            track = track
+                .end(times.end)
+                .compress_gaps(times.idle)
+                .times(times.times);
+        }
+        let places = track.timing().map_or_else(
+            || even_places(ticks.len()),
+            |timing| timing.positions().to_vec(),
+        );
         // The slider's bounds are the track the ticks span, inside the playhead's room at
-        // each end, so a value's place along them is the place of its tick.
+        // each end, and its value is the current tick's place along them, 0 to 1, so setting
+        // a value lands on that tick.
+        let at = places.get(current).copied().unwrap_or_default();
         let slider = semantic(
             Space::new()
                 .width(Length::Fill)
@@ -153,15 +175,13 @@ impl<'a> Steps<'a> {
         )
         .role(role::Slider)
         .name("Timeline")
-        .range(current as f64, 0.0..=last as f64);
+        .range(f64::from(at), 0.0..=1.0);
         let track = iced::widget::stack![
-            timeline(ticks.iter().map(|tick| tick.tone()), current)
-                .label("Timeline")
-                .on_select(select),
+            track,
             container(slider).padding([0.0, cube_timeline::PLAYHEAD_RADIUS]),
         ];
-        let strip = filmstrip(frames, ticks, selected, select)
-            .hovered(self.viewer.preview)
+        let strip = filmstrip(frames, ticks, places, selected, select)
+            .hovered(self.viewer.previewed())
             .on_hover(move |i| on(ViewerMessage::Preview(i)));
         container(column![strip, track])
             .padding([0.0, space::MD])

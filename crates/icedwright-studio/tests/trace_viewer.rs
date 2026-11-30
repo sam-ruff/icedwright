@@ -8,7 +8,9 @@ use std::path::PathBuf;
 
 use icedwright::prelude::*;
 use icedwright::units::{Logical, Point, Size};
-use icedwright_studio::viewer::{CompareMode, DetailTab, Mark, SnapshotTab, ViewerMessage};
+use icedwright_studio::viewer::{
+    CompareMode, DetailTab, Mark, SnapshotTab, StepTimes, ViewerMessage,
+};
 use icedwright_studio::{Appearance, Message, StartMode, Studio};
 
 fn open_at(
@@ -30,10 +32,11 @@ fn open(
     open_at(name, common::DESKTOP, common::FakeExports::default())
 }
 
-/// The timeline slider's value at step `index`, which is the step's index.
+/// The timeline slider's value at step `index`, which is where its tick sits, 0 to 1.
 fn place_of(h: &Harness<impl TestProgram<State = Studio>>, index: usize) -> f64 {
-    let last = h.state().trace().steps().len().saturating_sub(1);
-    index.min(last) as f64
+    let places = StepTimes::of(h.state().trace().steps(), false).places();
+    let at = places.get(index).or(places.last()).copied();
+    f64::from(at.unwrap_or_default())
 }
 
 fn step_label(h: &Harness<impl TestProgram<State = Studio>>, index: usize) -> String {
@@ -206,7 +209,8 @@ fn the_timeline_takes_its_own_keys_once_pressed() -> icedwright::Result {
         .set_value(first)?;
     ui.keyboard().press(chord!(ArrowRight))?;
     assert_eq!(selected(&ui), 1);
-    expect(ui.get_by_role(role::Slider).name("Timeline")).to_have_value(1.0)?;
+    let second = place_of(&ui, 1);
+    expect(ui.get_by_role(role::Slider).name("Timeline")).to_have_value(second)?;
     ui.keyboard().press(chord!(End))?;
     assert_eq!(selected(&ui), 3);
     ui.keyboard().press(chord!(ArrowUp))?;
@@ -406,6 +410,32 @@ fn hovering_the_filmstrip_previews_a_step_without_selecting_it() -> icedwright::
         .to_have_accessible_description("Preview: step 1, as it was acted on")?;
     assert_eq!(selected(&ui), 3, "the selection stays on the failing step");
     ui.dispatch(Message::Trace(ViewerMessage::Preview(None)))?;
+    expect(ui.get_by_role(role::Image).name("Snapshot")).to_have_accessible_description(
+        "Step 4, as it was acted on  ·  No visual change in this step",
+    )?;
+    Ok(())
+}
+
+// milestone: Traces and studio
+#[test]
+fn hovering_the_timeline_previews_the_step_under_the_pointer() -> icedwright::Result {
+    let mut ui = open("timeline-preview")?;
+    ui.get_by_role(role::Tab).name("Action").click()?;
+    let track = ui
+        .get_by_role(role::Slider)
+        .name("Timeline")
+        .resolve()?
+        .node()
+        .map(|n| n.bounds)
+        .ok_or_else(|| missing("the timeline"))?;
+    let x = track.width * place_of(&ui, 0) as f32;
+    ui.get_by_role(role::Slider)
+        .name("Timeline")
+        .hover_with(Hover::new().position(Logical(Point::new(x.max(0.5), track.height / 2.0))))?;
+    expect(ui.get_by_role(role::Image).name("Snapshot"))
+        .to_have_accessible_description("Preview: step 1, as it was acted on")?;
+    assert_eq!(selected(&ui), 3, "hovering does not select");
+    ui.get_by_role(role::Image).name("Snapshot").hover()?;
     expect(ui.get_by_role(role::Image).name("Snapshot")).to_have_accessible_description(
         "Step 4, as it was acted on  ·  No visual change in this step",
     )?;
