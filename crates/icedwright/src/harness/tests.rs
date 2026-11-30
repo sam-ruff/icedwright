@@ -524,6 +524,26 @@ fn a_wait_does_not_end_at_a_widget_timer_that_changed_nothing() -> Result {
 }
 
 #[test]
+fn an_app_timer_at_a_widget_timers_instant_ends_the_wait() -> Result {
+    // A caret's blink can land on the instant an app timer fires; the app's work must end the
+    // wait there, as it would a moment either side.
+    for ms in [500, 1000] {
+        let boot = || App {
+            look: Look::TimerRedraw,
+            ..App::default()
+        };
+        let mut h = Harness::new(program(boot, move || {
+            after(ms, Message::Log("timer".to_owned()))
+        }))?;
+        let waited = h.wait(at(1200))?;
+        assert_eq!(waited.at, at(ms), "the app timer at {ms} ms ended the wait");
+        assert_eq!(waited.idle_since, None);
+        assert_eq!(log(&h), ["timer"]);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_widget_timer_before_a_pending_frame_does_not_take_its_place() -> Result {
     let boot = || App {
         look: Look::QuickTimerRedraw,
