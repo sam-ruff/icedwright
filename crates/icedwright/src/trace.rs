@@ -794,12 +794,13 @@ impl<P: TestProgram> Harness<P> {
         trace.finish(panicking);
     }
 
-    /// A frame for the trace, when the frame policy keeps one for this kind of step.
-    fn trace_frame(&mut self, policy: FramePolicy, is_action: bool) -> Option<Arc<Frame>> {
+    /// A frame for the trace, when the frame policy keeps one for this step: under
+    /// `ActionsOnly`, an action or a failure.
+    fn trace_frame(&mut self, policy: FramePolicy, action_or_failure: bool) -> Option<Arc<Frame>> {
         let keep = match policy {
             FramePolicy::None => false,
             FramePolicy::EveryStep => true,
-            FramePolicy::ActionsOnly => is_action,
+            FramePolicy::ActionsOnly => action_or_failure,
         };
         if !keep {
             return None;
@@ -898,8 +899,11 @@ impl<P: TestProgram> Harness<P> {
         let frame = if self.traced_generation == Some(self.generation) {
             trace.last_frame
         } else {
-            self.trace_frame(trace.config.frame_policy(), kind.is_action())
-                .map(|frame| trace.frames.push(frame))
+            self.trace_frame(
+                trace.config.frame_policy(),
+                kind.is_action() || result.is_err(),
+            )
+            .map(|frame| trace.frames.push(frame))
         };
         if frame.is_some() {
             self.traced_generation = Some(self.generation);

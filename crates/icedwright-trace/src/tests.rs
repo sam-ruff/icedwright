@@ -631,6 +631,49 @@ fn the_cap_keeps_first_last_failing_and_preceding_frames() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn actions_only_keeps_the_frames_a_failing_step_saw_under_the_cap() -> TestResult {
+    let cap = ByteSize::mib(1);
+    let config = TraceConfig::new()
+        .max_size(cap)
+        .frames(FramePolicy::ActionsOnly);
+    let mut w = TraceWriter::new(meta(), &config, start(None));
+    let (waits, failing) = (27..30, 30);
+    for index in 0..50 {
+        let kind = if waits.contains(&index) || index == failing {
+            StepKind::Advance { by: ms(1) }
+        } else {
+            action("click")
+        };
+        let mut step = w.begin_step(kind, location(1), ms(index as u64));
+        step.tree(format!("- row: {index}\n"));
+        if !waits.contains(&index) {
+            step.frame(png(index as u64 + 100, 100 * 1024));
+        }
+        let outcome = if index == failing {
+            StepOutcome::Failed {
+                message: "no".to_owned(),
+            }
+        } else {
+            StepOutcome::Passed
+        };
+        step.end(outcome, ms(index as u64), real(0));
+    }
+    let mut bytes = Vec::new();
+    let summary = w.write(&mut bytes)?;
+    assert!(summary.bytes <= cap.get(), "{} bytes", summary.bytes);
+    assert!(summary.frames_dropped > 0);
+    let reader = TraceReader::from_bytes(bytes)?;
+    let step = &reader.steps()[failing];
+    let saw = step
+        .frame_before
+        .ok_or("the failing step lost the frame it saw")?;
+    assert_eq!(reader.frame(&saw)?, png(26 + 100, 100 * 1024));
+    let after = step.frame_after.ok_or("the failing step lost its frame")?;
+    assert_eq!(reader.frame(&after)?, png(failing as u64 + 100, 100 * 1024));
+    Ok(())
+}
+
 fn three_steps(
     edit: impl Fn(usize, &mut StepBuilder<'_>),
     steps: usize,
