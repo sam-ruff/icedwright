@@ -262,10 +262,14 @@ fn scope_misses(
     let tree = context.tree;
     let mut in_scope = vec![false; tree.len()];
     for start in before {
-        for id in context.reach(*start, &scope.engine) {
-            if let Some(flag) = in_scope.get_mut(id.index()) {
-                *flag = true;
-            }
+        if !matches!(scope.engine, Engine::Page) {
+            // Walking marks every node it reaches.
+            tree.descendants_unseen(*start, &mut in_scope)
+                .for_each(drop);
+            continue;
+        }
+        if let Some(flag) = in_scope.get_mut(context.root_of(*start).index()) {
+            *flag = true;
         }
     }
     let mut push = |node: &Node, kind: NearMissKind, similarity: f64, detail: String| {

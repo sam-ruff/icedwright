@@ -158,39 +158,30 @@ impl Context<'_> {
         self.tree.ancestors(id).last().unwrap_or(id)
     }
 
-    /// The nodes a scope step looks at from `start`: its descendants, or for `page` its root.
-    pub(crate) fn reach(
-        &self,
-        start: NodeId,
-        engine: &Engine,
-    ) -> Box<dyn Iterator<Item = NodeId> + '_> {
-        match engine {
-            Engine::Page => Box::new(std::iter::once(self.root_of(start))),
-            _ => Box::new(self.tree.descendants(start)),
-        }
-    }
-
+    /// The nodes a scope step looks at from each of `set`, once each: their descendants, or
+    /// for `page` their roots. One `seen` serves every start, so a scope step allocates its
+    /// flags once rather than once per start.
     fn scope(&self, set: &[NodeId], scope: &ScopeStep) -> Vec<NodeId> {
         let mut seen = vec![false; self.tree.len()];
-        let mut out = Vec::new();
-        for start in set {
-            for id in self.reach(*start, &scope.engine) {
-                let Some(flag) = seen.get_mut(id.index()) else {
-                    continue;
-                };
-                if *flag {
-                    continue;
-                }
-                *flag = true;
-                let Some(node) = self.tree.get(id) else {
-                    continue;
-                };
-                if !Self::excluded(node, scope)
+        let keep = |id: &NodeId| {
+            self.tree.get(*id).is_some_and(|node| {
+                !Self::excluded(node, scope)
                     && self.engine_matches(node, &scope.engine)
                     && self.constraints_hold(node, scope)
-                {
-                    out.push(id);
-                }
+            })
+        };
+        let mut out = Vec::new();
+        for start in set {
+            if !matches!(scope.engine, Engine::Page) {
+                out.extend(self.tree.descendants_unseen(*start, &mut seen).filter(keep));
+                continue;
+            }
+            let root = self.root_of(*start);
+            if let Some(flag) = seen.get_mut(root.index())
+                && !*flag
+            {
+                *flag = true;
+                out.extend(Some(root).filter(keep));
             }
         }
         out.sort_by_key(|id| self.order(*id));

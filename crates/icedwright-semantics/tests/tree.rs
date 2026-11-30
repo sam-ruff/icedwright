@@ -54,6 +54,23 @@ fn builder_trees_have_layout_names_and_paths() {
 }
 
 #[test]
+fn walks_sharing_seen_visit_each_node_once_in_the_same_order() {
+    let tree = todo("Buy milk", false);
+    let list = tree.iter().find(|n| n.role == Role::List).unwrap().id;
+    let root = tree.roots()[0];
+    let alone: Vec<_> = tree.descendants(list).collect();
+    let mut seen = vec![false; tree.len()];
+    let first: Vec<_> = tree.descendants_unseen(list, &mut seen).collect();
+    assert_eq!(first, alone);
+    let rest: Vec<_> = tree.descendants_unseen(root, &mut seen).collect();
+    let all: Vec<_> = tree.descendants(root).collect();
+    assert_eq!(first.len() + rest.len(), all.len());
+    assert!(rest.contains(&list), "a start is found from an ancestor");
+    assert!(rest.iter().all(|id| !first.contains(id)));
+    assert!(tree.descendants_unseen(list, &mut seen).next().is_none());
+}
+
+#[test]
 fn find_path_works_across_snapshots() {
     let before = todo("Buy milk", false);
     let after = todo("Buy milk", true);
