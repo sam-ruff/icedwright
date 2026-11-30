@@ -731,9 +731,11 @@ fn pending_snapshots() -> Pending {
             .flatten();
         Arc::new(ReviewEntry {
             snapshot: icedwright::snapshot::review::PendingSnapshot {
-                dir: PathBuf::from("target/icedwright/snapshots-failed/todo").join(snapshot),
+                dir: PathBuf::from(format!(
+                    "target/icedwright/snapshots-failed/todo/{snapshot}"
+                )),
                 record: icedwright::snapshot::review::PendingRecord {
-                    baseline: PathBuf::from("tests/screenshots").join(format!("{snapshot}.png")),
+                    baseline: PathBuf::from(format!("tests/screenshots/{snapshot}.png")),
                     test: "examples_todo::snapshots::list".to_owned(),
                     snapshot: snapshot.to_owned(),
                     variant: "desktop-light".to_owned(),
@@ -751,7 +753,9 @@ fn pending_snapshots() -> Pending {
         })
     };
     Pending {
-        out_dir: PathBuf::from("target/icedwright"),
+        // Studio shows paths it joins onto this one. The trailing `/` keeps Windows from
+        // joining with `\`, so the text, and so the snapshot, is the same everywhere.
+        out_dir: PathBuf::from("target/icedwright/"),
         visual: vec![
             entry("list@desktop-light", "changed", 2),
             entry("empty@desktop-light", "new", 0),

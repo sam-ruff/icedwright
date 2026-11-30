@@ -448,7 +448,7 @@ fn save_and_export_write_beside_the_trace() -> icedwright::Result {
     );
     expect(
         ui.get_by_role(role::Status)
-            .name("Saved out/traces/todo.exports/steps.md"),
+            .name(format!("Saved {}", list_path.display())),
     )
     .to_be_visible()?;
     ui.get_by_role(role::Button).name("Dismiss").click()?;
