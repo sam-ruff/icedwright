@@ -88,17 +88,12 @@ fn trace_roots(dir: &Path) -> Vec<PathBuf> {
     let mut roots = vec![dir.to_path_buf()];
     roots.extend(env.and_then(|e| e.trace_dir.clone()));
     roots.extend(env.and_then(|e| e.out_dir.clone()));
-    let target = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf))
-        .filter(|deps| deps.ends_with("deps"))
-        .and_then(|deps| deps.parent().and_then(Path::parent).map(Path::to_path_buf));
-    let relative: Vec<PathBuf> = roots
+    let resolved: Vec<PathBuf> = roots
         .iter()
-        .filter_map(|root| root.strip_prefix("target").ok())
-        .filter_map(|under| target.as_ref().map(|t| t.join(under)))
+        .map(|root| icedwright::testing::resolve_out_dir(root))
+        .filter(|resolved| !roots.contains(resolved))
         .collect();
-    roots.extend(relative);
+    roots.extend(resolved);
     roots
 }
 

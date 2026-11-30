@@ -228,7 +228,8 @@ mod tests {
     #[test]
     fn seeded_configs_generate_the_same_values() {
         let draw = || {
-            let mut runner = TestRunner::new(seeded("choice::seeded_configs"));
+            let seed = icedwright::Seed::for_test("choice::seeded_configs");
+            let mut runner = TestRunner::new(seeded::config_for(seed));
             choice()
                 .new_tree(&mut runner)
                 .map(|tree| tree.current())
@@ -250,7 +251,9 @@ mod tests {
 
     #[test]
     fn ordinals_shrink_to_the_smallest_value_with_the_same_remainder() {
-        let mut runner = TestRunner::new(seeded("choice::ordinals"));
+        // Pinned, ignoring ICEDWRIGHT_SEED: the test needs a failing value to be found.
+        let seed = icedwright::Seed::for_test("choice::ordinals");
+        let mut runner = TestRunner::new(seeded::config_for(seed));
         let result = runner.run(&Ordinal { below: 60_000 }, |value| {
             prop_assert_ne!(value % 3, 2);
             Ok(())

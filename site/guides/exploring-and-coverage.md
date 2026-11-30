@@ -33,7 +33,7 @@ Copy the saved file into your test crate and pass it to `regressions(path)`, and
 
 ## Seeds
 
-The seed comes from the test's name through FNV-1a, so CI runs the same cases every time and a failure reproduces on any machine. `ICEDWRIGHT_SEED=0x..` (the `SEED_VARIABLE`) replays one seed and `ICEDWRIGHT_SEED=random` draws a fresh one, which is printed. `Seed` is the same type the test macro hands to a `Seed` parameter. `seeded(name)` gives any other proptest a config with that seed and failure persistence turned off, which the workspace's `lint-seeds` check requires of every proptest.
+The seed comes from the test's name through FNV-1a, so CI runs the same cases every time and a failure reproduces on any machine. `ICEDWRIGHT_SEED=0x..` (the `SEED_VARIABLE`) replays one seed and `ICEDWRIGHT_SEED=random` draws a fresh one, which is printed. `seed(..)` fixes the seed whatever the variable says, which is what a test like the one above wants: its point is that exploration finds a known fault, so it must not depend on which seed a run draws. `Seed` is the same type the test macro hands to a `Seed` parameter. `seeded(name)` gives any other proptest a config with that seed and failure persistence turned off, which the workspace's `lint-seeds` check requires of every proptest.
 
 ## Against a model
 

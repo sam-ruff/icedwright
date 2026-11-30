@@ -460,7 +460,9 @@ mod tests {
             }
             false
         };
-        let mut runner = TestRunner::new(seeded("model::shrinking"));
+        // Pinned, ignoring ICEDWRIGHT_SEED: the test needs the fault to be found.
+        let seed = icedwright::Seed::for_test("model::shrinking");
+        let mut runner = TestRunner::new(seeded::config_for(seed));
         let strategy = Sequence {
             initial: Counter::default(),
             steps: 1..=30,

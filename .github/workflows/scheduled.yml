@@ -13,6 +13,11 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # Full debug info and incremental caches fill a default runner's disk before the all-features
+  # test binaries link. A fresh clone never reuses incremental state anyway.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
   newest-stable:
@@ -28,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Toolchain
-        run: rustup toolchain install stable --profile minimal
+        run: rustup toolchain install stable --profile minimal --component clippy
       - name: Tools
         run: scripts/ci/install-tools.sh cargo-nextest
       - name: Test
@@ -36,6 +41,10 @@ jobs:
           cargo nextest run --locked --workspace --all-features
           cargo test --locked --workspace --all-features --lib
           cargo test --locked --workspace --all-features --doc
+      # New lints show up here before the pin moves; runs even when a test failed.
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
   updated-dependencies:
     name: Latest compatible dependencies
@@ -119,8 +128,14 @@ jobs:
         run: scripts/ci/install-tools.sh lychee
       - name: Build with the newest Zensical
         run: uvx zensical build --strict --clean
+      # Loopback addresses are example servers in code samples. GitHub's edit links redirect
+      # to its sign-in page whatever the path, so checking them proves nothing, and one per
+      # page is enough to get the runner rate limited.
       - name: External links
-        run: lychee --no-progress --exclude-path 'site-build/404\.html' site-build
+        run: >-
+          lychee --no-progress --exclude-loopback
+          --exclude '^https://github\.com/sam-ruff/icedwright/edit/'
+          --exclude-path 'site-build/404\.html' site-build
 
   windows:
     name: Windows

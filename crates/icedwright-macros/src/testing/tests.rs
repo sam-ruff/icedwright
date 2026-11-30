@@ -142,9 +142,7 @@ fn the_harness_comes_from_app_and_the_config_is_applied_before_boot() {
     assert!(text.contains("assert_fixture :: < TempDir >"));
     assert!(text.contains("assert_fixture :: < Seed >"));
     assert!(text.contains("prepare :: < TempDir >"));
-    assert!(
-        text.contains(":: core :: clone :: Clone :: clone (__icedwright_ctx . get :: < Seed >")
-    );
+    assert!(text.contains("testing :: cloned (__icedwright_ctx . get :: < Seed >"));
     assert!(text.contains("& mut __icedwright_ui"));
     assert!(text.contains("known_messages"));
 }

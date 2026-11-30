@@ -10,6 +10,7 @@ use icedwright_explore::{Explore, ExploreError, ExploreReport};
 fn explore_planted(name: &str) -> Result<ExploreReport, ExploreError> {
     Explore::new(|| common::harness(Faults::UNDO_PANIC))
         .name(name)
+        .seed(Seed::for_test(name))
         .run()
 }
 
@@ -19,7 +20,9 @@ fn explore_planted(name: &str) -> Result<ExploreReport, ExploreError> {
 fn exploration_finds_the_planted_panic() -> icedwright::Result {
     use icedwright_explore::{Explore, ExploreError};
 
+    // A fixed seed, so the fault is found on every run whatever ICEDWRIGHT_SEED says.
     let result = Explore::new(|| common::harness(Faults::UNDO_PANIC))
+        .seed(Seed::for_test("exploration_finds_the_planted_panic"))
         .cases(256)
         .steps(1..=10)
         .avoid(&sel!(r#"role=button[name="Open dialog"]"#))

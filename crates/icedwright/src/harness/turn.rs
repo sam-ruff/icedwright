@@ -1207,11 +1207,13 @@ impl<P: TestProgram> Harness<P> {
         let steps_before = self.generation;
         // A widget timer that changed nothing, such as a caret blink, falls at an instant
         // taken from the real clock, so it must not end the wait or the attempt count would
-        // depend on real time.
+        // depend on real time. An app timer due at the same instant runs in the settle after
+        // it, and that work ends the wait as it would at any other instant.
         while !self.exited && self.now() < deadline {
+            let before = (self.last_work_at, self.generation);
             let quiet = self.wait_once(deadline)?;
             self.run_until_settled()?;
-            if !quiet {
+            if !quiet || (self.last_work_at, self.generation) != before {
                 break;
             }
         }

@@ -27,6 +27,13 @@ pub use icedwright_macros::test_with_matrix;
 /// Fails the build, at the parameter's span, when `T` is not a fixture.
 pub const fn assert_fixture<T: Fixture>() {}
 
+/// A fixture taken by value, which works for `Copy` fixtures without the user's crate seeing a
+/// `clone` call it could lint.
+#[must_use]
+pub fn cloned<T: Clone>(value: &T) -> T {
+    value.clone()
+}
+
 /// One combination, written as a `const` by the macro.
 #[derive(Debug, Clone, Copy)]
 pub struct EnvConst {

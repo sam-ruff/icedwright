@@ -1,11 +1,12 @@
 //! The built-in fixtures: [`TempDir`], [`Seed`], the [`Environment`] and its [`Locale`], and
 //! `fake::Calls`.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::config::EnvOverrides;
 use crate::fakes::calls::Calls;
@@ -20,10 +21,19 @@ pub(crate) fn out_dir() -> Result<PathBuf, crate::Error> {
     let overrides = EnvOverrides::from_env()?;
     let dir = overrides
         .out_dir
-        .clone()
-        .unwrap_or_else(|| PathBuf::from("target/icedwright"));
+        .as_deref()
+        .unwrap_or(Path::new("target/icedwright"));
+    Ok(resolve_out_dir(dir))
+}
+
+/// `dir` where the harness writes it: a relative directory under `target/` moves into the
+/// target directory the running test binary was built into, so `target/icedwright` follows
+/// `CARGO_TARGET_DIR` whichever directory the test runs from. Any other directory is returned
+/// unchanged.
+#[must_use]
+pub fn resolve_out_dir(dir: &Path) -> PathBuf {
     let exe = std::env::current_exe().ok();
-    Ok(crate::trace::resolve_out_dir(&dir, exe.as_deref()))
+    crate::trace::resolve_out_dir(dir, exe.as_deref())
 }
 
 /// `dir` with one directory per `::` segment of `test`, the last segment as `file`.
@@ -133,9 +143,11 @@ impl Seed {
     }
 
     /// The seed for a test path, with `ICEDWRIGHT_SEED` taking precedence: a hex seed replays
-    /// it, `random` draws a fresh one and prints it.
+    /// it, `random` draws a fresh one the first time a path asks, prints it, and gives the same
+    /// one to that path for the rest of the process.
     pub fn from_env_or(path: &str) -> Result<Self, FixtureError> {
         static SETTING: OnceLock<Result<Option<Setting>, String>> = OnceLock::new();
+        static DRAWN: OnceLock<RandomSeeds> = OnceLock::new();
         let setting = SETTING.get_or_init(|| match std::env::var("ICEDWRIGHT_SEED") {
             Ok(value) => Setting::parse(&value).map(Some).ok_or(value),
             Err(_) => Ok(None),
@@ -143,11 +155,7 @@ impl Seed {
         match setting {
             Ok(None) => Ok(Self::for_test(path)),
             Ok(Some(Setting::Fixed(seed))) => Ok(*seed),
-            Ok(Some(Setting::Random)) => {
-                let seed = Self(std::hash::RandomState::new().build_hasher().finish());
-                eprintln!("icedwright: {path} uses the random seed {seed}");
-                Ok(seed)
-            }
+            Ok(Some(Setting::Random)) => Ok(DRAWN.get_or_init(RandomSeeds::default).draw(path)),
             Err(value) => Err(FixtureError::BadSeed {
                 value: value.clone(),
             }),
@@ -182,6 +190,22 @@ impl Setting {
             return Some(Self::Random);
         }
         value.parse().ok().map(Self::Fixed)
+    }
+}
+
+/// The seeds `ICEDWRIGHT_SEED=random` has drawn, one per test path, so a test that asks twice
+/// runs on the seed it printed.
+#[derive(Debug, Default)]
+struct RandomSeeds(Mutex<HashMap<String, Seed>>);
+
+impl RandomSeeds {
+    fn draw(&self, path: &str) -> Seed {
+        let mut drawn = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *drawn.entry(path.to_owned()).or_insert_with(|| {
+            let seed = Seed(std::hash::RandomState::new().build_hasher().finish());
+            eprintln!("icedwright: {path} uses the random seed {seed}");
+            seed
+        })
     }
 }
 
@@ -257,6 +281,17 @@ mod tests {
         assert_ne!(seed, Seed::for_test("ui::explores::phone_light"));
         assert_eq!(Seed::for_test("").get(), 0xcbf2_9ce4_8422_2325);
         assert_eq!(seed.to_bytes(), seed.to_bytes());
+    }
+
+    #[test]
+    fn a_random_seed_is_drawn_once_per_test_path() {
+        let seeds = RandomSeeds::default();
+        let first = seeds.draw("ui::explores::phone_dark");
+        assert_eq!(seeds.draw("ui::explores::phone_dark"), first);
+        seeds.draw("ui::explores::phone_light");
+        let drawn = seeds.0.lock().unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(drawn.len(), 2);
+        assert_eq!(drawn.get("ui::explores::phone_dark"), Some(&first));
     }
 
     #[test]

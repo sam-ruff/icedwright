@@ -24,4 +24,4 @@ workspace = true
 [dev-dependencies]
 icedwright.workspace = true
 icedwright-audit = { path = "../../crates/icedwright-audit" }
-icedwright-explore = { path = "../../crates/icedwright-explore" }
+icedwright-explore.workspace = true
