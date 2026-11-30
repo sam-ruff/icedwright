@@ -456,7 +456,7 @@ impl<P: TestProgram> Harness<P> {
             if let MessageOrigin::Task(id) = origin
                 && let Some(task) = lock(&self.book).tasks.get_mut(&id)
             {
-                task.produced.push(record.debug.clone());
+                Arc::make_mut(&mut task.produced).push(record.debug.clone());
             }
             let held = self.rules.borrow().holds_unnamed(&message);
             let spawn = Spawn::Update {
@@ -1411,7 +1411,7 @@ impl<P: TestProgram> Harness<P> {
         self.external_sources
             .contains(&ExternalSource::Subscriptions)
             && lock(&self.book).tasks.values().any(|record| {
-                record.spawn == Spawn::Subscription
+                *record.spawn == Spawn::Subscription
                     && matches!(record.state, TaskState::Pending | TaskState::Held)
             })
     }
@@ -1472,7 +1472,7 @@ impl<P: TestProgram> Harness<P> {
             .contains(&ExternalSource::Subscriptions)
         {
             live.extend(lock(&self.book).tasks.iter().filter_map(|(id, record)| {
-                (record.spawn == Spawn::Subscription && record.state == TaskState::Pending)
+                (*record.spawn == Spawn::Subscription && record.state == TaskState::Pending)
                     .then_some(*id)
             }));
         }
@@ -1494,6 +1494,6 @@ impl<P: TestProgram> Harness<P> {
             && lock(&self.book)
                 .tasks
                 .get(&task)
-                .is_some_and(|record| record.spawn == Spawn::Subscription)
+                .is_some_and(|record| *record.spawn == Spawn::Subscription)
     }
 }

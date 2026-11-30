@@ -9,6 +9,7 @@ use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::panic::Location;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::task::{Context, Waker};
 
 use icedwright_probe::control::{Controller, Finish, Gate, Payload, ProbeId, ProbeMeta, Replace};
@@ -164,13 +165,13 @@ pub struct TaskInfo {
     name_type: Option<TypeId>,
     detail: Option<String>,
     location: Option<&'static Location<'static>>,
-    spawn: Spawn,
+    spawn: Arc<Spawn>,
     parent: Option<UntypedTaskId>,
     spawned_at: VirtualInstant,
     state: TaskState,
     external: bool,
     polls: u64,
-    produced: Vec<String>,
+    produced: Arc<Vec<String>>,
     foreign_wakes: u32,
 }
 
@@ -260,13 +261,13 @@ impl TaskInfo {
             name_type: None,
             detail: None,
             location: None,
-            spawn: record.spawn.clone(),
+            spawn: Arc::clone(&record.spawn),
             parent: None,
             spawned_at: record.spawned_at,
             state: record.state,
             external: false,
             polls: record.polls,
-            produced: record.produced.clone(),
+            produced: Arc::clone(&record.produced),
             foreign_wakes: record.foreign_wakes,
         }
     }
@@ -642,7 +643,10 @@ impl<P: TestProgram> Controller for HarnessController<P> {
             let mut book = lock(&self.book);
             let spawn = parent
                 .and_then(|parent| book.tasks.get(&parent))
-                .map_or(Spawn::Subscription, |record| record.spawn.clone());
+                .map_or_else(
+                    || Arc::new(Spawn::Subscription),
+                    |record| Arc::clone(&record.spawn),
+                );
             (book.allocate(), spawn)
         };
         let external = meta.external
@@ -664,7 +668,7 @@ impl<P: TestProgram> Controller for HarnessController<P> {
             state: TaskState::Pending,
             external,
             polls: 0,
-            produced: Vec::new(),
+            produced: Arc::default(),
             foreign_wakes: 0,
         };
         let from_calls = meta.location.file() == crate::fakes::calls::FILE;

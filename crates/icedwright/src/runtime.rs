@@ -192,11 +192,14 @@ pub(crate) fn build(blocking: &Blocking) -> std::io::Result<tokio::runtime::Runt
 /// What the harness knows of one unnamed task or subscription.
 #[derive(Debug)]
 pub(crate) struct TaskRecord {
-    pub(crate) spawn: Spawn,
+    /// Shared with every [`TaskInfo`](crate::effects::TaskInfo) taken of it, since a message's
+    /// text can be large and infos are taken every turn.
+    pub(crate) spawn: Arc<Spawn>,
     pub(crate) spawned_at: icedwright_types::VirtualInstant,
     pub(crate) state: TaskState,
     pub(crate) polls: u64,
-    pub(crate) produced: Vec<String>,
+    /// Shared like `spawn`; a push copies the list only while an info still holds it.
+    pub(crate) produced: Arc<Vec<String>>,
     pub(crate) foreign_wakes: u32,
     pub(crate) held: bool,
     pub(crate) waker: Option<Waker>,
@@ -207,11 +210,11 @@ pub(crate) struct TaskRecord {
 impl TaskRecord {
     pub(crate) fn new(spawn: Spawn, spawned_at: icedwright_types::VirtualInstant) -> Self {
         Self {
-            spawn,
+            spawn: Arc::new(spawn),
             spawned_at,
             state: TaskState::Pending,
             polls: 0,
-            produced: Vec::new(),
+            produced: Arc::default(),
             foreign_wakes: 0,
             held: false,
             waker: None,
@@ -323,7 +326,7 @@ impl WakeHub {
             && lock(&self.book)
                 .tasks
                 .get(&task)
-                .is_some_and(|record| record.spawn == Spawn::Subscription)
+                .is_some_and(|record| *record.spawn == Spawn::Subscription)
     }
 
     /// Delivers the wakes held from the blocking thread, in the order they came.

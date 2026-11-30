@@ -1198,3 +1198,56 @@ fn a_message_at_an_instant_already_drawn_asks_for_the_next_frame() -> Result {
     assert_eq!(frames, boundaries);
     Ok(())
 }
+
+static DEBUG_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+/// A message whose `Debug` text is large and counted.
+#[derive(Clone)]
+struct Payload(u32);
+
+impl std::fmt::Debug for Payload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        DEBUG_CALLS.fetch_add(1, Ordering::SeqCst);
+        write!(f, "Payload({}, {})", self.0, "x".repeat(64 * 1024))
+    }
+}
+
+/// A task that produces `next` and then stays alive.
+fn produce(next: u32) -> Task<Payload> {
+    use iced::futures::StreamExt;
+    let stream = iced::futures::stream::once(std::future::ready(Payload(next)))
+        .chain(iced::futures::stream::pending());
+    Task::run(stream, |payload| payload)
+}
+
+/// Five messages, each from a task that stays alive, so every turn after the first sees
+/// several tasks that hold a large message's text.
+#[test]
+fn task_records_share_message_text_instead_of_copying_it() -> Result {
+    fn update(seen: &mut u32, Payload(n): Payload) -> Task<Payload> {
+        *seen = n;
+        if n < 5 { produce(n + 1) } else { Task::none() }
+    }
+    fn view(seen: &u32) -> Element<'_, Payload> {
+        text(seen.to_string()).into()
+    }
+    DEBUG_CALLS.store(0, Ordering::SeqCst);
+    let program = iced::application(|| (0, produce(1)), update, view).theme(Theme::Light);
+    let mut h = Harness::new(program)?;
+    h.settle()?;
+    assert_eq!(*h.state(), 5);
+    assert_eq!(DEBUG_CALLS.load(Ordering::SeqCst), 5, "once per message");
+    let (first, second) = (h.task_infos(), h.task_infos());
+    assert_eq!(first.len(), second.len());
+    let mut produced = 0;
+    for (a, b) in first.iter().zip(&second) {
+        assert!(std::ptr::eq(a.spawn(), b.spawn()), "{a:?}");
+        if !a.produced().is_empty() {
+            produced += 1;
+            assert!(std::ptr::eq(a.produced(), b.produced()), "{a:?}");
+        }
+    }
+    assert_eq!(produced, 5);
+    assert_eq!(DEBUG_CALLS.load(Ordering::SeqCst), 5);
+    Ok(())
+}
