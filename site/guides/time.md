@@ -21,7 +21,7 @@ The clock starts one virtual day ahead of the real one, so the harness can tell 
 |---|---|
 | `h.advance(d)` | moves `d` forward, firing every timer and frame on the way at its own instant |
 | `h.advance_to(t)` | the same, to an absolute `VirtualInstant` |
-| `h.next_frame()` | moves to the next frame boundary and delivers a frame to every window |
+| `h.next_frame()` | moves to the next frame boundary and delivers a frame to every window; the trace records it as an advance |
 | `h.advance_until(deadline, condition)` | settles and checks `condition` after each settle, moving time only when nothing is runnable, until it holds or `deadline` passes; returns `Waited` |
 | `h.now()` | the current `VirtualInstant` |
 | `h.wall_clock()` | the virtual wall clock, 2026-01-01T00:00:00Z at boot unless `HarnessConfig::wall_clock_start` changes it |

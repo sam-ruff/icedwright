@@ -150,3 +150,19 @@ fn an_observer_hears_a_click_from_press_to_settle() -> icedwright::Result {
     assert_eq!(log.lines(), vec!["frame 200".to_owned()]);
     Ok(())
 }
+
+// milestone: Traces and studio
+#[test]
+fn next_frame_is_a_step_of_its_own() -> icedwright::Result {
+    let log = Log::default();
+    let program =
+        iced::application(Counter::default, Counter::update, Counter::view).theme(Theme::Light);
+    let mut h = Harness::builder(program).observer(log.clone()).build()?;
+    log.0.borrow_mut().clear();
+    let line = line!() + 1;
+    h.next_frame()?;
+    let lines = log.lines();
+    assert_eq!(lines.first(), Some(&format!("start {line}")), "{lines:?}");
+    assert_eq!(lines.last(), Some(&format!("end {line} true")), "{lines:?}");
+    Ok(())
+}

@@ -1126,8 +1126,20 @@ impl<P: TestProgram> Harness<P> {
         }
     }
 
-    /// Advances to the next frame boundary and delivers a frame to every window.
+    /// Advances to the next frame boundary and delivers a frame to every window. Traced as an
+    /// advance.
+    #[track_caller]
     pub fn next_frame(&mut self) -> Result {
+        let by = crate::time::next_frame_boundary(self.now(), self.frame_interval)
+            .duration_since(self.now());
+        self.step(
+            || icedwright_trace::StepKind::Advance { by },
+            Self::next_frame_inner,
+        )
+    }
+
+    /// [`Harness::next_frame`] inside an action or wait that is already the step.
+    pub(crate) fn next_frame_inner(&mut self) -> Result {
         let target = crate::time::next_frame_boundary(self.now(), self.frame_interval);
         self.advance_to_inner(target)?;
         if self.broadcast_at != Some(self.now()) {

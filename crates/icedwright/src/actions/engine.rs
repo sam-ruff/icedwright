@@ -228,7 +228,7 @@ fn probe_move<P: TestProgram>(
     let last = batches.pop().unwrap_or_default();
     for batch in batches {
         statuses.extend(deliver(h, window, batch, true)?);
-        h.next_frame()?;
+        h.next_frame_inner()?;
     }
     let probed = h.send_probed(window, &last)?;
     statuses.extend(probed.statuses.iter().copied());
@@ -352,7 +352,7 @@ fn attempt<P: TestProgram>(
     let checks = plan.kind.checks();
     let previous = if checks.stable && !plan.force && animating(h) {
         let before = found.tree.clone();
-        h.next_frame()?;
+        h.next_frame_inner()?;
         found = match find(h, subject)? {
             Ok(found) => found,
             Err(blocker) => return Ok(Err(Miss::Blocked(blocker))),

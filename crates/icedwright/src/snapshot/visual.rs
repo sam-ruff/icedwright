@@ -291,14 +291,14 @@ impl<P: TestProgram> Harness<P> {
     ) -> Result<Frame> {
         let mut previous = self.render_with(window, options)?;
         for _ in 0..STABLE_FRAMES {
-            self.next_frame()?;
+            self.next_frame_inner()?;
             let next = self.render_with(window, options)?;
             if next == previous {
                 return Ok(next);
             }
             previous = next;
         }
-        self.next_frame()?;
+        self.next_frame_inner()?;
         let last = self.render_with(window, options)?;
         let previous_path = dir.join("previous.png");
         let last_path = dir.join("last.png");

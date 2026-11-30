@@ -57,7 +57,7 @@ fn send_batches<P: TestProgram>(
         let last = index + 1 == count;
         statuses.extend(deliver(h, window, batch, !(last && no_wait_after))?);
         if !last {
-            h.next_frame()?;
+            h.next_frame_inner()?;
         }
     }
     Ok(statuses)
@@ -1043,7 +1043,7 @@ pub(crate) fn drag_to<P: TestProgram>(
         let last_move = batches.pop().unwrap_or_default();
         for batch in batches {
             report.statuses.extend(deliver(h, window, batch, true)?);
-            h.next_frame()?;
+            h.next_frame_inner()?;
         }
         let probed = h.send_probed(window, &last_move)?;
         report.statuses.extend(probed.statuses.iter().copied());
@@ -1052,7 +1052,7 @@ pub(crate) fn drag_to<P: TestProgram>(
         } else {
             obscured_by(&probed.tree, to.found.path(), to.point, &probed.cursors)
         };
-        h.next_frame()?;
+        h.next_frame_inner()?;
         report.statuses.extend(deliver(h, window, release, true)?);
         h.devices.history.record(RecordedPress::at(
             &from.found.tree,
