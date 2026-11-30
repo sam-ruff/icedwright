@@ -228,7 +228,8 @@ mod tests {
     #[test]
     fn seeded_configs_generate_the_same_values() {
         let draw = || {
-            let mut runner = TestRunner::new(seeded("choice::seeded_configs"));
+            let seed = icedwright::Seed::for_test("choice::seeded_configs");
+            let mut runner = TestRunner::new(seeded::config_for(seed));
             choice()
                 .new_tree(&mut runner)
                 .map(|tree| tree.current())

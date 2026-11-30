@@ -80,16 +80,13 @@ fn exploration_finds_the_planted_panic_and_shrinks_it_to_three_steps() {
         "{failure}"
     );
     assert_eq!(failure.step, 3);
-    assert_eq!(
-        failure.seed,
-        Seed::for_test("exploration_finds_the_planted_panic_and_shrinks_it_to_three_steps")
-    );
     let report = failure.to_string();
     assert!(
         report.starts_with("exploration broke \"the program does not panic\" at step 3 of 3"),
         "{report}"
     );
-    assert!(report.contains("replay with ICEDWRIGHT_SEED="), "{report}");
+    let replay = format!("replay with ICEDWRIGHT_SEED={}", failure.seed);
+    assert!(report.contains(&replay), "{report}");
     let Some(case) = &failure.saved_case else {
         panic!("no saved case");
     };

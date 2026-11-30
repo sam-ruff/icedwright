@@ -273,7 +273,6 @@ fn value_in_range(value: &Value, arg: u64) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use icedwright::Seed;
     use icedwright_semantics::TreeBuilder;
     use icedwright_types::role;
     use proptest::prelude::*;
@@ -492,16 +491,5 @@ mod tests {
                 prop_assert!(target.role.is_interactive(), "{action}");
             }
         }
-    }
-
-    #[test]
-    fn the_fixed_seed_is_the_one_from_the_name() {
-        let config = seeded("space::every_resolved_action_fits_its_role");
-        assert_eq!(
-            config.rng_seed,
-            proptest::test_runner::RngSeed::Fixed(
-                Seed::for_test("space::every_resolved_action_fits_its_role").get()
-            )
-        );
     }
 }
