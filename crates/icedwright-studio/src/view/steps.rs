@@ -32,7 +32,7 @@ use crate::widgets::ellipsis::ellipsis;
 use crate::widgets::filmstrip::{Tick, filmstrip};
 use crate::widgets::frame_view::{Mark, Outline, frame_view, mark_colour};
 use iced_cube::data::image_compare::{self, image_compare};
-use iced_cube::data::timeline::timeline;
+use iced_cube::data::timeline::{self as cube_timeline, timeline};
 
 /// What the headed view shows in place of a step: the frame the test shows now and, while it
 /// is paused, the node its next step names.
@@ -144,14 +144,22 @@ impl<'a> Steps<'a> {
         let select = move |i: usize| on(ViewerMessage::Select(i));
         let last = ticks.len().saturating_sub(1);
         let current = selected.unwrap_or_default();
-        let track = semantic(
-            timeline(ticks.iter().map(|tick| tick.tone()), current)
-                .label("Timeline")
-                .on_select(select),
+        // The slider's bounds are the track the ticks span, inside the playhead's room at
+        // each end, so a value's place along them is the place of its tick.
+        let slider = semantic(
+            Space::new()
+                .width(Length::Fill)
+                .height(Length::Fixed(cube_timeline::TRACK_HEIGHT)),
         )
         .role(role::Slider)
         .name("Timeline")
         .range(current as f64, 0.0..=last as f64);
+        let track = iced::widget::stack![
+            timeline(ticks.iter().map(|tick| tick.tone()), current)
+                .label("Timeline")
+                .on_select(select),
+            container(slider).padding([0.0, cube_timeline::PLAYHEAD_RADIUS]),
+        ];
         let strip = filmstrip(frames, ticks, selected, select)
             .hovered(self.viewer.preview)
             .on_hover(move |i| on(ViewerMessage::Preview(i)));

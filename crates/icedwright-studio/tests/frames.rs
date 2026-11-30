@@ -17,7 +17,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use iced_cube::data::timeline::{PLAYHEAD_RADIUS, position_of};
+use iced_cube::data::timeline::position_of;
 use icedwright::prelude::*;
 use icedwright::units::{Logical, Point, Rect, Size};
 use icedwright_semantics::{diff, yaml};
@@ -390,15 +390,13 @@ fn filmstrip(bytes: Vec<u8>, expected: &Recorded, range: Range<usize>) -> icedwr
         .map(|n| n.bounds)
         .ok_or_else(|| other("no timeline".to_owned()))?;
     let count = ui.state().trace().steps().len();
-    let inner = (track.width - 2.0 * PLAYHEAD_RADIUS).max(0.0);
     let spacing = if count < 2 {
-        inner
+        track.width
     } else {
-        inner / (count - 1) as f32
+        track.width / (count - 1) as f32
     };
     for index in range.rev() {
-        let centre =
-            (PLAYHEAD_RADIUS + position_of(index, inner, count)).clamp(0.5, track.width - 0.5);
+        let centre = position_of(index, track.width, count).clamp(0.5, track.width - 0.5);
         click_tick(&mut ui, centre, spacing, track)?;
         check_frames(&ui, expected, index, "filmstrip");
         expect(
