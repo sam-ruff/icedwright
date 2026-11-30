@@ -71,6 +71,9 @@ pub enum Needs {
     FocusFrames,
     /// The mouse interaction over each roleless leaf container.
     PointerReadings,
+    /// The cursor each layer was handed with the pointer over the focused node, which shows
+    /// whether an overlay covers it.
+    LayerReadings,
 }
 
 impl fmt::Display for Needs {
@@ -82,6 +85,7 @@ impl fmt::Display for Needs {
             Needs::TabPress => "a Tab press and a focus walk",
             Needs::FocusFrames => "frames before and after focusing",
             Needs::PointerReadings => "pointer readings, from probe_pointer",
+            Needs::LayerReadings => "layer readings over the focused node",
         })
     }
 }
@@ -198,7 +202,7 @@ impl Rule {
                 summary: "the focused node is entirely covered by another layer",
                 criteria: &["2.4.11"],
                 level: Level::Error,
-                needs: Needs::Tree,
+                needs: Needs::LayerReadings,
             },
             Rule::TargetSize => &RuleInfo {
                 id: "target-size",

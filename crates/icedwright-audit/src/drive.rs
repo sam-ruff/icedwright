@@ -13,8 +13,9 @@ use iced_core::widget::operation::focusable::{self, Focusable};
 use iced_core::widget::operation::{Operation, Outcome};
 use iced_core::{Event, Rectangle, mouse, window};
 use icedwright::{Harness, RenderOptions, TestProgram};
-use icedwright_check::KeyboardLayout;
+use icedwright_check::actionability::visible_part;
 use icedwright_check::input::{Gesture, gesture_events};
+use icedwright_check::{KeyboardLayout, LayerCursors};
 use icedwright_semantics::{NodePath, SemanticTree, WindowId};
 use icedwright_types::{Frame, Logical, Point, Rect, Size};
 
@@ -50,6 +51,12 @@ pub trait AuditDriver {
     fn pointer(&self, window: WindowId) -> Result<Option<Logical<Point>>, AuditError>;
     /// Moves the pointer to `at` and returns the interaction the window then asks for.
     fn hover(&mut self, window: WindowId, at: Logical<Point>) -> Result<Interaction, AuditError>;
+    /// Moves the pointer to `at` and returns the cursor each layer was handed for that move.
+    fn layer_readings(
+        &mut self,
+        window: WindowId,
+        at: Logical<Point>,
+    ) -> Result<LayerCursors, AuditError>;
     /// Moves the pointer back to `to`, or out of the window.
     fn put_pointer(
         &mut self,
@@ -77,7 +84,9 @@ pub struct Recording {
     pub focus_frames: Option<Vec<(NodePath, Frame, Frame)>>,
     /// The pointer probe's readings.
     pub pointer: Option<Vec<PointerReading>>,
-    /// The messages the pointer probe caused.
+    /// The layer readings with the pointer over the focused node.
+    pub cursors: Option<LayerCursors>,
+    /// The messages the pointer probe and the layer readings caused.
     pub hover_messages: Vec<HoverMessage>,
 }
 
@@ -110,6 +119,9 @@ impl Recording {
         if let Some(readings) = &self.pointer {
             input = input.pointer_readings(readings);
         }
+        if let Some(cursors) = &self.cursors {
+            input = input.cursors(cursors);
+        }
         let mut report = audit.evaluate(&input)?;
         report.hover_messages.clone_from(&self.hover_messages);
         Ok(report)
@@ -128,6 +140,7 @@ pub fn record(driver: &mut impl AuditDriver, needs: &[Needs]) -> Result<Recordin
         tab: None,
         focus_frames: None,
         pointer: None,
+        cursors: None,
         hover_messages: Vec::new(),
     };
     if wants(Needs::Frame) {
@@ -150,8 +163,43 @@ pub fn record(driver: &mut impl AuditDriver, needs: &[Needs]) -> Result<Recordin
         recording.pointer = Some(readings);
         recording.hover_messages = messages;
     }
+    if wants(Needs::LayerReadings) {
+        let (cursors, messages) = read_layers(driver, &tree)?;
+        recording.cursors = Some(cursors);
+        recording.hover_messages.extend(messages);
+    }
     driver.settle()?;
     Ok(recording)
+}
+
+/// Hovers the focused node, in the focused window when it has one, and reads which layers
+/// were handed the cursor, then puts the pointer back. No focused node reads nothing.
+fn read_layers(
+    driver: &mut impl AuditDriver,
+    tree: &SemanticTree,
+) -> Result<(LayerCursors, Vec<HoverMessage>), AuditError> {
+    let focused_window = driver.focused_window();
+    let focused: Vec<_> = tree
+        .iter()
+        .filter(|n| n.states.focused == Some(true))
+        .collect();
+    let node = focused
+        .iter()
+        .find(|n| Some(n.window) == focused_window)
+        .or_else(|| focused.first())
+        .copied();
+    let Some((node, visible)) = node.and_then(|n| Some((n, visible_part(n)?))) else {
+        return Ok((LayerCursors::new(), Vec::new()));
+    };
+    let window = node.window;
+    let back = driver.pointer(window)?;
+    let from = driver.message_count();
+    let cursors = driver.layer_readings(window, Logical(visible.center()))?;
+    let mut messages = caused(driver, Some(&node.path), from);
+    let from = driver.message_count();
+    driver.put_pointer(window, back)?;
+    messages.extend(caused(driver, None, from));
+    Ok((cursors, messages))
 }
 
 type Walked = (FocusWalk, Option<Vec<(NodePath, Frame, Frame)>>);
@@ -408,6 +456,17 @@ impl<P: TestProgram> AuditDriver for Harness<P> {
         let position = iced_core::Point::new(at.0.x, at.0.y);
         let _ = self.send_to(id, &[Event::Mouse(mouse::Event::CursorMoved { position })])?;
         Ok(self.mouse_interaction(id)?)
+    }
+
+    fn layer_readings(
+        &mut self,
+        window: WindowId,
+        at: Logical<Point>,
+    ) -> Result<LayerCursors, AuditError> {
+        let id = window_id(self, window)?;
+        let position = iced_core::Point::new(at.0.x, at.0.y);
+        let moved = Event::Mouse(mouse::Event::CursorMoved { position });
+        Ok(self.send_probed(id, &[moved])?.cursors)
     }
 
     fn put_pointer(

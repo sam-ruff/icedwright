@@ -213,6 +213,76 @@ fn the_same_app_audits_the_same_twice() -> icedwright::Result {
     Ok(())
 }
 
+/// A pick list above a text box, so its open menu covers the box.
+fn menu_over_field() -> iced::Application<
+    impl iced::Program<State = Option<&'static str>, Message = Picked, Theme = iced::Theme>,
+> {
+    fn update(picked: &mut Option<&'static str>, message: Picked) {
+        if let Picked::Option(option) = message {
+            *picked = Some(option);
+        }
+    }
+    fn view<'a>(picked: &'a Option<&'static str>) -> iced::Element<'a, Picked> {
+        let options = ["One", "Two", "Three", "Four", "Five"];
+        iced::widget::column![
+            iced::widget::pick_list(options, *picked, Picked::Option)
+                .placeholder("Pick")
+                .width(iced::Fill),
+            iced::widget::text_input("Name", "")
+                .id(NAME)
+                .on_input(|_| Picked::Typed)
+                .width(iced::Fill),
+        ]
+        .padding(20)
+        .into()
+    }
+    iced::application(|| None, update, view).title("Menu")
+}
+
+const NAME: &str = "name";
+
+#[derive(Debug, Clone)]
+enum Picked {
+    Option(&'static str),
+    Typed,
+}
+
+fn obscured_focus(open_menu: bool) -> icedwright::Result<AuditReport> {
+    let mut ui = Harness::new(menu_over_field())?;
+    let window = ui.focused().ok_or(icedwright::HarnessError::NoWindow)?;
+    if open_menu {
+        ui.mouse().click(
+            icedwright::units::Logical(icedwright::units::Point::new(100.0, 30.0)),
+            icedwright::MouseClick::new(),
+        )?;
+    }
+    let _ = ui.operate(
+        window,
+        iced_core::widget::operation::focusable::focus::<()>(iced::widget::Id::new(NAME)),
+    )?;
+    ui.settle()?;
+    Ok(Audit::wcag22_aa()
+        .only(&[Rule::FocusNotObscured])
+        .run(&mut ui)?)
+}
+
+#[test]
+fn a_focused_field_under_an_open_menu_is_obscured() -> icedwright::Result {
+    let report = obscured_focus(true)?;
+    let found = findings_of(&report, Rule::FocusNotObscured);
+    assert_eq!(found.len(), 1, "{report}");
+    assert!(
+        found[0]
+            .message
+            .starts_with("textbox has focus but is entirely covered"),
+        "{report}"
+    );
+    let closed = obscured_focus(false)?;
+    assert!(closed.findings.is_empty(), "{closed}");
+    assert!(closed.skipped.is_empty(), "{closed}");
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Hovered {
     Entered,
