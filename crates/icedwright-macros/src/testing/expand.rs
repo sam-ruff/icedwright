@@ -296,7 +296,7 @@ fn inner(k: &TokenStream, args: &Args, params: &[Param], body: &Ident) -> TokenS
         Param::Harness => quote!(&mut #ui),
         Param::Shared(ty) => quote_spanned!(ty.span()=> #ctx.get::<#ty>()?),
         Param::Cloned(ty) => {
-            quote_spanned!(ty.span()=> ::core::clone::Clone::clone(#ctx.get::<#ty>()?))
+            quote_spanned!(ty.span()=> #t::cloned(#ctx.get::<#ty>()?))
         }
     });
     let call = quote! {
