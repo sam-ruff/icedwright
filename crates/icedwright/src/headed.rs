@@ -13,7 +13,9 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use icedwright_protocol::{FrameKind, HEADER_LEN, WireFrame};
+use icedwright_protocol::WireFrame;
+#[cfg(unix)]
+use icedwright_protocol::{FrameKind, HEADER_LEN};
 use icedwright_trace::{Step, StepKind};
 use serde::{Deserialize, Serialize};
 
@@ -381,6 +383,7 @@ pub(crate) fn connect(path: &Path, send_within: Option<Duration>) -> Option<Box<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use icedwright_protocol::FrameKind;
     use icedwright_trace::{
         RealSpan, SourceLocation, StepKind, StepOutcome, TraceConfig, TraceMeta, TraceStart,
         TraceWriter,
