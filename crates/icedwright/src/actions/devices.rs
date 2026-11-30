@@ -13,7 +13,7 @@ use icedwright_types::input::{Chord, Keystroke, Modifier, ModifierSet, NamedKey}
 use icedwright_types::{Logical, Point, ScaleFactor, Vector};
 
 use super::error::{ActionError, ActionFailure};
-use super::options::Click;
+use super::options::MouseClick;
 use super::pointer;
 use crate::error::{HarnessError, Result};
 use crate::harness::{Harness, TestProgram};
@@ -140,9 +140,9 @@ impl<P: TestProgram> Mouse<'_, P> {
         Ok(())
     }
 
-    /// Clicks at a window point, with the button, count and modifiers of `options`. A
-    /// multi-click is refused on whatever under the point counts clicks with the real clock.
-    pub fn click(&mut self, at: impl Into<Logical<Point>>, options: Click) -> Result {
+    /// Clicks at a window point. A multi-click is refused on whatever under the point counts
+    /// clicks with the real clock.
+    pub fn click(&mut self, at: impl Into<Logical<Point>>, options: MouseClick) -> Result {
         let at = at.into();
         let h = &mut *self.harness;
         let window = h.focused_window()?;

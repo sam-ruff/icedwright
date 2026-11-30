@@ -35,7 +35,7 @@ mod windows;
 
 pub use actions::{
     ActionError, ActionFailure, ActionReport, Blocker, Click, ClickCount, Done, Drag, Hover, Ime,
-    Keyboard, KeyboardLayout, Mouse, OptionMatch, Type,
+    Keyboard, KeyboardLayout, Mouse, MouseClick, OptionMatch, Type,
 };
 pub use config::{
     Draw, EnvOverrides, HangAfter, HarnessBuilder, HarnessConfig, Platform, RealClock, SystemClock,

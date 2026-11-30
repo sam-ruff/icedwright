@@ -84,7 +84,7 @@ A `WindowRef` has `id`, `info` (a `WindowInfo` with title, logical and physical 
 
 ## Devices
 
-Most input goes through handles, but `mouse()`, `keyboard()` and `ime()` drive the devices directly. `Mouse` has `move_to`, `down`, `up`, `click`, `wheel`, `leave` and `position`. `Keyboard` has `press(chord)`, `down` and `up` for one `Keystroke`, `type_text`, `insert_text`, `layout(KeyboardLayout)` and `held`, the `ModifierSet` currently down. `Ime` has `open`, `preedit`, `commit`, `close`, `compose` and `requested`; each sending method fails with `ActionFailure::ImeNotEnabled` until a widget in the focused window has enabled the input method, as winit requires. The options types `Click`, `ClickCount`, `Drag`, `Hover`, `Type` and `OptionMatch`, and the results `Done`, `ActionReport`, `ActionError`, `ActionFailure` and `Blocker`, are on [Clicking and typing](../guides/clicking-and-typing.md).
+Most input goes through handles, but `mouse()`, `keyboard()` and `ime()` drive the devices directly. `Mouse` has `move_to`, `down`, `up`, `click`, `wheel`, `leave` and `position`. `Keyboard` has `press(chord)`, `down` and `up` for one `Keystroke`, `type_text`, `insert_text`, `layout(KeyboardLayout)` and `held`, the `ModifierSet` currently down. `Ime` has `open`, `preedit`, `commit`, `close`, `compose` and `requested`; each sending method fails with `ActionFailure::ImeNotEnabled` until a widget in the focused window has enabled the input method, as winit requires. The options types `Click`, `MouseClick`, `ClickCount`, `Drag`, `Hover`, `Type` and `OptionMatch`, and the results `Done`, `ActionReport`, `ActionError`, `ActionFailure` and `Blocker`, are on [Clicking and typing](../guides/clicking-and-typing.md).
 
 ## Errors
 

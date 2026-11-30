@@ -463,6 +463,17 @@ fn the_mouse_device_moves_presses_and_reports_its_position() -> icedwright::Resu
 }
 
 #[test]
+fn the_mouse_device_clicks_a_window_point() -> icedwright::Result {
+    let mut ui = zoo::harness(Page::Forms)?;
+    let resolved = ui.get_by_role(role::Button).name("Save").resolve()?;
+    let centre = resolved.node().map(|n| n.bounds.center()).unwrap();
+    ui.mouse().click(Logical(centre), MouseClick::new())?;
+    assert_eq!(ui.state().presses, vec!["save"]);
+    assert_eq!(ui.mouse().position(), Some(Logical(centre)));
+    Ok(())
+}
+
+#[test]
 fn keyboard_down_holds_a_modifier_until_up() -> icedwright::Result {
     let mut ui = zoo::harness(Page::Forms)?;
     ui.get_by_role(role::TextBox).name("Title").focus()?;

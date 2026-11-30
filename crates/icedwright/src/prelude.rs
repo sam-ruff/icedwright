@@ -1,6 +1,6 @@
 //! What most tests need: `use icedwright::prelude::*;`.
 
-pub use crate::actions::{Click, ClickCount, Drag, Hover, OptionMatch, Type};
+pub use crate::actions::{Click, ClickCount, Drag, Hover, MouseClick, OptionMatch, Type};
 pub use crate::assert_semantic_snapshot;
 pub use crate::config::{HangAfter, HarnessConfig};
 pub use crate::effects::{ExternalSource, TaskId, TaskState, UntypedTaskId};

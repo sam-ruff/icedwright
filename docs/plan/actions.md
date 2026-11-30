@@ -110,7 +110,7 @@ impl<P: TestProgram> Mouse<'_, P> {
     pub fn move_to(&mut self, to: Logical<Point>, steps: NonZeroU16) -> icedwright::Result;
     pub fn down(&mut self, button: mouse::Button) -> icedwright::Result;
     pub fn up(&mut self, button: mouse::Button) -> icedwright::Result;
-    pub fn click(&mut self, at: Logical<Point>, options: Click) -> icedwright::Result;
+    pub fn click(&mut self, at: Logical<Point>, options: MouseClick) -> icedwright::Result; // button, count, modifiers only
     pub fn wheel(&mut self, delta: Logical<Vector>) -> icedwright::Result;
     pub fn leave(&mut self) -> icedwright::Result;                     // CursorLeft
     pub fn position(&self) -> Option<Logical<Point>>;
