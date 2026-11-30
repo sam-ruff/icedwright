@@ -1,3 +1,40 @@
+## [0.0.4](https://github.com/sam-ruff/icedwright/compare/v0.0.3...v0.0.4) (2026-11-30)
+
+### Features
+
+* **studio:** use iced-cube's timeline and image compare ([3d0146d](https://github.com/sam-ruff/icedwright/commit/3d0146d28daf00269583c7ab8ea0873a0741b418))
+
+### Bug Fixes
+
+* **audit:** record layer readings over the focused node so focus-not-obscured sees overlays ([00ae120](https://github.com/sam-ruff/icedwright/commit/00ae12095f9971e9ed0276d7baddc89a42bd1f8b))
+* build the headed link's frame imports only where the Unix link uses them, and give the Windows job time to compile ([043bbcc](https://github.com/sam-ruff/icedwright/commit/043bbcc3c06908f80f1fde36ccde4d272cba6097))
+* **check:** carry modifiers held with keyboard().down into pressed keys, typing and clicks ([bcb41a4](https://github.com/sam-ruff/icedwright/commit/bcb41a4ea214743bcb73f3c54a5c926d03e30cc5))
+* **check:** keep presses 6 px times max_widget_scale apart when placing clicks ([08ac171](https://github.com/sam-ruff/icedwright/commit/08ac1714f4fcd175af70a94997cc9d9a6fe65d56))
+* **cli:** find the default output directory through cargo metadata so build.target-dir is followed ([dfae761](https://github.com/sam-ruff/icedwright/commit/dfae761b7269cbf5814e3e861b2f13fe508128aa))
+* **harness:** drop the unused began argument from Harness::wait ([337d9e6](https://github.com/sam-ruff/icedwright/commit/337d9e6fee4f248300180862cee6e27c417222eb))
+* **harness:** give Mouse::click its own MouseClick options, without the locator options it ignored ([f55279d](https://github.com/sam-ruff/icedwright/commit/f55279df6cdbe04de2e77493d5beb254680d09b7))
+* **harness:** hold blocking work spawned from update until the turn's app calls are done ([9e80bfa](https://github.com/sam-ruff/icedwright/commit/9e80bfa8457546d1dd962f396deaf8d0ec96d95f))
+* **harness:** make a zero hang window unrepresentable with HangWindow ([e8e9a47](https://github.com/sam-ruff/icedwright/commit/e8e9a47a6507e51dde3abadac54ec28e4b35e8f2))
+* **harness:** trace next_frame as a step of its own ([a3f491a](https://github.com/sam-ruff/icedwright/commit/a3f491af625b2c9ad7c78a7747c142496e71044f))
+* **insight:** read nextest's retried attempts, flaky passes and leak failures ([3d572f5](https://github.com/sam-ruff/icedwright/commit/3d572f5d137dd3b19c99033407e594cf7d5eff2e))
+* **locator:** keep both sides of an or inside the outer matches when chained with locator ([d546876](https://github.com/sam-ruff/icedwright/commit/d546876fd8580f6ef45d40b746f4bd0a21316e9b))
+* **macros:** name the fix when chord! is given a char literal, raw string or other literal ([1480e83](https://github.com/sam-ruff/icedwright/commit/1480e83501f4f86910ca86277e713bfa63a9ec1d))
+* **mcp:** answer initialize with a protocol version the server speaks ([fe37961](https://github.com/sam-ruff/icedwright/commit/fe379616008b044844b43a8e4f55c1cc49a41eb7))
+* read CI the same way everywhere, so CI=0 and CI=false are not CI ([53f09c9](https://github.com/sam-ruff/icedwright/commit/53f09c93e8d8b69107b1c663b33dcba11aaf7eb0))
+* **remote:** build on Windows, with the Unix transport and launcher behind cfg(unix) and Unsupported elsewhere ([ec709f0](https://github.com/sam-ruff/icedwright/commit/ec709f07c242e63fcf483d6924cc0e18765bde81))
+* **remote:** report an app that dies at boot as exited, waiting for it to be reaped ([ccf98b9](https://github.com/sam-ruff/icedwright/commit/ccf98b9c7ad888bb8e571c2b18a94e7563512ee3))
+* **studio:** build on Windows, where headed mode reports it has no socket ([0e052f1](https://github.com/sam-ruff/icedwright/commit/0e052f13a951b68e55024258b4b9a08aaff336ae))
+* **studio:** follow cargo icedwright's output directory for every default ([e83df28](https://github.com/sam-ruff/icedwright/commit/e83df28637dbddfc710f091c4da11dc170480153))
+* **studio:** give the Timeline slider the track's bounds ([397a741](https://github.com/sam-ruff/icedwright/commit/397a741f1fb1114e7d354b5a753e080d932c277f))
+* **studio:** hold each headed test's frame for its own slow-motion time ([9d6ff97](https://github.com/sam-ruff/icedwright/commit/9d6ff9733fdaa98f950ce2cfc5d1b05919082f7f))
+* **trace:** keep a failing step's frames under ActionsOnly so the size cap cannot drop what it saw ([6f3fe07](https://github.com/sam-ruff/icedwright/commit/6f3fe0761711252506cb26a912da3cb61ef0ad13))
+
+### Performance Improvements
+
+* **icedwright:** share each task's message text with its task infos instead of copying it every turn ([894eb65](https://github.com/sam-ruff/icedwright/commit/894eb65fca2ac558af3448e2330464f6ae5ed610))
+* **locator:** compare text without copying and walk a scope's starts with one set of flags ([b0f053e](https://github.com/sam-ruff/icedwright/commit/b0f053e90afad70829ace08d8c8d93770c8ed46e))
+* **studio:** open and step through large traces quickly ([d3acee8](https://github.com/sam-ruff/icedwright/commit/d3acee8fd488705b56176d3b72f67a7662d25b16))
+
 ## [0.0.3](https://github.com/sam-ruff/icedwright/compare/v0.0.2...v0.0.3) (2026-11-29)
 
 ### Features

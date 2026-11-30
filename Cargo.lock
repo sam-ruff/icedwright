@@ -891,7 +891,7 @@ dependencies = [
 
 [[package]]
 name = "examples-blocking"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "iced",
  "icedwright",
@@ -902,7 +902,7 @@ dependencies = [
 
 [[package]]
 name = "examples-counter"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "iced",
  "icedwright",
@@ -911,7 +911,7 @@ dependencies = [
 
 [[package]]
 name = "examples-cube"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "futures",
  "iced",
@@ -927,7 +927,7 @@ dependencies = [
 
 [[package]]
 name = "examples-faults"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "iced",
  "icedwright",
@@ -938,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "examples-motion"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "iced",
  "icedwright",
@@ -947,7 +947,7 @@ dependencies = [
 
 [[package]]
 name = "examples-notes"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "iced",
  "iced-cube 0.0.18",
@@ -966,11 +966,11 @@ dependencies = [
 
 [[package]]
 name = "examples-recorded"
-version = "0.0.3"
+version = "0.0.4"
 
 [[package]]
 name = "examples-remote-demo"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "iced",
  "iced-cube 0.0.18",
@@ -982,7 +982,7 @@ dependencies = [
 
 [[package]]
 name = "examples-todo"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "iced",
  "icedwright",
@@ -1003,7 +1003,7 @@ dependencies = [
 
 [[package]]
 name = "examples-widget-zoo"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "iced",
  "icedwright",
@@ -1015,7 +1015,7 @@ dependencies = [
 
 [[package]]
 name = "examples-windows"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "iced",
  "icedwright",
@@ -1732,7 +1732,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "iced",
  "iced_core",
@@ -1763,7 +1763,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-audit"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "examples-faults",
  "iced",
@@ -1782,7 +1782,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-check"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "iced_core",
  "icedwright-locator",
@@ -1798,7 +1798,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-cli"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "clap",
  "examples-todo",
@@ -1819,7 +1819,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-explore"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "iced",
  "icedwright",
@@ -1836,7 +1836,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-insight"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "icedwright",
  "icedwright-locator",
@@ -1853,7 +1853,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-locator"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "icedwright-probe",
  "icedwright-protocol",
@@ -1871,7 +1871,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-macros"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "icedwright-locator",
  "icedwright-types",
@@ -1883,7 +1883,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-mcp"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "base64 0.23.1",
  "examples-remote-demo",
@@ -1952,7 +1952,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-remote"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "examples-remote-demo",
  "futures",
@@ -1976,7 +1976,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-semantics"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "iced_core",
  "iced_runtime",
@@ -1995,7 +1995,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-studio"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "examples-motion",
  "examples-todo",
@@ -2028,7 +2028,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-trace"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "blake3",
  "icedwright-types",
