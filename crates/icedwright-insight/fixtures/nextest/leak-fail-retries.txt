@@ -1,0 +1,130 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+────────────
+ Nextest run ID f2ffc97b-e345-4a64-8b4e-1e470fa4b51e with nextest profile: delay
+    Starting 4 tests across 1 binary
+        PASS [   0.013s] (1/4) nxretry tests::steady
+  TRY 1 FAIL [   0.025s] (───) nxretry tests::flaky
+  stdout ───
+
+    running 1 test
+    attempt 1
+    test tests::flaky ... FAILED
+
+    failures:
+
+    failures:
+        tests::flaky
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'tests::flaky' (2925266) panicked at src/lib.rs:19:9:
+    first attempt fails
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+   DELAY 2/3 by   0.200s (───) nxretry tests::flaky
+  TRY 1 FAIL [   0.029s] (───) nxretry tests::broken
+  stdout ───
+
+    running 1 test
+    test tests::broken ... FAILED
+
+    failures:
+
+    failures:
+        tests::broken
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+  stderr ───
+    icedwright: trace written to /x/broken.iwtrace
+
+    thread 'tests::broken' (2925267) panicked at src/lib.rs:25:9:
+    always fails
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+   DELAY 2/3 by   0.200s (───) nxretry tests::broken
+TRY 1 LKFAIL [   0.122s] (───) nxretry tests::leaky
+  stdout ───
+
+    running 1 test
+    test tests::leaky ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+
+    (test failed: exited with code 0, but leaked handles)
+
+   DELAY 2/3 by   0.200s (───) nxretry tests::leaky
+  TRY 2 PASS [   0.008s] (2/4) nxretry tests::flaky
+  TRY 2 FAIL [   0.009s] (───) nxretry tests::broken
+  stdout ───
+
+    running 1 test
+    test tests::broken ... FAILED
+
+    failures:
+
+    failures:
+        tests::broken
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+  stderr ───
+    icedwright: trace written to /x/broken.iwtrace
+
+    thread 'tests::broken' (2925294) panicked at src/lib.rs:25:9:
+    always fails
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+   DELAY 3/3 by   0.200s (───) nxretry tests::broken
+TRY 2 LKFAIL [   0.111s] (───) nxretry tests::leaky
+  stdout ───
+
+    running 1 test
+    test tests::leaky ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+
+    (test failed: exited with code 0, but leaked handles)
+
+   DELAY 3/3 by   0.200s (───) nxretry tests::leaky
+  TRY 3 FAIL [   0.008s] (3/4) nxretry tests::broken
+  stdout ───
+
+    running 1 test
+    test tests::broken ... FAILED
+
+    failures:
+
+    failures:
+        tests::broken
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+  stderr ───
+    icedwright: trace written to /x/broken.iwtrace
+
+    thread 'tests::broken' (2925299) panicked at src/lib.rs:25:9:
+    always fails
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+TRY 3 LKFAIL [   0.114s] (4/4) nxretry tests::leaky
+  stdout ───
+
+    running 1 test
+    test tests::leaky ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+
+    (test failed: exited with code 0, but leaked handles)
+
+────────────
+     Summary [   0.749s] 4 tests run: 2 passed (1 flaky), 2 failed (1 due to being leaky), 0 skipped
+   FLAKY 2/3 [   0.008s] (2/4) nxretry tests::flaky
+  TRY 3 FAIL [   0.008s] (3/4) nxretry tests::broken
+TRY 3 LKFAIL [   0.114s] (4/4) nxretry tests::leaky
+error: test run failed

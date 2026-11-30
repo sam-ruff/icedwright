@@ -1,0 +1,92 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.75s
+────────────
+ Nextest run ID 81d628fd-bf20-4776-8e11-33ddd043def5 with nextest profile: default
+    Starting 4 tests across 1 binary
+        PASS [   0.029s] (1/4) nxretry tests::steady
+  TRY 1 FAIL [   0.028s] (───) nxretry tests::flaky
+  stdout ───
+
+    running 1 test
+    attempt 1
+    test tests::flaky ... FAILED
+
+    failures:
+
+    failures:
+        tests::flaky
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'tests::flaky' (2918929) panicked at src/lib.rs:19:9:
+    first attempt fails
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  TRY 1 FAIL [   0.034s] (───) nxretry tests::broken
+  stdout ───
+
+    running 1 test
+    test tests::broken ... FAILED
+
+    failures:
+
+    failures:
+        tests::broken
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+  stderr ───
+    icedwright: trace written to /x/broken.iwtrace
+
+    thread 'tests::broken' (2918932) panicked at src/lib.rs:25:9:
+    always fails
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  TRY 2 PASS [   0.024s] (2/4) nxretry tests::flaky
+  TRY 2 FAIL [   0.026s] (───) nxretry tests::broken
+  stdout ───
+
+    running 1 test
+    test tests::broken ... FAILED
+
+    failures:
+
+    failures:
+        tests::broken
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.01s
+
+  stderr ───
+    icedwright: trace written to /x/broken.iwtrace
+
+    thread 'tests::broken' (2918948) panicked at src/lib.rs:25:9:
+    always fails
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  TRY 3 FAIL [   0.024s] (3/4) nxretry tests::broken
+  stdout ───
+
+    running 1 test
+    test tests::broken ... FAILED
+
+    failures:
+
+    failures:
+        tests::broken
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.01s
+
+  stderr ───
+    icedwright: trace written to /x/broken.iwtrace
+
+    thread 'tests::broken' (2918956) panicked at src/lib.rs:25:9:
+    always fails
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        LEAK [   0.141s] (4/4) nxretry tests::leaky
+────────────
+     Summary [   0.141s] 4 tests run: 3 passed (1 flaky, 1 leaky), 1 failed, 0 skipped
+   FLAKY 2/3 [   0.024s] (2/4) nxretry tests::flaky
+  TRY 3 FAIL [   0.024s] (3/4) nxretry tests::broken
+error: test run failed

@@ -217,11 +217,18 @@ impl Lines for Collector<'_> {
     fn line(&mut self, text: &str) {
         for event in self.reader.read(text) {
             match event {
+                RunEvent::Retrying { test, attempt } => {
+                    if self.stream {
+                        self.term
+                            .print(&format!("RETRY {} (attempt {attempt} failed)\n", test.id()));
+                    }
+                }
                 RunEvent::Ended { test, passed } => {
                     if self.stream {
                         let word = if passed { "PASS" } else { "FAIL" };
                         self.term.print(&format!("{word}  {}\n", test.id()));
                     }
+                    self.ended.retain(|(earlier, _)| *earlier != test);
                     self.ended.push((test, passed));
                 }
                 RunEvent::Output {
@@ -518,6 +525,101 @@ mod tests {
         let json = serde_json::to_value(&report)?;
         assert_eq!(json["schema"], RUN_SCHEMA);
         assert_eq!(json["tests"][1]["passed"], false);
+        Ok(())
+    }
+
+    /// Real nextest output with retries, kept beside the reader that parses it.
+    const RETRIES: &str = include_str!("../../icedwright-insight/fixtures/nextest/retries.txt");
+    const RETRIES_NO_COUNTER: &str =
+        include_str!("../../icedwright-insight/fixtures/nextest/retries-no-counter.txt");
+    const LEAK_FAIL: &str = include_str!("../../icedwright-insight/fixtures/nextest/leak-fail.txt");
+
+    fn run_fixture(output: &str) -> Result<(RunReport, String), CliError> {
+        let lines: Vec<&str> = output.lines().collect();
+        let cargo = nextest_prints(&lines, 100);
+        let mut term = MockTerminal::new();
+        let printed = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let keep = std::sync::Arc::clone(&printed);
+        term.expect_print().returning(move |text| {
+            if let Ok(mut all) = keep.lock() {
+                all.push_str(text);
+            }
+        });
+        let options = RunOptions {
+            tests: &[],
+            trace: Some(TraceChoice::Always),
+            traces_dir: Path::new("/out/traces"),
+            stream: true,
+        };
+        let report = run(&cargo, &traces(&[]), &mut term, &options)?;
+        let streamed = printed.lock().map(|p| p.clone()).unwrap_or_default();
+        Ok((report, streamed))
+    }
+
+    fn results(report: &RunReport) -> Vec<(&str, bool)> {
+        report
+            .tests
+            .iter()
+            .map(|t| (t.name.as_str(), t.passed))
+            .collect()
+    }
+
+    #[test]
+    fn a_retried_test_is_one_result_decided_by_its_last_attempt() -> Result<(), CliError> {
+        let (report, streamed) = run_fixture(RETRIES)?;
+        assert_eq!((report.passed, report.failed), (3, 1));
+        assert_eq!(
+            results(&report),
+            [
+                ("tests::steady", true),
+                ("tests::flaky", true),
+                ("tests::broken", false),
+                ("tests::leaky", true)
+            ]
+        );
+        assert_eq!(
+            streamed.lines().skip(1).collect::<Vec<_>>(),
+            [
+                "PASS  nxretry tests::steady",
+                "RETRY nxretry tests::flaky (attempt 1 failed)",
+                "RETRY nxretry tests::broken (attempt 1 failed)",
+                "PASS  nxretry tests::flaky",
+                "RETRY nxretry tests::broken (attempt 2 failed)",
+                "FAIL  nxretry tests::broken",
+                "PASS  nxretry tests::leaky",
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn without_a_counter_each_test_is_still_one_result() -> Result<(), CliError> {
+        let (report, _) = run_fixture(RETRIES_NO_COUNTER)?;
+        assert_eq!((report.passed, report.failed), (3, 1));
+        let mut results = results(&report);
+        results.sort_unstable();
+        assert_eq!(
+            results,
+            [
+                ("tests::broken", false),
+                ("tests::flaky", true),
+                ("tests::leaky", true),
+                ("tests::steady", true)
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_test_failed_for_leaking_handles_is_a_failure() -> Result<(), CliError> {
+        let (report, _) = run_fixture(LEAK_FAIL)?;
+        assert_eq!((report.passed, report.failed), (1, 3));
+        assert!(
+            report
+                .tests
+                .iter()
+                .any(|t| t.name == "tests::leaky" && !t.passed)
+        );
         Ok(())
     }
 

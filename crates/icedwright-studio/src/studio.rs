@@ -1859,6 +1859,9 @@ impl Studio {
             Message::Ran(event) => {
                 let workspace = &mut self.headed.workspace;
                 match event {
+                    RunEvent::Retrying { test, .. } => {
+                        workspace.results.insert(test, TestResult::Running);
+                    }
                     RunEvent::Ended { test, passed } => {
                         let result = if passed {
                             TestResult::Passed

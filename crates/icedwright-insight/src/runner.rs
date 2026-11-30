@@ -54,7 +54,15 @@ pub struct RunRequest {
 /// What a run reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunEvent {
-    /// A test ended.
+    /// An attempt at a test failed and nextest runs it again.
+    Retrying {
+        /// The test.
+        test: TestCase,
+        /// The attempt that failed.
+        attempt: u32,
+    },
+    /// A test ended. When nextest prints no counter, a failed attempt it will retry looks
+    /// like a last one, so a later `Ended` for the same test replaces an earlier one.
     Ended {
         /// The test.
         test: TestCase,
@@ -125,11 +133,26 @@ impl OutputReader {
             self.current = Some(test);
         } else if section_heading(line) {
             self.current.clone_from(&self.last);
-        } else if let Some((test, passed)) = parse_status(line) {
+        } else if let Some(Status {
+            test,
+            attempt,
+            outcome,
+        }) = parse_status(line)
+        {
             self.current = None;
             self.last = Some(test.clone());
             if !self.summarised {
-                events.push(RunEvent::Ended { test, passed });
+                events.push(match outcome {
+                    Outcome::Retrying => RunEvent::Retrying {
+                        test,
+                        attempt: attempt.unwrap_or(1),
+                    },
+                    Outcome::Passed => RunEvent::Ended { test, passed: true },
+                    Outcome::Failed => RunEvent::Ended {
+                        test,
+                        passed: false,
+                    },
+                });
             }
         } else if line.trim_start().starts_with("Summary [") {
             self.current = None;
@@ -242,29 +265,90 @@ pub fn parse_list(json: &[u8]) -> Result<Vec<TestCase>, InsightError> {
         .collect())
 }
 
-/// A test's outcome from one of nextest's status lines, such as
-/// `PASS [   0.040s] (1/3) examples-todo::first_test adds_an_item`.
+/// How one attempt at a test went, by one of nextest's status lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// The test passed, on its last attempt when it was retried.
+    Passed,
+    /// The test failed.
+    Failed,
+    /// This attempt failed and nextest runs the test again.
+    Retrying,
+}
+
+/// One of nextest's status lines, such as
+/// `PASS [   0.040s] (1/3) examples-todo::first_test adds_an_item` or
+/// `TRY 1 FAIL [   0.028s] (───) examples-todo::first_test adds_an_item`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Status {
+    /// The test.
+    pub test: TestCase,
+    /// The attempt, when nextest retries the test.
+    pub attempt: Option<u32>,
+    /// How the attempt went.
+    pub outcome: Outcome,
+}
+
+/// Signal names as nextest shortens them on a retried attempt, such as `TRY 2 SEGV`.
+const SIGNALS: [&str; 15] = [
+    "HUP", "INT", "QUIT", "ILL", "TRAP", "ABRT", "BUS", "FPE", "KILL", "USR1", "SEGV", "USR2",
+    "PIPE", "ALRM", "TERM",
+];
+
+/// Whether nextest's status word says the attempt passed, `None` when the line is not an
+/// outcome, such as `SLOW`, `START` or `DELAY`. Both the full words of a first attempt and
+/// the short ones of a retried attempt are read: `LEAK-FAIL` and `LKFAIL`, `FAIL + LEAK`
+/// and `FL+LK`, `TIMEOUT` and `TMT`, `SIGSEGV` and `SEGV`.
+fn passed(word: &str) -> Option<bool> {
+    match word {
+        "PASS" | "LEAK" | "TIMEOUT-PASS" | "TMPASS" => Some(true),
+        "FAIL" | "FAIL + LEAK" | "FL+LK" | "LEAK-FAIL" | "LKFAIL" | "TIMEOUT" | "TMT" | "XFAIL"
+        | "ABORT" => Some(false),
+        _ if word.starts_with("FLAKY ") => Some(true),
+        _ if word.starts_with("FLKY-FL ") => Some(false),
+        _ if word.starts_with("SIG") || word.starts_with("ABORT SIG") => Some(false),
+        _ if SIGNALS.contains(&word) => Some(false),
+        _ => None,
+    }
+}
+
+/// The status a nextest line reports, `None` for any other line.
 #[must_use]
-pub fn parse_status(line: &str) -> Option<(TestCase, bool)> {
-    let line = line.trim_start();
-    let (word, rest) = line.split_once(' ')?;
-    let passed = match word {
-        "PASS" | "LEAK" => true,
-        "FAIL" | "TIMEOUT" | "ABORT" | "SIGSEGV" | "SIGABRT" | "SIGKILL" | "SIGTERM" => false,
-        _ => return None,
+pub fn parse_status(line: &str) -> Option<Status> {
+    let (word, rest) = line.trim_start().split_once('[')?;
+    let word = word.trim();
+    let (attempt, word) = match word.strip_prefix("TRY ") {
+        Some(after) => {
+            let (number, word) = after.split_once(' ')?;
+            (Some(number.parse::<u32>().ok()?), word.trim())
+        }
+        None => (None, word),
     };
-    let rest = rest.trim_start().strip_prefix('[')?;
+    let passed = passed(word)?;
     let (_, rest) = rest.split_once(']')?;
     let mut rest = rest.trim_start();
-    if rest.starts_with('(') {
-        rest = rest.split_once(')')?.1.trim_start();
+    let mut retrying = false;
+    if let Some(after) = rest.strip_prefix('(') {
+        let (counter, after) = after.split_once(')')?;
+        // A failed attempt that will be retried has dashes where the counter goes.
+        retrying = !counter.is_empty() && counter.chars().all(|c| c == '─');
+        rest = after.trim_start();
     }
     let (binary, name) = rest.split_once(' ')?;
     let name = name.trim();
     if binary.is_empty() || name.is_empty() {
         return None;
     }
-    Some((TestCase::new(binary, name), passed))
+    let outcome = match (passed, retrying) {
+        (true, _) => Outcome::Passed,
+        (false, true) => Outcome::Retrying,
+        (false, false) => Outcome::Failed,
+    };
+    Some(Status {
+        test: TestCase::new(binary, name),
+        attempt,
+        outcome,
+    })
 }
 
 #[cfg(test)]
@@ -295,26 +379,79 @@ mod tests {
         let pass = "        PASS [   0.040s] (1/3) examples-todo::first_test adds_an_item";
         assert_eq!(
             parse_status(pass),
-            Some((
-                TestCase::new("examples-todo::first_test", "adds_an_item"),
-                true
-            ))
+            Some(Status {
+                test: TestCase::new("examples-todo::first_test", "adds_an_item"),
+                attempt: None,
+                outcome: Outcome::Passed,
+            })
         );
         let fail = "FAIL [   1.279s] examples-todo::trace_records a_failed_expect";
         assert_eq!(
             parse_status(fail),
-            Some((
-                TestCase::new("examples-todo::trace_records", "a_failed_expect"),
-                false
-            ))
+            Some(Status {
+                test: TestCase::new("examples-todo::trace_records", "a_failed_expect"),
+                attempt: None,
+                outcome: Outcome::Failed,
+            })
+        );
+        let retry = "  TRY 1 FAIL [   0.028s] (───) nxretry tests::flaky";
+        assert_eq!(
+            parse_status(retry),
+            Some(Status {
+                test: TestCase::new("nxretry", "tests::flaky"),
+                attempt: Some(1),
+                outcome: Outcome::Retrying,
+            })
         );
         for other in [
             "     Summary [   1.6s] 2 tests run: 2 passed",
             "    Starting 2 tests across 1 binary",
+            "   DELAY 2/3 by   0.200s (───) nxretry tests::flaky",
+            "        SLOW [> 60.000s] (───) nxretry tests::slow",
+            "  TRY 2 SLOW [> 60.000s] (───) nxretry tests::slow",
+            "  TRY 2 START [         ] (───) nxretry tests::flaky",
+            "TRY x FAIL [   0.1s] (1/1) a b",
             "PASS",
             "",
         ] {
             assert_eq!(parse_status(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn every_outcome_word_nextest_prints_is_read() {
+        let outcome = |word: &str| {
+            parse_status(&format!("{word} [   0.1s] (1/1) a b")).map(|status| status.outcome)
+        };
+        for word in [
+            "PASS",
+            "LEAK",
+            "TIMEOUT-PASS",
+            "TRY 2 PASS",
+            "TRY 2 LEAK",
+            "TRY 2 TMPASS",
+            "FLAKY 2/3",
+        ] {
+            assert_eq!(outcome(word), Some(Outcome::Passed), "{word}");
+        }
+        for word in [
+            "FAIL",
+            "FAIL + LEAK",
+            "LEAK-FAIL",
+            "TIMEOUT",
+            "XFAIL",
+            "ABORT",
+            "SIGSEGV",
+            "ABORT SIG 64",
+            "TRY 3 FAIL",
+            "TRY 3 FL+LK",
+            "TRY 3 LKFAIL",
+            "TRY 3 TMT",
+            "TRY 3 SEGV",
+            "TRY 3 SIG 64",
+            "FLKY-FL 2/3",
+        ] {
+            assert_eq!(outcome(word), Some(Outcome::Failed), "{word}");
         }
     }
 
@@ -445,6 +582,126 @@ mod tests {
                 ("removes_an_item".to_owned(), true)
             ]
         );
+    }
+
+    /// Output from cargo-nextest 0.9.152 running four tests: `steady` passes, `flaky` fails
+    /// its first attempt only, `broken` always fails and `leaky` leaves a child process
+    /// holding its output open.
+    const RETRIES: &str = include_str!("../fixtures/nextest/retries.txt");
+    /// The same run with `--show-progress none`, so no line carries a counter.
+    const RETRIES_NO_COUNTER: &str = include_str!("../fixtures/nextest/retries-no-counter.txt");
+    /// With a delay between retries and leaked handles failing a test.
+    const LEAK_FAIL_RETRIES: &str = include_str!("../fixtures/nextest/leak-fail-retries.txt");
+    /// With leaked handles failing a test and no retries.
+    const LEAK_FAIL: &str = include_str!("../fixtures/nextest/leak-fail.txt");
+
+    fn events_of(output: &str) -> Vec<RunEvent> {
+        let mut reader = OutputReader::default();
+        output.lines().flat_map(|line| reader.read(line)).collect()
+    }
+
+    fn ended(events: &[RunEvent]) -> Vec<(String, bool)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                RunEvent::Ended { test, passed } => Some((test.name.clone(), *passed)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Each test's outcome, the last one reported winning, as studio and the CLI keep them.
+    fn outcomes(events: &[RunEvent]) -> BTreeMap<String, bool> {
+        ended(events).into_iter().collect()
+    }
+
+    fn named(results: &[(&str, bool)]) -> BTreeMap<String, bool> {
+        results
+            .iter()
+            .map(|(name, passed)| (format!("tests::{name}"), *passed))
+            .collect()
+    }
+
+    #[test]
+    fn a_retried_test_ends_once_with_its_last_attempt() {
+        let events = events_of(RETRIES);
+        assert_eq!(
+            ended(&events),
+            [
+                ("tests::steady".to_owned(), true),
+                ("tests::flaky".to_owned(), true),
+                ("tests::broken".to_owned(), false),
+                ("tests::leaky".to_owned(), true),
+            ]
+        );
+    }
+
+    #[test]
+    fn each_failed_attempt_nextest_retries_is_reported() {
+        let retried: Vec<(String, u32)> = events_of(LEAK_FAIL_RETRIES)
+            .into_iter()
+            .filter_map(|e| match e {
+                RunEvent::Retrying { test, attempt } => Some((test.name, attempt)),
+                _ => None,
+            })
+            .collect();
+        let expected = [
+            ("flaky", 1),
+            ("broken", 1),
+            ("leaky", 1),
+            ("broken", 2),
+            ("leaky", 2),
+        ]
+        .map(|(name, attempt)| (format!("tests::{name}"), attempt));
+        assert_eq!(retried, expected);
+    }
+
+    #[test]
+    fn without_a_counter_the_last_attempt_still_decides() {
+        assert_eq!(
+            outcomes(&events_of(RETRIES_NO_COUNTER)),
+            named(&[
+                ("steady", true),
+                ("flaky", true),
+                ("broken", false),
+                ("leaky", true)
+            ])
+        );
+    }
+
+    #[test]
+    fn leaked_handles_that_fail_a_test_fail_it() {
+        assert_eq!(
+            ended(&events_of(LEAK_FAIL_RETRIES)),
+            [
+                ("tests::steady".to_owned(), true),
+                ("tests::flaky".to_owned(), true),
+                ("tests::broken".to_owned(), false),
+                ("tests::leaky".to_owned(), false),
+            ]
+        );
+        assert_eq!(
+            ended(&events_of(LEAK_FAIL)),
+            [
+                ("tests::steady".to_owned(), true),
+                ("tests::flaky".to_owned(), false),
+                ("tests::broken".to_owned(), false),
+                ("tests::leaky".to_owned(), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn output_of_every_attempt_belongs_to_its_test() {
+        let broken = TestCase::new("nxretry", "tests::broken");
+        let traces = events_of(RETRIES)
+            .into_iter()
+            .filter(|e| {
+                matches!(e, RunEvent::Output { test, line }
+                    if test.as_ref() == Some(&broken) && line.contains("trace written"))
+            })
+            .count();
+        assert_eq!(traces, 3);
     }
 
     #[test]

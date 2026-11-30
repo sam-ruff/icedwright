@@ -752,6 +752,48 @@ fn runs_stop_rerun_their_failures_follow_the_sources_and_keep_their_output() {
 }
 
 #[test]
+fn a_retried_test_keeps_running_until_its_last_attempt_decides() {
+    let output = include_str!("../../../icedwright-insight/fixtures/nextest/leak-fail-retries.txt");
+    let test = |name: &str| TestCase::new("nxretry", format!("tests::{name}"));
+    let mut mocks = Mocks::new();
+    mocks
+        .runner
+        .expect_run()
+        .times(1)
+        .returning(|_| futures::stream::pending().boxed());
+    expect_listen(&mut mocks, 1);
+    let mut studio = mocks.studio(StartMode::Empty);
+    let _ = studio.update(Message::TestsListed(Ok([
+        "steady", "flaky", "broken", "leaky",
+    ]
+    .map(test)
+    .to_vec())));
+    let _ = studio.update(Message::RunTests(None));
+    let mut reader = crate::runner::OutputReader::default();
+    let mut flaky_after_first_attempt = None;
+    for line in output.lines() {
+        for event in reader.read(line) {
+            let _ = studio.update(Message::Ran(event));
+        }
+        if line.starts_with("   DELAY 2/3") && line.ends_with("tests::flaky") {
+            flaky_after_first_attempt = studio
+                .headed()
+                .workspace
+                .results
+                .get(&test("flaky"))
+                .copied();
+        }
+    }
+    let _ = studio.update(Message::Ran(RunEvent::Finished { success: false }));
+    assert_eq!(flaky_after_first_attempt, Some(TestResult::Running));
+    let results = &studio.headed().workspace.results;
+    assert_eq!(results.get(&test("steady")), Some(&TestResult::Passed));
+    assert_eq!(results.get(&test("flaky")), Some(&TestResult::Passed));
+    assert_eq!(results.get(&test("broken")), Some(&TestResult::Failed));
+    assert_eq!(results.get(&test("leaky")), Some(&TestResult::Failed));
+}
+
+#[test]
 fn a_finished_headed_run_saves_as_a_trace_beside_the_headed_exports() -> Result<(), StudioError> {
     let mut mocks = Mocks::new();
     expect_reply(&mut mocks, ConnectionId(0), HeadedReply::Ack, 1);
