@@ -936,9 +936,16 @@ fn slow_motion_waits_for_the_tick_before_acknowledging() -> Result<(), StudioErr
     )));
     let _ = studio.update(Message::Headed(step_event(ConnectionId(1))?));
     assert!(studio.headed().shown().is_some_and(|t| t.unacked));
-    let _ = studio.update(Message::SlowMoTick);
+    let tick = |connection, frame| Message::SlowMoTick { connection, frame };
+    let _ = studio.update(tick(ConnectionId(1), 0));
+    let _ = studio.update(tick(ConnectionId(2), 1));
+    assert!(
+        studio.headed().shown().is_some_and(|t| t.unacked),
+        "a tick for an earlier frame or another test leaves this frame held"
+    );
+    let _ = studio.update(tick(ConnectionId(1), 1));
     assert!(studio.headed().shown().is_some_and(|t| !t.unacked));
-    let _ = studio.update(Message::SlowMoTick);
+    let _ = studio.update(tick(ConnectionId(1), 1));
     Ok(())
 }
 

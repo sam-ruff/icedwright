@@ -322,3 +322,60 @@ fn a_headed_test_streams_its_frame_and_waits_for_step_over() -> icedwright::Resu
     expect(ui.get_by_role(role::Button).name("Pause")).to_be_enabled()?;
     Ok(())
 }
+
+// milestone: Traces and studio
+#[test]
+fn each_headed_test_holds_its_frame_for_its_own_slow_motion() -> icedwright::Result {
+    let bytes = common::todo_trace("slow-motion")?;
+    let model = TraceModel::load(bytes).map_err(icedwright::Error::other)?;
+    let first = model
+        .steps
+        .first()
+        .cloned()
+        .ok_or_else(|| icedwright::Error::other(std::io::Error::other("no steps")))?;
+    let (quick, slow) = (ConnectionId(0), ConnectionId(1));
+    let test = |connection, millis| {
+        [
+            HeadedEvent::Connected {
+                connection,
+                test: format!("todo::held_{millis}"),
+                step_mode: false,
+                slow_mo: Some(std::time::Duration::from_millis(millis)),
+                frame: first.frame_before.clone(),
+                tree: Arc::clone(&first.tree_before),
+            },
+            HeadedEvent::Step {
+                connection,
+                step: Box::new(first.clone()),
+            },
+        ]
+    };
+    let headed = common::FakeHeaded {
+        events: test(quick, 250)
+            .into_iter()
+            .chain(test(slow, 1000))
+            .collect(),
+        ..common::FakeHeaded::default()
+    };
+    let mut ui = common::studio(
+        common::services(Vec::new(), common::no_app(), Some(headed.clone())),
+        StartMode::Headed,
+        common::DESKTOP,
+    )?;
+    expect(ui.get_by_role(role::Heading).name("held_250")).to_be_visible()?;
+    assert_eq!(headed.replies(), []);
+    ui.advance(VirtualDuration::from_millis(300))?;
+    assert_eq!(
+        headed.replies(),
+        [(quick, HeadedReply::Ack)],
+        "the quick test's hold passed and the slow one's did not"
+    );
+    ui.advance(VirtualDuration::from_millis(600))?;
+    assert_eq!(headed.replies(), [(quick, HeadedReply::Ack)]);
+    ui.advance(VirtualDuration::from_millis(200))?;
+    assert_eq!(
+        headed.replies(),
+        [(quick, HeadedReply::Ack), (slow, HeadedReply::Ack)]
+    );
+    Ok(())
+}

@@ -312,8 +312,13 @@ pub enum Message {
     Follow,
     /// A reply to a headed test was sent, or failed.
     Replied(Result<(), StudioError>),
-    /// The slow-motion delay passed.
-    SlowMoTick,
+    /// The slow-motion hold of one headed test's frame passed.
+    SlowMoTick {
+        /// The test.
+        connection: ConnectionId,
+        /// How many steps it had sent when the frame arrived.
+        frame: usize,
+    },
     /// The output directory field changed.
     OutDirChanged(String),
     /// Reads the pending snapshots again.
@@ -1539,22 +1544,18 @@ impl Studio {
                 }
                 Task::none()
             }
-            Message::SlowMoTick => {
-                let waiting: Vec<(ConnectionId, HeadedReply)> = self
+            Message::SlowMoTick { connection, frame } => {
+                let Some(test) = self
                     .headed
                     .tests
-                    .iter_mut()
-                    .filter(|(_, test)| test.unacked)
-                    .map(|(connection, test)| {
-                        test.unacked = false;
-                        (*connection, test.acknowledgement())
-                    })
-                    .collect();
-                Task::batch(
-                    waiting
-                        .into_iter()
-                        .map(|(connection, reply)| self.reply(connection, reply)),
-                )
+                    .get_mut(&connection)
+                    .filter(|test| test.unacked && test.steps.len() == frame)
+                else {
+                    return Task::none();
+                };
+                test.unacked = false;
+                let reply = test.acknowledgement();
+                self.reply(connection, reply)
             }
             Message::OutDirChanged(out_dir) => {
                 self.review.out_dir = out_dir;
@@ -2025,18 +2026,22 @@ impl Studio {
             }
             _ => None,
         });
-        let delay = self
+        // One timer per held frame, keyed by its test and step count, so each starts when its
+        // frame arrives and runs for that test's own hold.
+        let holds = self
             .headed
             .tests
-            .values()
-            .filter(|test| test.unacked)
-            .filter_map(HeadedTest::hold)
-            .min();
-        let slow = match delay {
-            Some(delay) => iced::time::every(delay).map(|_| Message::SlowMoTick),
-            None => Subscription::none(),
-        };
-        Subscription::batch([keys, slow])
+            .iter()
+            .filter(|(_, test)| test.unacked)
+            .filter_map(|(connection, test)| {
+                let hold = test.hold()?;
+                Some(
+                    iced::time::every(hold)
+                        .with((*connection, test.steps.len()))
+                        .map(|((connection, frame), _)| Message::SlowMoTick { connection, frame }),
+                )
+            });
+        Subscription::batch(std::iter::once(keys).chain(holds))
     }
 }
 
