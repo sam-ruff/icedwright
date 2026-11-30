@@ -33,7 +33,7 @@ description: Harness, HarnessBuilder, HarnessConfig<P>, TestProgram, WindowRef, 
 | `wall_clock_start` | 2026-01-01T00:00:00Z | the wall-clock time at boot |
 | `frame_interval` | 16.667 ms | the virtual time between frames |
 | `default_timeout` | 5 s | how long waits wait, in virtual time |
-| `hang_after` | `HangAfter::After(120 s)` | the real-time hang detector's window, or `HangAfter::Off` |
+| `hang_after` | `HangAfter::After(HangWindow::DEFAULT)`, 120 s | the real-time hang detector's window, a `HangWindow` that is never zero (`from_secs` and `from_millis` take a `NonZeroU64`, `new` checks a `Duration`), or `HangAfter::Off` |
 | `real_clock` | `SystemClock` | the `RealClock` the hang detector reads |
 | `platform` | `Platform::X11` | platform quirks the fakes follow; under `Platform::Wayland` winit delivers no file drops |
 | `preset` | none | a `Program::presets()` entry to boot from |
