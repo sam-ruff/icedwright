@@ -21,7 +21,7 @@ The Save button in the `notes` example is an iced `button` wrapped in `semantic`
 
 The role comes first and only once. `.role(role::Button)` moves the annotation from `AnyRole` to that role type, and a second `.role(..)` does not compile. States that need a capability compile only for roles that have it, so `.checked(..)` on a button is a type error (see [What the compiler checks](what-the-compiler-checks.md)).
 
-Setters every role accepts: `name`, `description`, `tooltip`, `test_id`, `kind`, `component`, `prop`, `text_size`, `click_clock`, `caret_clock`, `disabled`, `current`, `busy`, `hidden`, `modal`, `required`, `invalid`, `readonly` and `position`. Setters gated by capability: `checked` (`Checkable`), `pressed` (`Pressable`), `expanded` (`Expandable`), `selected` (selectable items), `level` (headings and other levelled roles), `value` (`HasValue`), `range` (`RangeValue`, for sliders), and `placeholder` and `multiline` (`Editable`). `checked` takes anything that converts into `Checked`, which has a mixed state as well as on and off.
+Setters every role accepts: `name`, `description`, `tooltip`, `test_id`, `kind`, `component`, `prop`, `text_size`, `click_clock`, `caret_clock`, `disabled`, `current`, `busy`, `hidden`, `modal`, `required`, `invalid`, `readonly` and `position`. Setters gated by capability: `checked` (`Checkable`), `pressed` (`Pressable`), `expanded` (`Expandable`), `selected` (selectable items), `level` (headings and other levelled roles), `value` (`HasValue`), `range` and `step` (`RangeValue`, for sliders), and `placeholder` and `multiline` (`Editable`). `checked` takes anything that converts into `Checked`, which has a mixed state as well as on and off.
 
 ## Relations between nodes
 

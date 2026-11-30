@@ -25,6 +25,7 @@ use super::engine::{
 use super::error::{ActionError, ActionFailure};
 use super::ops::{FocusOrdinal, SelectAllOrdinal};
 use super::options::{Click, Drag, Hover, OptionMatch, Type};
+use super::slider::{self, KeyWalk, Walk};
 use crate::error::Result;
 use crate::harness::{Harness, TestProgram, delayed_tooltip_under};
 
@@ -859,7 +860,7 @@ pub(crate) fn slider_points(
 }
 
 fn value_reads(node: &Node, value: f64) -> bool {
-    Range::of(node).is_some_and(|range| (range.now - value).abs() <= 1e-9 * value.abs().max(1.0))
+    Range::of(node).is_some_and(|range| slider::reads(range.now, value))
 }
 
 /// Moves a slider or spin button to `value`.
@@ -908,6 +909,8 @@ pub(crate) fn set_value<P: TestProgram>(
         )?;
         report.point = None;
         report
+    } else if ready.found.node.focusable_ordinal.is_some() {
+        slide_by_keys(h, subject, value, timeout)?
     } else {
         drag_slider(h, subject, &ready.found, value, timeout)?
     };
@@ -927,6 +930,63 @@ pub(crate) fn set_value<P: TestProgram>(
             wanted: value.to_string(),
         },
     ))
+}
+
+/// Focuses the slider and walks it to `value` with Home, End and the arrows. When the keys
+/// cannot reach the value, the handle is dragged the rest of the way.
+fn slide_by_keys<P: TestProgram>(
+    h: &mut Harness<P>,
+    subject: &Subject,
+    value: f64,
+    timeout: VirtualDuration,
+) -> Result<ActionReport> {
+    let plan = Plan::new(ActionKind::SetValue, timeout, Probe::Deferred);
+    let ready = actionable(h, subject, &plan, "set_value", &no_refusal)?;
+    let Some(start) = Range::of(&ready.found.node) else {
+        return Err(failed(
+            "set_value",
+            subject,
+            ActionFailure::NoRange {
+                node: ready.found.path().clone(),
+            },
+        ));
+    };
+    ensure_focus(h, &ready.found)?;
+    let window = ready.found.window;
+    let mut report = report_from(&ready);
+    report.point = None;
+    let mut walk = KeyWalk::new(&start, value);
+    let mut now = start.now;
+    loop {
+        match walk.next(now) {
+            Walk::Reached => return Ok(report),
+            Walk::Stuck => break,
+            Walk::Press(key) => send_keys(
+                h,
+                window,
+                &chord(ModifierSet::NONE, named(key)),
+                VirtualDuration::ZERO,
+                None,
+            )?,
+        }
+        let Some(read) = find(h, subject)?
+            .ok()
+            .and_then(|found| Range::of(&found.node))
+        else {
+            break;
+        };
+        now = read.now;
+    }
+    report.warnings.push(format!(
+        "the keyboard stopped at {now} on the way to {value}, so the handle was dragged"
+    ));
+    let rest = attached(h, subject, timeout, "set_value", &no_refusal)?;
+    let dragged = drag_slider(h, subject, &rest.found, value, timeout)?;
+    report.statuses.extend(dragged.statuses);
+    report.messages.extend(dragged.messages);
+    report.point = dragged.point;
+    report.cursor_left |= dragged.cursor_left;
+    Ok(report)
 }
 
 fn drag_slider<P: TestProgram>(

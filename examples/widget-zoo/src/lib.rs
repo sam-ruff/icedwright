@@ -2,13 +2,15 @@
 //!
 //! The widgets page shows every built-in widget as iced draws it. The forms page puts each
 //! common control twice, plain and annotated, so a test can compare what inference gives with
-//! what an annotation adds. The scrolling page nests scrollables, and the clicks page holds a
-//! text input and a counter button.
+//! what an annotation adds. The scrolling page nests scrollables, the clicks page holds a
+//! text input and a counter button, and the steps page has focusable sliders whose steps sit
+//! unevenly.
 
 mod clicks;
 mod forms;
 mod scrolling;
 mod showcase;
+mod steps;
 
 use std::fmt;
 
@@ -20,6 +22,7 @@ pub use clicks::{Clicks, ClicksMessage};
 pub use forms::{Controls, FormMessage, Size};
 pub use scrolling::{INNER_ROWS, Offset, STRIP_ITEMS, Scrolling, ScrollingMessage};
 pub use showcase::{Showcase, ShowcaseMessage};
+pub use steps::{PLACES, Steps, StepsMessage};
 
 /// The pages of the zoo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -32,11 +35,19 @@ pub enum Page {
     Scrolling,
     /// A text input and a counter button.
     Clicks,
+    /// Focusable sliders with unevenly placed steps.
+    Steps,
 }
 
 impl Page {
     /// Every page, in picker order.
-    pub const ALL: [Page; 4] = [Page::Widgets, Page::Forms, Page::Scrolling, Page::Clicks];
+    pub const ALL: [Page; 5] = [
+        Page::Widgets,
+        Page::Forms,
+        Page::Scrolling,
+        Page::Clicks,
+        Page::Steps,
+    ];
 
     /// The page's name in the picker.
     #[must_use]
@@ -46,6 +57,7 @@ impl Page {
             Page::Forms => "Forms",
             Page::Scrolling => "Scrolling",
             Page::Clicks => "Clicks",
+            Page::Steps => "Steps",
         }
     }
 }
@@ -121,6 +133,9 @@ pub enum Message {
     /// Something on the clicks page.
     #[messages(nested)]
     Clicks(ClicksMessage),
+    /// Something on the steps page.
+    #[messages(nested)]
+    Steps(StepsMessage),
 }
 
 /// The zoo's state.
@@ -132,6 +147,7 @@ pub struct Zoo {
     annotated: Controls,
     scrolling: Scrolling,
     clicks: Clicks,
+    steps: Steps,
 }
 
 impl Zoo {
@@ -145,6 +161,7 @@ impl Zoo {
             annotated: Controls::default(),
             scrolling: Scrolling::default(),
             clicks: Clicks::default(),
+            steps: Steps::default(),
         }
     }
 
@@ -184,6 +201,12 @@ impl Zoo {
         &self.clicks
     }
 
+    /// The steps page's state.
+    #[must_use]
+    pub fn steps(&self) -> &Steps {
+        &self.steps
+    }
+
     /// Applies one message.
     pub fn update(&mut self, message: Message) {
         match message {
@@ -193,6 +216,7 @@ impl Zoo {
             Message::Annotated(message) => self.annotated.update(message),
             Message::Scrolling(message) => self.scrolling.update(message),
             Message::Clicks(message) => self.clicks.update(message),
+            Message::Steps(message) => self.steps.update(message),
         }
     }
 
@@ -203,6 +227,7 @@ impl Zoo {
             Page::Forms => forms::view(&self.plain, &self.annotated),
             Page::Scrolling => self.scrolling.view().map(Message::Scrolling),
             Page::Clicks => self.clicks.view().map(Message::Clicks),
+            Page::Steps => self.steps.view().map(Message::Steps),
         };
         column![self.picker(), container(page).width(Fill).height(Fill)]
             .spacing(12)

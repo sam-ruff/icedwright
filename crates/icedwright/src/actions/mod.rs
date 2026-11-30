@@ -14,6 +14,7 @@ mod handle;
 mod ops;
 mod options;
 mod pointer;
+mod slider;
 #[cfg(test)]
 mod tests;
 

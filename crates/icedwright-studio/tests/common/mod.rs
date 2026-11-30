@@ -538,9 +538,8 @@ pub fn tick_x(slider: Rect, place: f32) -> f32 {
     PLAYHEAD_RADIUS + track * place
 }
 
-/// Selects step `index` by clicking its tick on the timeline. The slider's value is the step,
-/// but the ticks are placed by virtual time, so `set_value`, which maps values evenly along the
-/// track, would miss.
+/// Selects step `index` by clicking its tick on the timeline, at its place by virtual time,
+/// for tests of what a press does. `set_value` selects a step with the keyboard instead.
 pub fn click_step(
     ui: &mut Harness<impl TestProgram<State = Studio, Message = Message>>,
     index: usize,

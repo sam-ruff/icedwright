@@ -15,7 +15,7 @@ name = "widget-zoo"
 path = "src/main.rs"
 
 [dependencies]
-iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland", "markdown", "canvas", "qr_code", "svg", "image-without-codecs"] }
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland", "markdown", "canvas", "qr_code", "svg", "image-without-codecs", "advanced"] }
 icedwright-probe.workspace = true
 
 [lints]

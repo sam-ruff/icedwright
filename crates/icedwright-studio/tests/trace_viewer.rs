@@ -119,7 +119,9 @@ fn a_trace_opens_at_its_failing_step_with_one_list_entry_per_step() -> icedwrigh
 #[test]
 fn scrubbing_the_timeline_shows_that_steps_frame_and_tree_diff() -> icedwright::Result {
     let mut ui = open("scrubs")?;
-    common::click_step(&mut ui, 1)?;
+    ui.get_by_role(role::Slider)
+        .name("Timeline")
+        .set_value(1.0)?;
     expect(ui.get_by_role(role::Slider).name("Timeline")).to_have_value(1.0)?;
     let add = step_label(&ui, 1);
     assert!(add.contains("click"), "{add}");
@@ -284,7 +286,9 @@ fn the_expect_logs_each_attempt_and_the_failure_screenshot_is_attached() -> iced
 #[test]
 fn picking_a_tree_row_lists_locators_that_find_it() -> icedwright::Result {
     let mut ui = open("locators")?;
-    common::click_step(&mut ui, 1)?;
+    ui.get_by_role(role::Slider)
+        .name("Timeline")
+        .set_value(1.0)?;
     ui.get_by_role(role::Tab).name("Tree").click()?;
     ui.get_by_role(role::TreeItem)
         .name("button \"Add\"")

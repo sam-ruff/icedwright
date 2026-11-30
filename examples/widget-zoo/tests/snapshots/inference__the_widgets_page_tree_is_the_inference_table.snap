@@ -3,14 +3,16 @@ source: examples/widget-zoo/tests/inference.rs
 expression: "common::window_yaml(&mut h)?"
 ---
 - tablist "Pages":
-  - tab "Widgets" [selected] [position=1] [set-size=4]:
+  - tab "Widgets" [selected] [position=1] [set-size=5]:
     - text: Widgets
-  - tab "Forms" [selected=false] [position=2] [set-size=4]:
+  - tab "Forms" [selected=false] [position=2] [set-size=5]:
     - text: Forms
-  - tab "Scrolling" [selected=false] [position=3] [set-size=4]:
+  - tab "Scrolling" [selected=false] [position=3] [set-size=5]:
     - text: Scrolling
-  - tab "Clicks" [selected=false] [position=4] [set-size=4]:
+  - tab "Clicks" [selected=false] [position=4] [set-size=5]:
     - text: Clicks
+  - tab "Steps" [selected=false] [position=5] [set-size=5]:
+    - text: Steps
 - scrollview:
   - text: Text
   - text: Save

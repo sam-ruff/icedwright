@@ -419,6 +419,7 @@ impl<'a, M, T, Rd, R: RoleKind> Semantic<'a, M, T, Rd, R> {
     pub fn level(self, level: u16) -> Self where R: Leveled;   // 0 is reported as TreeWarning::InvalidLevel
     pub fn value(self, text: impl text::IntoFragment<'a>) -> Self where R: HasValue;
     pub fn range(self, now: f64, range: RangeInclusive<f64>) -> Self where R: RangeValue;
+    pub fn step(self, step: f64) -> Self where R: RangeValue;  // reported with the range, in either order
     pub fn placeholder(self, text: impl text::IntoFragment<'a>) -> Self where R: Editable;
     pub fn multiline(self, on: bool) -> Self where R: Editable;
 }

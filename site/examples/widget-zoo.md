@@ -5,7 +5,7 @@ description: What the app demonstrates and which guides use it.
 
 # widget-zoo
 
-`widget-zoo` puts the built-in iced 0.14 widgets on four pages, mostly unannotated, so its tests pin down what icedwright can and cannot see in plain iced. The widgets page shows every built-in widget as iced draws it. The forms page draws each common control twice, plain and annotated with `semantic(..)`, under the test ids `Ids::Plain` and `Ids::Annotated`, so a test can compare what inference gives with what an annotation adds. The scrolling page nests scrollables, and the clicks page holds a text input and a counter button.
+`widget-zoo` puts the built-in iced 0.14 widgets on four pages, mostly unannotated, so its tests pin down what icedwright can and cannot see in plain iced. A fifth page, steps, holds two focusable sliders of the app's own whose steps sit unevenly along the track, one annotated with its step and one without, for `set_value`'s keyboard path. The widgets page shows every built-in widget as iced draws it. The forms page draws each common control twice, plain and annotated with `semantic(..)`, under the test ids `Ids::Plain` and `Ids::Annotated`, so a test can compare what inference gives with what an annotation adds. The scrolling page nests scrollables, and the clicks page holds a text input and a counter button.
 
 The plain twins are the point. A plain iced button reports itself as a container holding its label, so it is a `text` node with no button role, and a locator by role finds nothing; the error says which annotation would fix it.
 

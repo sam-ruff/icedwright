@@ -38,16 +38,24 @@ Which actions a handle has depends on its role type, checked when the test compi
 | `press_sequentially`, `press_sequentially_with(text, Type)` | `Editable` | one key per character through the layout |
 | `select_option(..)` | `Selectable` | open the combo box or list, click the option |
 | `select()` | `SelectableItem` | a click on an option, tab, row or item until it is selected |
-| `set_value(f64)` | `RangeValue` | a drag on a slider to the value's point; a spin button is filled and gets Enter |
+| `set_value(f64)` | `RangeValue` | the keyboard on a focusable slider, a drag on any other; a spin button is filled and gets Enter |
 
-`select_option` takes anything that converts to `OptionMatch`: a name or `TextMatch`, `OptionMatch::index(2)` or `OptionMatch::value("gb")`. It looks for options below the container and then in the window's overlays. iced's own `pick_list` menu reports nothing to the tree, so on a plain pick list it fails with `NoOptions` naming the gap. `set_value` uses the annotated range; the keyboard path for stepped sliders is not built, because the probe's range reports no step.
+`select_option` takes anything that converts to `OptionMatch`: a name or `TextMatch`, `OptionMatch::index(2)` or `OptionMatch::value("gb")`. It looks for options below the container and then in the window's overlays. iced's own `pick_list` menu reports nothing to the tree, so on a plain pick list it fails with `NoOptions` naming the gap.
 
 ```rust
 --8<-- "widget-zoo/tests/forms.rs:check"
 ```
 
+`set_value` reads the annotated range and refuses a value outside it, or off its step when the annotation has one (`.step(1.0)`). A slider that cannot take focus, such as iced's own, is dragged from its handle to the point the value maps to evenly along the track:
+
 ```rust
 --8<-- "widget-zoo/tests/forms.rs:set-value"
+```
+
+A focusable slider is moved with the keyboard instead, so it lands on the value however its steps are placed, as on a timeline that places steps by time. It is focused, then given Home or End for an end, or one arrow press at a time towards the value, read back after each press. The annotated step bounds the number of presses; without one, the distance the first press moved does. If the keys do nothing, move away from the value or pass it, the handle is dragged the rest of the way and the report carries a warning saying so.
+
+```rust
+--8<-- "widget-zoo/tests/steps.rs:stepped"
 ```
 
 The options builders are `Click`, `Hover`, `Drag` and `Type`. `Click::new()` takes `button`, `count(ClickCount::Double)`, `position` (relative to the node's top-left corner, and never moved by click separation), `modifiers(ModifierSet)`, `force` (skip every check but attached), `trial` (run the checks and the scroll, send nothing), `no_wait_after`, `timeout` and `steps`. `Hover` has `position`, `force`, `trial`, `timeout` and `steps`; `Drag` has `source_position`, `target_position`, `steps`, `modifiers`, `force` and `timeout`. `Type` has `delay` between keys, `layout` and `timeout`. `ClickCount` is `Single`, `Double` or `Triple`, and `presses()` gives 1, 2 or 3, so a count of zero or four cannot be written.
