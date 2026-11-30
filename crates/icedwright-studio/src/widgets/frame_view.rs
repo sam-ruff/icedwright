@@ -76,7 +76,7 @@ pub fn mark_colour(tokens: &Tokens, mark: Mark) -> Color {
 }
 
 impl Mark {
-    /// The iced-cube tone nearest [`mark_colour`], for outlines iced-cube draws.
+    /// The iced-cube tone nearest this mark's own colour, for outlines iced-cube draws.
     #[must_use]
     pub fn tone(self) -> iced_cube::theme::Tone {
         match self {
