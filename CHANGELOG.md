@@ -1,3 +1,20 @@
+## [0.0.5](https://github.com/sam-ruff/icedwright/compare/v0.0.4...v0.0.5) (2026-11-30)
+
+### Features
+
+* **studio:** place timeline steps by virtual time, with a ruler and hover previews ([64c0ca8](https://github.com/sam-ruff/icedwright/commit/64c0ca894b5ed6d1c42bdc5f18c22b2c7df35edb))
+
+### Bug Fixes
+
+* give must_use on accessors a reason, which old and new clippy both accept ([34fb553](https://github.com/sam-ruff/icedwright/commit/34fb553345248336553a892e868ae27c200ade71))
+* **harness:** end a wait when an app timer fires on a widget timer's instant ([45304a2](https://github.com/sam-ruff/icedwright/commit/45304a25754174f2e5bb6a941872eec629457d27))
+* **harness:** name source files with forward slashes on every platform ([1471ddb](https://github.com/sam-ruff/icedwright/commit/1471ddbcc807a1721814fdefcce02b7c692d5e2d))
+* **icedwright:** draw one random seed per test path, so a test asking twice gets the seed it printed ([a2bf2ee](https://github.com/sam-ruff/icedwright/commit/a2bf2ee93b6cda21b8fac4b3a2671ca26bfe8496))
+* **icedwright:** find the target directory in cargo's newer build directory layout ([0bece26](https://github.com/sam-ruff/icedwright/commit/0bece26c4b1bafd2e4b21fb594bff5e593d85a35))
+* **macros:** pass by-value fixtures without a clone call clippy flags on Copy types ([01076ce](https://github.com/sam-ruff/icedwright/commit/01076ce11983cade75de8f479b2bb80783632a90))
+* **probe:** give must_use on the key streams a reason ([971ca25](https://github.com/sam-ruff/icedwright/commit/971ca257d68ab477066d03c57de3a5230f1a2ca9))
+* **xtask:** read the MCP tools snapshot from a CRLF checkout ([bc78ef5](https://github.com/sam-ruff/icedwright/commit/bc78ef52a92a7e27caae0dbe95ed571f3e386fc1))
+
 ## [0.0.4](https://github.com/sam-ruff/icedwright/compare/v0.0.3...v0.0.4) (2026-11-30)
 
 ### Features
