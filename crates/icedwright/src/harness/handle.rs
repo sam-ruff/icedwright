@@ -67,6 +67,7 @@ impl<'h, P: TestProgram, R: RoleKind> Handle<'h, P, R> {
     }
 
     /// The locator.
+    #[must_use = "reading the locator has no effect on its own"]
     pub fn locator(&self) -> &Locator<R> {
         &self.locator
     }

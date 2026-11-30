@@ -46,6 +46,7 @@ impl ExpectError {
     }
 
     /// The soft failures this error carries: its bundle, or those recorded before it.
+    #[must_use = "reading the soft failures has no effect on its own"]
     pub fn soft_failures(&self) -> &[ExpectError] {
         match self {
             ExpectError::Failed { earlier, .. } => earlier,

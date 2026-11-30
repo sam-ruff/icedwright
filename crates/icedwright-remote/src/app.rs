@@ -201,7 +201,7 @@ impl AsyncRemoteApp {
     }
 
     /// Everything the probe pushes from now on.
-    #[must_use]
+    #[must_use = "notifications only arrive while the stream is kept and polled"]
     pub fn notifications(&self) -> BoxStream<'static, Notification> {
         self.session.connection.notifications()
     }
