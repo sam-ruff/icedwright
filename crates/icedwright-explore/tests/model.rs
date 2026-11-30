@@ -168,7 +168,11 @@ fn the_counter_agrees_with_its_model() {
 
 #[test]
 fn a_counter_that_disagrees_is_shrunk_to_the_shortest_disagreement() {
+    // Pinned, ignoring ICEDWRIGHT_SEED: the test needs the broken decrement to be found.
     let Err(ExploreError::Failed(failure)) = Explore::new(|| counter(Some(1)))
+        .seed(Seed::for_test(
+            "a_counter_that_disagrees_is_shrunk_to_the_shortest_disagreement",
+        ))
         .cases(64)
         .steps(1..=12)
         .against(CounterModel::default(), Driver)

@@ -52,6 +52,12 @@ impl Planted {
     }
 }
 
+/// The seed hashed from `name`, which `Explore::seed` uses whatever `ICEDWRIGHT_SEED` says,
+/// for tests whose point is that exploration finds a known fault.
+fn pinned(name: &str) -> Seed {
+    Seed::for_test(name)
+}
+
 fn planted() -> icedwright::Result<Harness<impl TestProgram<State = Planted, Message = Message>>> {
     Harness::new(
         iced::application(Planted::default, Planted::update, Planted::view).theme(Theme::Light),
@@ -60,7 +66,12 @@ fn planted() -> icedwright::Result<Harness<impl TestProgram<State = Planted, Mes
 
 #[test]
 fn exploration_finds_the_planted_panic_and_shrinks_it_to_three_steps() {
-    let Err(ExploreError::Failed(failure)) = Explore::new(planted).run() else {
+    let Err(ExploreError::Failed(failure)) = Explore::new(planted)
+        .seed(pinned(
+            "exploration_finds_the_planted_panic_and_shrinks_it_to_three_steps",
+        ))
+        .run()
+    else {
         panic!("the planted panic was not found");
     };
     assert_eq!(failure.invariant, "the program does not panic");
@@ -103,7 +114,10 @@ fn exploration_finds_the_planted_panic_and_shrinks_it_to_three_steps() {
 
 #[test]
 fn a_saved_failure_replays_from_a_regressions_file_before_any_new_case() {
-    let Err(ExploreError::Failed(found)) = Explore::new(planted).name("planted::replayed").run()
+    let Err(ExploreError::Failed(found)) = Explore::new(planted)
+        .name("planted::replayed")
+        .seed(pinned("planted::replayed"))
+        .run()
     else {
         panic!("the planted panic was not found");
     };
@@ -229,6 +243,9 @@ fn a_form_without_faults_keeps_its_invariants() {
 #[test]
 fn a_panicking_invariant_is_reported_as_that_invariant() {
     let Err(ExploreError::Failed(failure)) = Explore::new(form)
+        .seed(pinned(
+            "a_panicking_invariant_is_reported_as_that_invariant",
+        ))
         .cases(4)
         .steps(1..=3)
         .invariant("nothing ever changes", |state, _| {

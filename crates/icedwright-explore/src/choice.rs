@@ -251,7 +251,9 @@ mod tests {
 
     #[test]
     fn ordinals_shrink_to_the_smallest_value_with_the_same_remainder() {
-        let mut runner = TestRunner::new(seeded("choice::ordinals"));
+        // Pinned, ignoring ICEDWRIGHT_SEED: the test needs a failing value to be found.
+        let seed = icedwright::Seed::for_test("choice::ordinals");
+        let mut runner = TestRunner::new(seeded::config_for(seed));
         let result = runner.run(&Ordinal { below: 60_000 }, |value| {
             prop_assert_ne!(value % 3, 2);
             Ok(())
