@@ -288,7 +288,6 @@ pub(crate) fn actionable<P: TestProgram>(
     refuse: Refusal<'_>,
 ) -> Result<Ready> {
     let deadline = h.now() + plan.timeout;
-    let began = h.real_now();
     let mut attempts = 0u32;
     let mut scrolls = Vec::new();
     let mut statuses = Vec::new();
@@ -310,8 +309,7 @@ pub(crate) fn actionable<P: TestProgram>(
             }
             Err(Miss::Blocked(blocker)) => blocker,
         };
-        let give_up =
-            h.has_exited() || h.now() >= deadline || h.wait(deadline, began)?.ceiling_reached;
+        let give_up = h.has_exited() || h.now() >= deadline || h.wait(deadline)?.ceiling_reached;
         if give_up {
             let reason = ActionFailure::Timeout {
                 timeout: plan.timeout,

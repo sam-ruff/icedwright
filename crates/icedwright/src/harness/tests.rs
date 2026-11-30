@@ -349,8 +349,7 @@ fn the_longest_waits_end_at_the_horizon_instead_of_overflowing() -> Result {
     assert_eq!(log(&h), vec!["timer"]);
     assert!(waited.at > at(10));
     h.advance(VirtualDuration::MAX)?;
-    let began = h.real_now();
-    let _ = h.wait(VirtualInstant::__from_offset(VirtualDuration::MAX), began)?;
+    let _ = h.wait(VirtualInstant::__from_offset(VirtualDuration::MAX))?;
     Ok(())
 }
 
@@ -481,8 +480,7 @@ fn a_wait_does_not_end_at_a_widget_timer_that_changed_nothing() -> Result {
     let mut h = Harness::new(program(boot, Task::none))?;
     let count = redraws.load(Ordering::SeqCst);
     let deadline = at(1200);
-    let began = h.real_now();
-    let waited = h.wait(deadline, began)?;
+    let waited = h.wait(deadline)?;
     assert_eq!(
         waited.at, deadline,
         "the caret-like timers at 500 and 1000 ms were passed"
@@ -501,8 +499,7 @@ fn a_widget_timer_before_a_pending_frame_does_not_take_its_place() -> Result {
     let mut h = Harness::new(program(boot, Task::none))?;
     h.dispatch(Message::Log("changed".to_owned()))?;
     let generation = h.generation();
-    let began = h.real_now();
-    let waited = h.wait(at(40), began)?;
+    let waited = h.wait(at(40))?;
     let boundary = crate::time::next_frame_boundary(at(0), h.frame_interval());
     assert!(
         waited.at >= boundary && waited.at < at(20),
@@ -754,7 +751,7 @@ fn a_wait_on_a_silent_declared_source_ends_at_the_fixed_ceiling() -> Result {
     );
     assert_eq!(h.now(), deadline);
     let began = h.real_now();
-    let waited = h.wait(deadline, began)?;
+    let waited = h.wait(deadline)?;
     assert!(!waited.ceiling_reached);
     assert_eq!(waited.external, vec!["subscriptions".to_owned()]);
     let waited = h.wait_external(began)?;

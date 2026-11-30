@@ -1188,11 +1188,7 @@ impl<P: TestProgram> Harness<P> {
     /// change or `deadline` passes, on virtual time, whether or not external sources are
     /// declared. `external` lists the declared sources still live when it returns, which
     /// [`Harness::wait_external`] can then block on.
-    pub fn wait(
-        &mut self,
-        deadline: VirtualInstant,
-        _began: std::time::Instant,
-    ) -> Result<Waited<VirtualInstant>> {
+    pub fn wait(&mut self, deadline: VirtualInstant) -> Result<Waited<VirtualInstant>> {
         let deadline = deadline.min(VirtualClock::horizon());
         self.run_until_settled()?;
         let work_before = self.last_work_at;

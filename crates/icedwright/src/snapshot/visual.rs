@@ -515,7 +515,6 @@ fn match_image<P: TestProgram, R: RoleKind>(
     let baseline = read_baseline(&target.baseline)?;
     let timeout = options.timeout.unwrap_or(harness.default_timeout());
     let deadline = harness.now() + timeout;
-    let began = harness.real_now();
     loop {
         let shot = shoot(harness, options, element, &target.failed)?;
         let diff_options = options.diff_options(shot.mask.clone());
@@ -528,7 +527,7 @@ fn match_image<P: TestProgram, R: RoleKind>(
             verdict,
             super::baseline::Verdict::Pass | super::baseline::Verdict::New
         ) && harness.now() < deadline;
-        if retry && harness.wait(deadline, began)?.idle_since.is_none() {
+        if retry && harness.wait(deadline)?.idle_since.is_none() {
             continue;
         }
         let finish = Finish {
