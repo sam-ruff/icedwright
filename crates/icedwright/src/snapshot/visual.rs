@@ -36,8 +36,13 @@ pub(crate) enum CaretKind {
 
 /// How a focused field's caret is handled, from what the tree knows of it.
 pub(crate) fn caret_kind(node: &Node) -> CaretKind {
-    if node.props.get(CaretClock::PROP).map(String::as_str) == Some(CaretClock::Probe.as_str()) {
+    let declared = node.props.get(CaretClock::PROP).map(String::as_str);
+    if declared == Some(CaretClock::Probe.as_str()) {
         return CaretKind::VirtualClock;
+    }
+    // A component declaring iced's clock draws its caret through iced's own text widgets.
+    if declared == Some(CaretClock::Iced.as_str()) {
+        return CaretKind::Unfocus;
     }
     let built_in = matches!(
         node.kind,

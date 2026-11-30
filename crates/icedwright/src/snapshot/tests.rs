@@ -345,6 +345,10 @@ fn caret_handling_follows_what_the_tree_knows() {
     component.sources.inferred = true;
     component.sources.component = true;
     assert_eq!(caret_kind(&component), CaretKind::Unknown);
+    let mut wraps_iced = component.clone();
+    wraps_iced.kind = Kind::Component("iced_cube::input".into());
+    wraps_iced.props.insert("caret-clock".into(), "iced".into());
+    assert_eq!(caret_kind(&wraps_iced), CaretKind::Unfocus);
     let probe = tree
         .iter()
         .find(|n| n.name.as_deref() == Some("Notes"))
