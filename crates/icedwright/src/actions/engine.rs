@@ -219,7 +219,12 @@ fn probe_move<P: TestProgram>(
 ) -> Result<crate::harness::Probed> {
     let from = pointer(h, window);
     let layout = h.devices.layout.clone();
-    let mut batches = gesture_events(&Gesture::Move { to, steps }, from, &layout);
+    let mut batches = gesture_events(
+        &Gesture::Move { to, steps },
+        from,
+        h.devices.held(),
+        &layout,
+    );
     let last = batches.pop().unwrap_or_default();
     for batch in batches {
         statuses.extend(deliver(h, window, batch, true)?);

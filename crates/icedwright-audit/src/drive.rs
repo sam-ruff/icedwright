@@ -388,7 +388,8 @@ impl<P: TestProgram> AuditDriver for Harness<P> {
     fn press_tab(&mut self, window: WindowId) -> Result<(), AuditError> {
         let id = window_id(self, window)?;
         let tab = Gesture::Chord(icedwright::chord!(Tab));
-        for batch in gesture_events(&tab, None, &KeyboardLayout::uk()) {
+        let held = self.keyboard().held();
+        for batch in gesture_events(&tab, None, held, &KeyboardLayout::uk()) {
             let _ = self.send_to(id, &batch)?;
         }
         Ok(())

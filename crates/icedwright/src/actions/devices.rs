@@ -96,6 +96,7 @@ impl<P: TestProgram> Mouse<'_, P> {
                 steps,
             },
             from,
+            h.devices.held,
             &layout,
         );
         pointer::send_frames(h, window, batches)
@@ -164,10 +165,11 @@ impl<P: TestProgram> Mouse<'_, P> {
             modifiers: options.modifiers,
         };
         h.devices.hold();
+        let held = h.devices.held;
         let sent = pointer::send_click(
             h,
             window,
-            gesture_events(&gesture, from, &layout),
+            gesture_events(&gesture, from, held, &layout),
             options.count,
         );
         h.devices.release();
@@ -190,6 +192,7 @@ impl<P: TestProgram> Mouse<'_, P> {
                 delta: delta.into(),
             },
             Some(at),
+            h.devices.held,
             &layout,
         );
         pointer::send_frames(h, window, batches)
@@ -312,7 +315,12 @@ fn key_event(
     layout: &KeyboardLayout,
     down: bool,
 ) -> Option<Event> {
-    let batches = gesture_events(&Gesture::Chord(Chord::new(held, key)), None, layout);
+    let batches = gesture_events(
+        &Gesture::Chord(Chord::new(ModifierSet::NONE, key)),
+        None,
+        held,
+        layout,
+    );
     batches.into_iter().flatten().find(|event| match event {
         Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) if down => !is_modifier_key(key),
         Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) if !down => !is_modifier_key(key),
@@ -335,10 +343,10 @@ impl<P: TestProgram> Keyboard<'_, P> {
         )
     }
 
-    /// Holds a key down. A held modifier applies to later [`Keyboard::down`] and
-    /// [`Keyboard::up`] calls until it is released; [`Keyboard::press`], typing and pointer
-    /// actions send only the modifiers they name, and tell the app every modifier is up once
-    /// they finish.
+    /// Holds a key down. A held modifier stays down until [`Keyboard::up`] releases it: every
+    /// later key and pointer event carries it, [`Keyboard::press`] resolves its key with it
+    /// (Shift held makes `KeyA` type `A`), and typing reports it while still typing the text
+    /// given.
     pub fn down(&mut self, key: Keystroke) -> Result {
         let h = &mut *self.harness;
         let window = h.focused_window()?;

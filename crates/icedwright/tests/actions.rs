@@ -472,3 +472,19 @@ fn keyboard_down_holds_a_modifier_until_up() -> icedwright::Result {
     assert_eq!(ui.keyboard().held(), ModifierSet::NONE);
     Ok(())
 }
+
+#[test]
+fn a_held_modifier_applies_to_pressed_keys_and_stays_held() -> icedwright::Result {
+    let mut ui = zoo::harness(Page::Forms)?;
+    ui.get_by_role(role::TextBox).name("Title").focus()?;
+    ui.keyboard().type_text("ab")?;
+    ui.keyboard().down(keystroke!(Key(Shift)))?;
+    ui.keyboard().press(chord!(Code(KeyC)))?;
+    ui.keyboard().press(chord!(Ctrl + ArrowLeft))?;
+    ui.keyboard().press(chord!(Home))?;
+    assert_eq!(ui.keyboard().held(), ModifierSet::SHIFT);
+    ui.keyboard().up(keystroke!(Key(Shift)))?;
+    ui.keyboard().type_text("x")?;
+    assert_eq!(ui.state().title, "x");
+    Ok(())
+}
