@@ -406,7 +406,8 @@ impl<P: TestProgram> HarnessConfig<P> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HangAfter { After(std::time::Duration), Off }
+pub enum HangAfter { After(HangWindow), Off }
+pub struct HangWindow(std::time::Duration);   // never zero: from_secs(NonZeroU64), from_millis(NonZeroU64), new(Duration) -> Option
 
 #[cfg_attr(test, mockall::automock)]
 pub trait RealClock: Send + Sync {

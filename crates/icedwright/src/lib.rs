@@ -38,7 +38,8 @@ pub use actions::{
     Keyboard, KeyboardLayout, Mouse, MouseClick, OptionMatch, Type,
 };
 pub use config::{
-    Draw, EnvOverrides, HangAfter, HarnessBuilder, HarnessConfig, Platform, RealClock, SystemClock,
+    Draw, EnvOverrides, HangAfter, HangWindow, HarnessBuilder, HarnessConfig, Platform, RealClock,
+    SystemClock,
 };
 pub use effects::{
     ExternalSource, RuleId, Spawn, TaskId, TaskInfo, TaskRules, TaskState, Tasks, UntypedTaskId,

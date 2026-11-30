@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
@@ -23,14 +24,51 @@ use crate::observer::StepObserver;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HangAfter {
     /// After this long with no progress.
-    After(Duration),
+    After(HangWindow),
     /// Never; for debugger sessions.
     Off,
 }
 
 impl Default for HangAfter {
     fn default() -> Self {
-        Self::After(Duration::from_secs(120))
+        Self::After(HangWindow::DEFAULT)
+    }
+}
+
+/// A hang detector's window: a span of real time that is never zero, since a zero window would
+/// fail every step at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HangWindow(Duration);
+
+impl HangWindow {
+    /// 120 seconds.
+    pub const DEFAULT: Self = Self(Duration::from_secs(120));
+
+    /// A whole number of seconds.
+    #[must_use]
+    pub const fn from_secs(secs: NonZeroU64) -> Self {
+        Self(Duration::from_secs(secs.get()))
+    }
+
+    /// A whole number of milliseconds.
+    #[must_use]
+    pub const fn from_millis(millis: NonZeroU64) -> Self {
+        Self(Duration::from_millis(millis.get()))
+    }
+
+    /// `duration`, or `None` when it is zero.
+    #[must_use]
+    pub const fn new(duration: Duration) -> Option<Self> {
+        if duration.is_zero() {
+            return None;
+        }
+        Some(Self(duration))
+    }
+
+    /// The window as a duration.
+    #[must_use]
+    pub const fn get(self) -> Duration {
+        self.0
     }
 }
 
@@ -571,7 +609,7 @@ fn parse_hang_after(value: &str) -> Result<HangAfter, ConfigError> {
         return Ok(HangAfter::Off);
     }
     parse_duration(value)
-        .filter(|duration| !duration.is_zero())
+        .and_then(HangWindow::new)
         .map(HangAfter::After)
         .ok_or_else(|| ConfigError::invalid(WATCHDOG, value, EXPECTED))
 }
@@ -615,7 +653,7 @@ mod tests {
         assert_eq!(parsed.out_dir, Some(PathBuf::from("/tmp/out")));
         assert_eq!(
             parsed.hang_after,
-            Some(HangAfter::After(Duration::from_secs(1)))
+            Some(HangAfter::After(HangWindow::from_secs(NonZeroU64::MIN)))
         );
         assert_eq!(parsed.trace, Some(TraceMode::Always));
         assert_eq!(parsed.trace_dir, Some(PathBuf::from("/tmp/traces")));
@@ -704,11 +742,20 @@ mod tests {
         assert_eq!(parse_hang_after("off").unwrap(), HangAfter::Off);
         assert_eq!(
             parse_hang_after("250ms").unwrap(),
-            HangAfter::After(Duration::from_millis(250))
+            HangAfter::After(HangWindow::from_millis(NonZeroU64::new(250).unwrap()))
         );
         assert_eq!(
             parse_hang_after("2m").unwrap(),
-            HangAfter::After(Duration::from_secs(120))
+            HangAfter::After(HangWindow::DEFAULT)
+        );
+    }
+
+    #[test]
+    fn a_hang_window_is_never_zero() {
+        assert_eq!(HangWindow::new(Duration::ZERO), None);
+        assert_eq!(
+            HangWindow::new(Duration::from_secs(120)),
+            Some(HangWindow::DEFAULT)
         );
     }
 

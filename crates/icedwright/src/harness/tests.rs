@@ -709,7 +709,9 @@ fn a_declared_delivery_is_waited_for() -> Result {
     let (key, sender) = fed();
     let mut h = Harness::builder(fed_program(key))
         .external_source(ExternalSource::Subscriptions)
-        .hang_after(crate::config::HangAfter::After(Duration::from_secs(15)))
+        .hang_after(crate::config::HangAfter::After(
+            crate::config::HangWindow::from_secs(std::num::NonZeroU64::new(15).unwrap()),
+        ))
         .build()?;
     let thread = std::thread::spawn(move || sender.unbounded_send(7).is_ok());
     let deadline = h.now() + VirtualDuration::from_secs(5);

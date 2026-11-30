@@ -226,7 +226,7 @@ impl HangDetector {
 
     pub(crate) fn window(&self) -> Option<Duration> {
         match self.after {
-            HangAfter::After(window) => Some(window),
+            HangAfter::After(window) => Some(window.get()),
             HangAfter::Off => None,
         }
     }
@@ -477,7 +477,7 @@ mod tests {
     #[test]
     fn steady_progress_for_600_seconds_never_hangs() {
         let mut detector = HangDetector::new(
-            HangAfter::After(Duration::from_secs(120)),
+            HangAfter::default(),
             stepping_clock(Duration::from_secs(10)),
         );
         for _ in 0..30 {
@@ -493,7 +493,7 @@ mod tests {
     #[test]
     fn no_progress_for_the_window_hangs() {
         let detector = HangDetector::new(
-            HangAfter::After(Duration::from_secs(120)),
+            HangAfter::default(),
             stepping_clock(Duration::from_secs(61)),
         );
         assert!(
@@ -527,7 +527,9 @@ mod tests {
     #[test]
     fn the_ceiling_counts_from_the_start_of_the_wait_whatever_progresses() {
         let mut detector = HangDetector::new(
-            HangAfter::After(Duration::from_secs(5)),
+            HangAfter::After(crate::config::HangWindow::from_secs(
+                std::num::NonZeroU64::new(5).unwrap(),
+            )),
             stepping_clock(Duration::from_secs(1)),
         );
         let began = detector.now();
