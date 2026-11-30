@@ -32,13 +32,15 @@ pub fn load(tree: &dyn Tree) -> Result<Vec<Tool>> {
     parse(&tree.read(SOURCE)?)
 }
 
-/// Reads the tools from an insta snapshot of the `tools/list` result.
+/// Reads the tools from an insta snapshot of the `tools/list` result, with either line ending,
+/// since a Windows checkout may turn every `\n` into `\r\n`.
 pub fn parse(snapshot: &str) -> Result<Vec<Tool>> {
     let problem = |what: &str| Error::new(format!("{SOURCE}: {what}"));
+    let snapshot = snapshot.replace("\r\n", "\n");
     let body = snapshot
         .strip_prefix("---\n")
         .and_then(|rest| rest.split_once("\n---\n"))
-        .map_or(snapshot, |(_, body)| body);
+        .map_or(snapshot.as_str(), |(_, body)| body);
     let list: Value = serde_json::from_str(body).map_err(|e| problem(&e.to_string()))?;
     let tools = list
         .get("tools")
@@ -273,6 +275,12 @@ expression: list()
              | `modifiers` | list of string | | |\n\
              \n### `close`\n\nClose it.\n\nIt takes no arguments.\n"
         );
+    }
+
+    #[test]
+    fn a_snapshot_checked_out_with_crlf_reads_the_same() {
+        let crlf = SNAPSHOT.replace('\n', "\r\n");
+        assert_eq!(parse(&crlf).unwrap(), parse(SNAPSHOT).unwrap());
     }
 
     #[test]
