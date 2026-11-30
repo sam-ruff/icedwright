@@ -19,6 +19,7 @@ use icedwright::prelude::*;
 use icedwright::snapshot::review::{PendingRecord, PendingSnapshot};
 use icedwright_studio::model::TraceModel;
 use icedwright_studio::review::{Pending, ReviewEntry};
+use icedwright_studio::viewer::StepTimes;
 use icedwright_studio::{Appearance, FrameImage, Message, StartMode, Studio};
 use icedwright_trace::{TraceConfig, TraceMode};
 use todo::Ids;
@@ -273,11 +274,13 @@ fn main() -> icedwright::Result {
 
     let mut scrub = Row::new("Scrub the timeline");
     let last = ui.state().trace().steps().len().saturating_sub(1);
+    let places = StepTimes::of(ui.state().trace().steps(), false).places();
     for index in [last / 2, last / 4, last, 3, last / 3, (2 * last) / 3] {
+        let place = places.get(index).copied().unwrap_or_default();
         measure(&mut scrub, &mut ui, |ui| {
             ui.get_by_role(role::Slider)
                 .name("Timeline")
-                .set_value(index as f64)
+                .set_value(f64::from(place))
                 .map(|_| ())
         })?;
     }

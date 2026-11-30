@@ -4,10 +4,12 @@
 //! behave the same and are tested without a window.
 
 use std::sync::Arc;
+use std::time::Duration;
 
+use iced_cube::data::timeline::{self, Timing};
 use iced_cube::layout::split_pane::{self, Extent};
 use icedwright_semantics::{NodeId, SemanticTree};
-use icedwright_types::Point;
+use icedwright_types::{Point, VirtualDuration};
 
 use crate::frame::FrameImage;
 use crate::inspect::{self, Picked, Query};
@@ -170,8 +172,10 @@ pub enum ViewerMessage {
     Last,
     /// The next failing step after the selected one, wrapping round.
     NextFailure,
-    /// The filmstrip's pointer is over a step, or left it.
+    /// The pointer is over a step's thumbnail or row, or left it.
     Preview(Option<usize>),
+    /// The pointer is over a step on the timeline, or left it.
+    TimelineHover(Option<usize>),
     /// A snapshot tab was chosen.
     Snapshot(SnapshotTab),
     /// A detail tab was chosen.
@@ -218,8 +222,13 @@ pub const ZOOM_RANGE: (f32, f32) = (0.25, 8.0);
 pub struct Viewer {
     /// The selected step.
     pub selected: usize,
-    /// The step the filmstrip's pointer is over, shown in the snapshot while it stays.
+    /// The step whose thumbnail or row the pointer is over, shown in the snapshot while it
+    /// stays.
     pub preview: Option<usize>,
+    /// The step the pointer is over on the timeline. It is kept apart from `preview` because
+    /// moving from the timeline to a thumbnail reports the thumbnail before the timeline says
+    /// the pointer left.
+    pub timeline_hover: Option<usize>,
     /// The snapshot tab.
     pub snapshot: SnapshotTab,
     /// The detail tab.
@@ -257,6 +266,7 @@ impl Default for Viewer {
         Self {
             selected: 0,
             preview: None,
+            timeline_hover: None,
             snapshot: SnapshotTab::After,
             tab: DetailTab::Call,
             picking: false,
@@ -303,10 +313,16 @@ pub struct Shown<'a> {
 pub const NO_CHANGE: &str = "No visual change in this step";
 
 impl Viewer {
+    /// The step the pointer previews, over a thumbnail, a row or the timeline.
+    #[must_use]
+    pub fn previewed(&self) -> Option<usize> {
+        self.preview.or(self.timeline_hover)
+    }
+
     /// The step the snapshot shows: the previewed one while the filmstrip is hovered.
     #[must_use]
     pub fn shown_index(&self) -> usize {
-        self.preview.unwrap_or(self.selected)
+        self.previewed().unwrap_or(self.selected)
     }
 
     /// The frames, tree and marker the snapshot pane draws for `steps`.
@@ -317,7 +333,7 @@ impl Viewer {
             return Shown::default();
         };
         let number = index + 1;
-        let previewing = if self.preview.is_some_and(|p| p != self.selected) {
+        let previewing = if self.previewed().is_some_and(|p| p != self.selected) {
             "Preview: "
         } else {
             ""
@@ -451,6 +467,7 @@ impl Viewer {
     pub fn select(&mut self, index: usize, count: usize) {
         self.selected = index.min(count.saturating_sub(1));
         self.preview = None;
+        self.timeline_hover = None;
         self.hovered = None;
         self.picked = None;
     }
@@ -489,6 +506,9 @@ impl Viewer {
                 }
             }
             ViewerMessage::Preview(index) => self.preview = index.filter(|i| *i < count),
+            ViewerMessage::TimelineHover(index) => {
+                self.timeline_hover = index.filter(|i| *i < count);
+            }
             ViewerMessage::Snapshot(tab) => self.snapshot = tab,
             ViewerMessage::Tab(tab) => {
                 self.tab = tab;
@@ -563,6 +583,96 @@ impl Viewer {
     }
 }
 
+/// Gaps between steps longer than this many times the median gap count as idle.
+const IDLE_FACTOR: u32 = 10;
+/// No gap shorter than this counts as idle.
+const IDLE_FLOOR: Duration = Duration::from_millis(250);
+
+/// When a trace's steps happened in virtual time, as the timeline places them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepTimes {
+    /// When each step began, then, while a test is paused, the end of the last step for the
+    /// step it waits before.
+    pub times: Vec<Duration>,
+    /// When the last step ended.
+    pub end: Duration,
+    /// Gaps longer than this are drawn this long, with a break in the track.
+    pub idle: Duration,
+}
+
+impl StepTimes {
+    /// The times of `steps`, with the step a paused test waits before after them when `next`.
+    #[must_use]
+    pub fn of(steps: &[StepModel], next: bool) -> Self {
+        let mut times: Vec<Duration> = steps
+            .iter()
+            .map(|step| step.step.virtual_start.as_std())
+            .collect();
+        let end = steps
+            .last()
+            .map_or(Duration::ZERO, |step| step.step.virtual_end.as_std());
+        if next {
+            times.push(end);
+        }
+        let idle = idle_gap(&times, end);
+        Self { times, end, idle }
+    }
+
+    /// Whether any virtual time passes over the steps. When none does, the timeline spaces
+    /// them evenly and numbers them on its ruler.
+    #[must_use]
+    pub fn moves(&self) -> bool {
+        self.times.first().is_some_and(|first| self.end > *first)
+    }
+
+    /// Where the timeline places the steps by time, worked out as it does, when time moves.
+    #[must_use]
+    pub fn timing(&self) -> Option<Timing> {
+        self.moves()
+            .then(|| Timing::new(&self.times, Some(self.end), Some(self.idle)))
+    }
+
+    /// Where each step's tick sits along the timeline, 0 to 1.
+    #[must_use]
+    pub fn places(&self) -> Vec<f32> {
+        match self.timing() {
+            Some(timing) => timing.positions().to_vec(),
+            None => even_places(self.times.len()),
+        }
+    }
+}
+
+/// Where `count` evenly spaced ticks sit along the timeline, 0 to 1.
+#[must_use]
+pub fn even_places(count: usize) -> Vec<f32> {
+    (0..count)
+        .map(|index| timeline::position_of(index, 1.0, count))
+        .collect()
+}
+
+/// How long a gap between steps at `times`, running on to `end`, must be to count as idle:
+/// ten times the median of the gaps in which time passed, and at least a quarter of a second.
+/// A run that waits once for minutes then keeps its busy stretches readable.
+#[must_use]
+pub fn idle_gap(times: &[Duration], end: Duration) -> Duration {
+    let after = times.iter().skip(1).chain(std::iter::once(&end));
+    let mut gaps: Vec<Duration> = times
+        .iter()
+        .zip(after)
+        .map(|(from, to)| to.saturating_sub(*from))
+        .filter(|gap| !gap.is_zero())
+        .collect();
+    gaps.sort_unstable();
+    let median = gaps.get(gaps.len() / 2).copied().unwrap_or_default();
+    (median * IDLE_FACTOR).max(IDLE_FLOOR)
+}
+
+/// A time on the timeline's ruler, read as the step list reads it.
+#[must_use]
+pub fn ruler_label(time: Duration) -> String {
+    crate::export::duration(VirtualDuration::from(time))
+}
+
 /// A canonical locator as a `sel!` call the recorder would write.
 #[must_use]
 pub fn sel_code(locator: &str) -> String {
@@ -574,6 +684,106 @@ mod tests {
     use super::*;
     use crate::error::StudioError;
     use crate::model::TraceModel;
+
+    fn ms(millis: u64) -> Duration {
+        Duration::from_millis(millis)
+    }
+
+    #[test]
+    fn steps_take_their_start_times_and_the_next_step_the_last_ones_end() -> Result<(), StudioError>
+    {
+        let steps = TraceModel::load(crate::fixture::trace_bytes()?)?.steps;
+        let starts: Vec<Duration> = steps
+            .iter()
+            .map(|s| s.step.virtual_start.as_std())
+            .collect();
+        let end = steps
+            .last()
+            .map(|s| s.step.virtual_end.as_std())
+            .unwrap_or_default();
+        let times = StepTimes::of(&steps, false);
+        assert_eq!(times.times, starts);
+        assert_eq!(times.end, end);
+        let paused = StepTimes::of(&steps, true);
+        assert_eq!(paused.times.len(), steps.len() + 1);
+        assert_eq!(paused.times.last(), Some(&end));
+        assert!(paused.moves());
+        let places = paused.places();
+        assert_eq!(places.len(), steps.len() + 1);
+        assert!(places.windows(2).all(|w| w[0] < w[1]), "{places:?}");
+        assert_eq!(StepTimes::of(&[], true).times, [Duration::ZERO]);
+        Ok(())
+    }
+
+    #[test]
+    fn steps_where_no_time_passes_sit_evenly() -> Result<(), StudioError> {
+        let mut steps = TraceModel::load(crate::fixture::trace_bytes()?)?.steps;
+        for step in &mut steps {
+            step.step.virtual_start = VirtualDuration::ZERO;
+            step.step.virtual_end = VirtualDuration::ZERO;
+        }
+        let times = StepTimes::of(&steps, true);
+        assert!(!times.moves());
+        assert_eq!(times.timing(), None);
+        let places = times.places();
+        assert_eq!(places.len(), steps.len() + 1);
+        assert_eq!(places.first(), Some(&0.0));
+        assert_eq!(places.last(), Some(&1.0));
+        Ok(())
+    }
+
+    #[test]
+    fn a_long_wait_among_quick_steps_is_drawn_short_with_a_break() {
+        let times = [ms(0), ms(16), ms(32), ms(5_032)];
+        let idle = idle_gap(&times, ms(5_048));
+        assert_eq!(idle, IDLE_FLOOR, "ten times 16 ms is under the floor");
+        let timing = Timing::new(&times, Some(ms(5_048)), Some(idle));
+        assert_eq!(timing.breaks().len(), 1);
+        assert_eq!(
+            timing.breaks().first().map(|b| b.hidden),
+            Some(ms(5_000) - idle)
+        );
+    }
+
+    #[test]
+    fn steady_gaps_are_never_idle_and_slow_runs_raise_the_bar() {
+        let steady = [ms(0), ms(1_000), ms(2_000), ms(3_000)];
+        let idle = idle_gap(&steady, ms(4_000));
+        assert_eq!(idle, ms(10_000));
+        assert!(
+            Timing::new(&steady, Some(ms(4_000)), Some(idle))
+                .breaks()
+                .is_empty()
+        );
+        assert_eq!(idle_gap(&[ms(0), ms(0)], ms(0)), IDLE_FLOOR);
+        assert_eq!(idle_gap(&[], Duration::ZERO), IDLE_FLOOR);
+    }
+
+    #[test]
+    fn the_ruler_reads_times_as_the_step_list_does() {
+        assert_eq!(ruler_label(ms(250)), "250 ms");
+        assert_eq!(ruler_label(ms(12_500)), "12.5 s");
+    }
+
+    #[test]
+    fn the_timeline_previews_until_a_thumbnail_or_row_takes_over() -> Result<(), StudioError> {
+        let steps = TraceModel::load(crate::fixture::trace_bytes()?)?.steps;
+        let mut viewer = Viewer::default();
+        viewer.update(ViewerMessage::TimelineHover(Some(1)), &steps);
+        assert_eq!(viewer.shown_index(), 1);
+        // Moving from the timeline to a thumbnail reports the thumbnail first.
+        viewer.update(ViewerMessage::Preview(Some(2)), &steps);
+        viewer.update(ViewerMessage::TimelineHover(None), &steps);
+        assert_eq!(viewer.shown_index(), 2);
+        viewer.update(ViewerMessage::Preview(None), &steps);
+        assert_eq!(viewer.previewed(), None);
+        viewer.update(ViewerMessage::TimelineHover(Some(9)), &steps);
+        assert_eq!(viewer.previewed(), None, "past the last step");
+        viewer.update(ViewerMessage::TimelineHover(Some(1)), &steps);
+        viewer.update(ViewerMessage::Select(2), &steps);
+        assert_eq!(viewer.previewed(), None, "selecting ends the preview");
+        Ok(())
+    }
 
     #[test]
     fn the_compare_keeps_its_mode_and_divider_across_steps() -> Result<(), StudioError> {

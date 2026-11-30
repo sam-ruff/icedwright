@@ -22,7 +22,7 @@ os-keyboard = ["remote", "icedwright-probe/os-keyboard"]
 
 [dependencies]
 iced = { version = "0.14.0", default-features = false, features = ["advanced", "tiny-skia", "tokio", "x11", "wayland"] }
-iced-cube = { version = "0.0.18", default-features = false, features = ["dropdown-menu", "tokio"] }
+iced-cube = { version = "0.0.23", default-features = false, features = ["dropdown-menu", "tokio"] }
 icedwright-probe.workspace = true
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["net", "io-util", "rt"] }

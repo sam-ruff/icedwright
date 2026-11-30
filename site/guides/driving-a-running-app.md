@@ -83,13 +83,13 @@ A test that drives a harness and a remote app together can return `icedwright::R
 
 `icedwright_probe::remote::synthetic_keys()` is a stream of every key press, release and modifier change a client sends through a window, each after the widgets had it and with the status they gave it. Its items are `subscription::Event::Interaction`s, the same type a subscription recipe reads from its `EventStream`, so a shortcut subscription can merge it into the stream it already reads. Batch `Subscription::run(synthetic_keys)` beside an app's own subscriptions for a plain subscription of the same events. Outside a remote session it yields nothing, and keys sent through the OS keyboard are not repeated in it.
 
-`remote-demo` merges it into iced-cube's shortcut handling, feeding it through iced-cube's `keys::Tracker` so a remote Ctrl+K arrives as the `keys::Event` that `keys::subscription()` would give:
+iced-cube apps need no code for this. iced-cube's `icedwright-remote` feature (`cube-keys` on the [Status](../status.md) page) merges the stream inside `keys::subscription()`, ahead of the tracker that turns raw events into shortcuts, so a remote Ctrl+K arrives as the same `keys::Event` a real one would. From iced-cube 0.0.22 its `icedwright` and `icedwright-remote` features depend only on the probe line, so they work with any icedwright release. Only its `icedwright-locators` feature, which adds the component locators in `iced_cube::testing`, pins a matching `icedwright-locator`.
+
+`remote-demo` does the same merge by hand, feeding the stream through iced-cube's `keys::Tracker`. It lives in icedwright's workspace, where turning on `icedwright-remote` in one example would turn iced-cube's `icedwright` feature on for every crate in an `--all-features` build:
 
 ```rust
 --8<-- "remote-demo/src/lib.rs:synthetic-keys"
 ```
-
-iced-cube apps do not need these lines: from iced-cube 0.0.20, its `icedwright-remote` feature (`cube-keys` on the [Status](../status.md) page) does the same inside `keys::subscription()`. The demo keeps its own copy because it builds inside this workspace, where iced-cube's exact pins on icedwright crates would not match.
 
 ## The OS keyboard
 

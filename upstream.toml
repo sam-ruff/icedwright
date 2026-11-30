@@ -98,8 +98,8 @@ title = "timeline and image_compare components"
 repository = "iced-cube"
 upstream = "https://github.com/sam-ruff/iced-cube/pull/18"
 state = "released"
-before = "The studio draws its own filmstrip and image compare with iced-cube's tokens."
-after = "The studio uses iced-cube's components."
+before = "The studio draws its own timeline, time ruler and image compare with iced-cube's tokens."
+after = "The studio uses iced-cube's timeline, placed by virtual time with a ruler and hover previews, and its image compare."
 
 [[change]]
 id = "button-focus"

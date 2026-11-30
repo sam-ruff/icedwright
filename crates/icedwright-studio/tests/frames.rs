@@ -17,11 +17,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use iced_cube::data::timeline::position_of;
 use icedwright::prelude::*;
 use icedwright::units::{Logical, Point, Rect, Size};
 use icedwright_semantics::{diff, yaml};
-use icedwright_studio::viewer::{DetailTab, NO_CHANGE, SnapshotTab, ViewerMessage};
+use icedwright_studio::viewer::{DetailTab, NO_CHANGE, SnapshotTab, StepTimes, ViewerMessage};
 use icedwright_studio::{FrameImage, Message, StartMode, Studio};
 use icedwright_trace::{BlobHash, TraceReader};
 
@@ -29,7 +28,7 @@ use icedwright_trace::{BlobHash, TraceReader};
 const CHUNK: usize = 6;
 
 /// A small window, so each step renders quickly.
-const WINDOW: Size = Size::new(960.0, 640.0);
+const WINDOW: Size = Size::new(960.0, 680.0);
 
 /// A traced session and how many different frames it must draw, so a walk can tell its
 /// steps apart.
@@ -389,14 +388,13 @@ fn filmstrip(bytes: Vec<u8>, expected: &Recorded, range: Range<usize>) -> icedwr
         .node()
         .map(|n| n.bounds)
         .ok_or_else(|| other("no timeline".to_owned()))?;
-    let count = ui.state().trace().steps().len();
-    let spacing = if count < 2 {
-        track.width
-    } else {
-        track.width / (count - 1) as f32
-    };
+    let places = StepTimes::of(ui.state().trace().steps(), false).places();
     for index in range.rev() {
-        let centre = position_of(index, track.width, count).clamp(0.5, track.width - 0.5);
+        let place = places.get(index).copied().unwrap_or_default();
+        let neighbour = |other: Option<&f32>| other.map_or(1.0, |p| (p - place).abs());
+        let spacing = track.width
+            * neighbour(places.get(index.wrapping_sub(1))).min(neighbour(places.get(index + 1)));
+        let centre = (track.width * place).clamp(0.5, track.width - 0.5);
         click_tick(&mut ui, centre, spacing, track)?;
         check_frames(&ui, expected, index, "filmstrip");
         expect(
