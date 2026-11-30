@@ -11,7 +11,7 @@ description: cargo icedwright subcommands for traces, test runs, snapshot review
 cargo install icedwright-cli
 ```
 
-Every command that reads test output looks in `ICEDWRIGHT_OUT_DIR` when it is set and otherwise in `target/icedwright/`, the directory the harness writes to. `--out-dir` overrides both.
+Every command that reads test output looks in `ICEDWRIGHT_OUT_DIR` when it is set and otherwise in `icedwright/` under the target directory, the directory the harness writes to. The target directory is `CARGO_TARGET_DIR`, else the one `cargo metadata` reports, which follows `build.target-dir`, else `target`; an empty variable counts as unset. `--out-dir` overrides all of them. `icedwright-studio` finds its defaults the same way.
 
 The commands that read something print short plain text by default and a JSON report with `--json`, so a person and an agent get the same facts. The text and the JSON come from one report, built from the same `icedwright-insight` model studio draws, so neither says something the other does not. Each JSON report is one object whose `schema` field names it and its version, such as `"icedwright/trace-show/1"`; a field is only ever added within a version, and a change that removes or changes one bumps it. Times are virtual milliseconds from boot (`*_ms`), bounds are logical pixels as `{"x", "y", "width", "height"}`, and steps are numbered from 1, as studio numbers them.
 

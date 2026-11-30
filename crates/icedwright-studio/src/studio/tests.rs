@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use futures::StreamExt as _;
 use iced::keyboard::key::Named;
+use icedwright_insight::out_dir::OutDirs;
 use mockall::predicate::eq;
 
 use super::*;
@@ -67,6 +68,10 @@ impl Mocks {
             desktop: Arc::new(self.desktop),
             runner: Arc::new(self.runner),
             watcher: Arc::new(self.watcher),
+            dirs: OutDirs {
+                out: PathBuf::from("out"),
+                traces: PathBuf::from("out/traces"),
+            },
         };
         Studio::new(services, start, Appearance::Light).0
     }

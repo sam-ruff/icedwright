@@ -8,6 +8,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
+use icedwright_insight::out_dir::{OutDirs, SystemCargo, SystemEnv};
 use icedwright_protocol::WireEvent;
 use icedwright_remote::{AsyncRemoteApp, RemoteConfig};
 use icedwright_semantics::SemanticTree;
@@ -378,6 +379,8 @@ pub struct Services {
     pub runner: Arc<dyn TestRunner>,
     /// Changes to the workspace's sources, for watch mode.
     pub watcher: Arc<dyn SourceWatcher>,
+    /// Where tests write and traces go, resolved once at start.
+    pub dirs: OutDirs,
 }
 
 impl fmt::Debug for Services {
@@ -388,12 +391,13 @@ impl fmt::Debug for Services {
 
 impl Services {
     /// The real file system, the probe's socket endpoint, the headed socket under
-    /// `$XDG_RUNTIME_DIR/icedwright/`, and pending snapshots under the harness's output
-    /// directory.
+    /// `$XDG_RUNTIME_DIR/icedwright/`, and pending snapshots, exports and traces under the
+    /// output directory `cargo icedwright` uses, which may run `cargo metadata` once here.
     #[must_use]
     pub fn real(runtime_dir: Option<PathBuf>) -> Self {
         let dir = runtime_dir.clone().map(|d| d.join("icedwright"));
         let workspace = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let dirs = OutDirs::resolve(&SystemEnv, &SystemCargo::new(&SystemEnv));
         Self {
             desktop: Arc::new(PortalDesktop),
             runner: Arc::new(NextestRunner::new(workspace.clone(), runtime_dir)),
@@ -406,23 +410,12 @@ impl Services {
             headed: Arc::new(SocketHeadedListener::new(
                 dir.map(|d| d.join(crate::headed::SOCKET)),
             )),
-            snapshots: Arc::new(FsSnapshots::from_env()),
+            snapshots: Arc::new(FsSnapshots::from_env(dirs.out.clone())),
             coverage: Arc::new(FsCoverage),
-            exports: Arc::new(FsExports::new(out_dir(|name| std::env::var_os(name)))),
+            exports: Arc::new(FsExports::new(dirs.out.clone())),
+            dirs,
         }
     }
-}
-
-/// Where tests write: `ICEDWRIGHT_OUT_DIR`, else `icedwright` under `CARGO_TARGET_DIR`, else
-/// `target/icedwright`, as `cargo icedwright` reads it. Empty variables count as unset.
-fn out_dir(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
-    let set = |name: &str| var(name).filter(|value| !value.is_empty());
-    if let Some(dir) = set("ICEDWRIGHT_OUT_DIR") {
-        return PathBuf::from(dir);
-    }
-    set("CARGO_TARGET_DIR")
-        .map_or_else(|| PathBuf::from("target"), PathBuf::from)
-        .join("icedwright")
 }
 
 /// Reads traces from disk.
@@ -630,33 +623,6 @@ impl HeadedListener for NoHeaded {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_output_directory_follows_the_order_cargo_icedwright_uses() {
-        let env = |vars: &'static [(&'static str, &'static str)]| {
-            move |name: &str| {
-                vars.iter()
-                    .find(|(k, _)| *k == name)
-                    .map(|(_, v)| std::ffi::OsString::from(v))
-            }
-        };
-        assert_eq!(out_dir(env(&[])), PathBuf::from("target/icedwright"));
-        assert_eq!(
-            out_dir(env(&[("CARGO_TARGET_DIR", "/build")])),
-            PathBuf::from("/build/icedwright")
-        );
-        assert_eq!(
-            out_dir(env(&[
-                ("CARGO_TARGET_DIR", "/build"),
-                ("ICEDWRIGHT_OUT_DIR", "/out")
-            ])),
-            PathBuf::from("/out")
-        );
-        assert_eq!(
-            out_dir(env(&[("ICEDWRIGHT_OUT_DIR", "")])),
-            PathBuf::from("target/icedwright")
-        );
-    }
 
     #[test]
     fn the_only_app_socket_is_picked() -> Result<(), StudioError> {

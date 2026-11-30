@@ -710,8 +710,9 @@ impl Studio {
 
     pub(crate) fn coverage_page(&self, width: f32) -> Page<'_> {
         let coverage = &self.coverage;
+        let merged = self.services.dirs.out.join("coverage-merged.json");
         let path = semantic(
-            input("target/icedwright/coverage-merged.json", &coverage.path)
+            input(&merged.display().to_string(), &coverage.path)
                 .on_input(Message::CoveragePathChanged)
                 .on_submit(Message::OpenCoverage),
         )

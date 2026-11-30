@@ -94,14 +94,11 @@ impl FsSnapshots {
         }
     }
 
-    /// The output directory and `CI` from the environment, as the harness reads them, and
-    /// `insta` snapshots under the current directory.
+    /// Reads `<out_dir>/snapshots-failed` by default, with `CI` from the environment as the
+    /// harness reads it, and `insta` snapshots under the current directory.
     #[must_use]
-    pub fn from_env() -> Self {
-        let (out_dir, ci) = match icedwright::snapshot::SnapshotEnv::current() {
-            Ok(env) => (env.out_dir, env.ci),
-            Err(_) => (PathBuf::from("target/icedwright"), false),
-        };
+    pub fn from_env(out_dir: PathBuf) -> Self {
+        let ci = icedwright::snapshot::SnapshotEnv::current().is_ok_and(|env| env.ci);
         Self::new(out_dir, PathBuf::from("."), ci)
     }
 }

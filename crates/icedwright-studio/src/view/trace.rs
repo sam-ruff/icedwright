@@ -189,10 +189,11 @@ impl Studio {
                 .role(role::Heading)
                 .name("Open a trace")
                 .level(2),
-                text(
-                    "A failing test leaves an .iwtrace file under target/icedwright/traces. \
-                     Open one, or drop it on the window, to step through what the test did."
-                )
+                text(format!(
+                    "A failing test leaves an .iwtrace file under {}. \
+                     Open one, or drop it on the window, to step through what the test did.",
+                    self.traces_dir().display()
+                ))
                 .size(size::BODY)
                 .style(style::muted),
                 row![pick].spacing(space::SM),
@@ -231,7 +232,10 @@ impl Studio {
         if recent.is_empty() {
             return column![
                 heading,
-                parts::quiet("No traces under target/icedwright/traces yet.")
+                parts::quiet(format!(
+                    "No traces under {} yet.",
+                    self.traces_dir().display()
+                ))
             ]
             .spacing(space::SM)
             .into();

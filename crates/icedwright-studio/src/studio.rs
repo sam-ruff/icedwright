@@ -1,7 +1,7 @@
 //! Studio's state, messages and update.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -897,12 +897,15 @@ impl Studio {
     }
 
     /// Where traces are written, which the trace page lists and the file dialog opens at.
-    fn traces_dir(&self) -> PathBuf {
-        self.services.exports.root().join("traces")
+    pub(crate) fn traces_dir(&self) -> &Path {
+        &self.services.dirs.traces
     }
 
     fn find_traces(&mut self) -> Task<Message> {
-        let found = self.services.traces.discover(self.traces_dir());
+        let found = self
+            .services
+            .traces
+            .discover(self.traces_dir().to_path_buf());
         Task::future(found).map(Message::TracesFound)
     }
 
@@ -1634,7 +1637,7 @@ impl Studio {
                     .path
                     .as_ref()
                     .and_then(|p| p.parent().map(PathBuf::from))
-                    .unwrap_or_else(|| self.traces_dir());
+                    .unwrap_or_else(|| self.traces_dir().to_path_buf());
                 Task::future(self.services.desktop.pick_trace(dir)).map(Message::TracePicked)
             }
             Message::TracePicked(Ok(Some(path))) | Message::OpenPath(path) => {

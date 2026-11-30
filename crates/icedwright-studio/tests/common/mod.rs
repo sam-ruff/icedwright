@@ -12,6 +12,7 @@ use futures::{FutureExt as _, StreamExt as _};
 use icedwright::EnvOverrides;
 use icedwright::prelude::*;
 use icedwright::units::Size;
+use icedwright_insight::out_dir::OutDirs;
 use icedwright_semantics::SemanticTree;
 use icedwright_studio::coverage::FsCoverage;
 use icedwright_studio::headed::{ConnectionId, HeadedEvent, HeadedListener, HeadedReply};
@@ -499,6 +500,10 @@ pub fn services_with(
         desktop: Arc::new(FakeDesktop::default()),
         runner: Arc::new(FakeRunner::default()),
         watcher: Arc::new(StillSources),
+        dirs: OutDirs {
+            out: PathBuf::from("target/icedwright"),
+            traces: PathBuf::from("target/icedwright/traces"),
+        },
     }
 }
 

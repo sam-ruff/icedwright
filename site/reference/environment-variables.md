@@ -20,9 +20,9 @@ An `ICEDWRIGHT_` variable the harness does not know is ignored and recorded as a
 <!-- generated:env:start -->
 | Variable | Values | Default | Read by | What it does |
 |---|---|---|---|---|
-| `ICEDWRIGHT_OUT_DIR` | a directory path | `target/icedwright` | `icedwright`, `icedwright-cli`, `icedwright-studio`, `icedwright-trace` | Everything icedwright writes goes under it, in `traces/`, `snapshots-failed/` and `coverage/`. A relative path under `target/` follows `CARGO_TARGET_DIR`. |
+| `ICEDWRIGHT_OUT_DIR` | a directory path | `icedwright` under the target directory | `icedwright`, `icedwright-insight`, `icedwright-trace` | Everything icedwright writes goes under it, in `traces/`, `snapshots-failed/` and `coverage/`. Empty counts as unset. A relative path under `target/` follows `CARGO_TARGET_DIR`. |
 | `ICEDWRIGHT_TRACE` | `off`, `on-failure`, `always` | `on-failure` | `icedwright`, `icedwright-cli`, `icedwright-trace` | When a test writes its `.iwtrace` file. |
-| `ICEDWRIGHT_TRACE_DIR` | a directory path | `<out>/traces` | `icedwright`, `icedwright-cli` | Where trace files go instead, one directory per module path. |
+| `ICEDWRIGHT_TRACE_DIR` | a directory path | `<out>/traces` | `icedwright`, `icedwright-insight` | Where trace files go instead, one directory per module path. |
 | `ICEDWRIGHT_TRACE_MAX_MB` | a whole number of MiB above zero | `64` | `icedwright`, `icedwright-trace` | The largest a trace may be; frames are dropped to fit. |
 | `ICEDWRIGHT_WATCHDOG` | a duration such as `500ms`, `120s` or `2m`, or `off` | `120s` | `icedwright` | How long nothing may progress, in real time, before a step fails as hung. `off` is for debugger sessions. |
 | `ICEDWRIGHT_SCREENSHOTS` | `off` | on | `icedwright` | `off` stops the screenshot a failing expectation writes beside its trace. |
@@ -42,4 +42,4 @@ An `ICEDWRIGHT_` variable the harness does not know is ignored and recorded as a
 
 ## Other variables icedwright reads
 
-`CI`, when set to anything but empty, `0` or `false`, makes visual snapshots write nothing next to the source and makes `cargo icedwright review` refuse to accept baselines. `NEXTEST=1` with `NEXTEST_EXECUTION_MODE=process-per-test`, which cargo-nextest sets in its default mode, is how a visual snapshot knows it has a process to itself; [Running in CI](../guides/running-in-ci.md) says why that matters. `CARGO_TARGET_DIR` decides where `target/icedwright` resolves to. When it is unset, tests write under the target directory their binary was built into, and `cargo icedwright` asks `cargo metadata` for it, so a `build.target-dir` in `.cargo/config.toml` is followed by both.
+`CI`, when set to anything but empty, `0` or `false`, makes visual snapshots write nothing next to the source and makes `cargo icedwright review` refuse to accept baselines. `NEXTEST=1` with `NEXTEST_EXECUTION_MODE=process-per-test`, which cargo-nextest sets in its default mode, is how a visual snapshot knows it has a process to itself; [Running in CI](../guides/running-in-ci.md) says why that matters. `CARGO_TARGET_DIR` decides where `target/icedwright` resolves to. When it is unset or empty, tests write under the target directory their binary was built into, and `cargo icedwright` and `icedwright-studio` ask `cargo metadata` for it, falling back to `target` when cargo cannot say, so a `build.target-dir` in `.cargo/config.toml` is followed by all three. Studio asks once, when it starts.
