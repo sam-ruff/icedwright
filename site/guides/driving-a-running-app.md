@@ -89,7 +89,7 @@ A test that drives a harness and a remote app together can return `icedwright::R
 --8<-- "remote-demo/src/lib.rs:synthetic-keys"
 ```
 
-iced-cube's planned `icedwright-remote` feature (`cube-keys` on the [Status](../status.md) page) does the same inside `keys::subscription()`, so iced-cube apps will not need these lines.
+iced-cube apps do not need these lines: from iced-cube 0.0.20, its `icedwright-remote` feature (`cube-keys` on the [Status](../status.md) page) does the same inside `keys::subscription()`. The demo keeps its own copy because it builds inside this workspace, where iced-cube's exact pins on icedwright crates would not match.
 
 ## The OS keyboard
 

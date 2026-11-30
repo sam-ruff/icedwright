@@ -735,7 +735,7 @@ The probe's `remote` feature:
 
 - With one item the list and the item have the same bounds; `stack-annotations` keeps annotations with different roles apart, so the `listitem` exists without any layout change.
 - Its main calls `attach(app).resolvable::<Load>().run()`, so clients can resolve `load`, whose name is `remote_demo::gate::Load`. The `os-keyboard` feature builds it with the probe's.
-- The dropdown items are iced-cube's, which carry no annotations, so tests click them by text. The shortcut is Ctrl+K and adds "Shortcut"; one test sends it through the OS keyboard on X11 and expects the refusal on Wayland. Under its `remote` feature the demo also merges `synthetic_keys()` through iced-cube's `keys::Tracker`, a stand-in for `cube-keys` that goes once iced-cube ships it, and a second test sends Ctrl+K through the window root on either display server and expects the item.
+- The dropdown items are iced-cube's, which carry no annotations, so tests click them by text. The shortcut is Ctrl+K and adds "Shortcut"; one test sends it through the OS keyboard on X11 and expects the refusal on Wayland. Under its `remote` feature the demo also merges `synthetic_keys()` through iced-cube's `keys::Tracker`, the same merge `cube-keys` does inside iced-cube, kept here because iced-cube's exact pins on this workspace's crates would not match inside it, and a second test sends Ctrl+K through the window root on either display server and expects the item.
 
 ## Open questions
 

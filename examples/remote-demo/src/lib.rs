@@ -338,7 +338,8 @@ pub fn is_shortcut(event: &keys::Event) -> bool {
 }
 
 /// The keys a remote client sends, as `keys::subscription()` would hear them if iced
-/// broadcast them. A stand-in for iced-cube's own merge (`cube-keys` in docs/plan/upstream.md).
+/// broadcast them. iced-cube's `icedwright-remote` feature does this itself; the demo keeps
+/// its own copy because iced-cube pins this workspace's crates by exact version.
 // --8<-- [start:synthetic-keys]
 #[cfg(feature = "remote")]
 fn remote_keys() -> impl iced::futures::Stream<Item = keys::Event> {

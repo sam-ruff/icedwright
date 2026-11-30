@@ -26,8 +26,8 @@ icedwright works on unmodified iced 0.14 from crates.io. Where it needs somethin
 <!-- generated:status:start -->
 | Change | In | State | Until it lands | Once it lands |
 |---|---|---|---|---|
-| The icedwright feature and clock injection (`cube-feature`) | iced-cube | proposed | iced-cube components are inferred like plain iced widgets, and their real-clock reads are warned about. | iced-cube components report roles and states, and read the virtual clock. |
-| A click counter fed by the app clock (`cube-click-clock`) | iced-cube | proposed | Double and triple clicks on iced-cube tabs, rows, column grips and the rich text editor are refused. | They work on the virtual clock. |
+| [The icedwright feature and clock injection](https://github.com/sam-ruff/iced-cube/pull/18) (`cube-feature`) | iced-cube | released | iced-cube components are inferred like plain iced widgets, and their real-clock reads are warned about. | iced-cube components report roles and states, and read the virtual clock. |
+| [A click counter fed by the app clock](https://github.com/sam-ruff/iced-cube/pull/18) (`cube-click-clock`) | iced-cube | released | Double and triple clicks on iced-cube tabs, rows, column grips and the rich text editor are refused. | They work on the virtual clock. |
 | A replaceable clock behind iced_core::time::now() (`clock`) | iced | proposed | Separate clicks are moved apart, double clicks on iced widgets and delayed tooltips are refused, and the caret is hidden in snapshots. | All iced timing follows the virtual clock. |
 | #[track_caller] on Task constructors (`track-caller`) | iced | proposed | Unnamed tasks are identified by the message that started them. | Every task shows the file and line that created it. |
 | widget::Id::as_str (`widget-id-as-str`) | iced | proposed | Widget ids are read from their Debug text. | Widget ids are read directly. |
@@ -35,8 +35,8 @@ icedwright works on unmodified iced 0.14 from crates.io. Where it needs somethin
 | Transformations in Operation::container (`operation-transform`) | iced | proposed | Click nudges inside scaled floats assume max_widget_scale. | Click nudges use each widget's real scale. |
 | Role, state and value reports in built-in operate (`role-reports`) | iced | proposed | Plain buttons, checkboxes, togglers, radios and sliders need annotations for their role and state. | Their role and state are inferred. |
 | window::simulate (`window-simulate`) | iced | proposed | Remote sessions cannot send keys that only a subscription handles, except to apps that merge the probe's synthetic_keys() or through the OS keyboard on X11. | Remote sessions send any key. |
-| Keys bridge for remote sessions (`cube-keys`) | iced-cube | proposed | iced-cube shortcuts hear remote keys only through the OS keyboard on X11, or when the app merges the probe's synthetic_keys() itself. | iced-cube shortcuts work in remote sessions. |
-| timeline and image_compare components (`cube-timeline`) | iced-cube | proposed | The studio draws its own filmstrip and image compare with iced-cube's tokens. | The studio uses iced-cube's components. |
+| [Keys bridge for remote sessions](https://github.com/sam-ruff/iced-cube/pull/20) (`cube-keys`) | iced-cube | released | iced-cube shortcuts hear remote keys only through the OS keyboard on X11, or when the app merges the probe's synthetic_keys() itself. | iced-cube shortcuts work in remote sessions. |
+| [timeline and image_compare components](https://github.com/sam-ruff/iced-cube/pull/18) (`cube-timeline`) | iced-cube | released | The studio draws its own filmstrip and image compare with iced-cube's tokens. | The studio uses iced-cube's components. |
 | Keyboard focus for buttons, checkboxes and togglers (`button-focus`) | iced | proposed | Plain iced buttons, checkboxes and togglers cannot be reached with Tab. | They take keyboard focus. |
 | AccessKit (`accesskit`) | iced | proposed | The tree comes from annotations and inference. | AccessKit nodes are a further source. |
 <!-- generated:status:end -->
