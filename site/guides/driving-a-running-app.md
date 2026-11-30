@@ -7,7 +7,7 @@ description: Attach to a real binary through the probe's remote endpoint, and it
 
 `icedwright-remote` drives a real, running iced binary from another process with the same locators, actions and `expect` the harness has. The app opts in with the probe's `remote` feature and three lines in `main`; the test launches the binary, which opens a Unix socket under `$XDG_RUNTIME_DIR/icedwright/`, and every call then travels over that socket.
 
-This is real time, not the harness's virtual clock. Every wait still ends on a condition (a new tree, a node becoming visible), bounded by `RemoteConfig::timeout`, 30 seconds by default. The endpoint is Unix only: on Windows the `remote` feature is a `compile_error!` naming the planned named-pipe transport. The OS keyboard fallback, behind the probe's `os-keyboard` feature, types into X11 only, and is refused on Wayland.
+This is real time, not the harness's virtual clock. Every wait still ends on a condition (a new tree, a node becoming visible), bounded by `RemoteConfig::timeout`, 30 seconds by default. The endpoint is Unix only: on Windows the `remote` feature is a `compile_error!` naming the planned named-pipe transport, and `icedwright-remote` builds but returns `RemoteError::Unsupported` from `launch` and `connect`. The OS keyboard fallback, behind the probe's `os-keyboard` feature, types into X11 only, and is refused on Wayland.
 
 ## Opt in from the app
 

@@ -5,6 +5,8 @@
 //!
 //! The binary is found at `$ICEDWRIGHT_REMOTE_DEMO`, or in the workspace target directory.
 
+#![cfg(unix)]
+
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::Command;

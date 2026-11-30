@@ -609,6 +609,7 @@ async fn next_task_gives_up_at_the_timeout_with_the_name() {
     assert!(message.contains("demo::Load"), "{message}");
 }
 
+#[cfg(unix)]
 #[test]
 fn an_app_that_exited_turns_a_closed_connection_into_its_status() -> std::io::Result<()> {
     let mut child = std::process::Command::new("true").spawn()?;

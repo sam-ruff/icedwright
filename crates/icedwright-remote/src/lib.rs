@@ -11,12 +11,6 @@
 #![deny(missing_docs)]
 #![warn(clippy::must_use_candidate, clippy::return_self_not_must_use)]
 
-#[cfg(not(unix))]
-compile_error!(
-    "icedwright-remote talks to the probe over Unix sockets; the Windows named-pipe transport \
-     is planned for a milestone after \"Remote and MCP\" (docs/plan/remote.md)."
-);
-
 mod app;
 mod client;
 mod config;
@@ -48,7 +42,9 @@ pub use harness::MockHarnessTarget;
 #[cfg(feature = "harness")]
 pub use harness::{HarnessConnection, HarnessConnectionBuilder, HarnessTarget, Served, answer};
 pub use session::{RemoteAction, Target};
-pub use transport::{Transport, UnixTransport};
+pub use transport::Transport;
+#[cfg(unix)]
+pub use transport::UnixTransport;
 
 pub use icedwright_check::{ActionReport, Assertion, ValueMatch};
 pub use icedwright_locator::{

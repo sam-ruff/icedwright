@@ -22,21 +22,29 @@ use icedwright_types::input::Chord;
 use tokio::runtime::{Builder, Handle, Runtime};
 
 use crate::config::RemoteConfig;
-use crate::connection::{Connection, ConnectionExt, FramedConnection};
+use crate::connection::{Connection, ConnectionExt};
 use crate::driver::{Block, Expectation, multi_thread_handle, run_expect};
 use crate::error::{RemoteError, Result};
 use crate::handle::{RemoteHandle, RemoteKeyboard, RemoteTasks};
 use crate::launch::{self, Launched};
 use crate::session::{RemoteAction, Session, Target};
-use crate::transport::UnixTransport;
 
+#[cfg(unix)]
 fn connect_session(socket: &Path, config: RemoteConfig) -> impl Future<Output = Result<Session>> {
     let socket = socket.to_path_buf();
     async move {
-        let transport = UnixTransport::connect(&socket).await?;
-        let connection: Arc<dyn Connection> = Arc::new(FramedConnection::new(Arc::new(transport)));
+        let transport = crate::transport::UnixTransport::connect(&socket).await?;
+        let framed = crate::connection::FramedConnection::new(Arc::new(transport));
+        let connection: Arc<dyn Connection> = Arc::new(framed);
         Ok(Session::new(connection, config))
     }
+}
+
+#[cfg(not(unix))]
+fn connect_session(_: &Path, _: RemoteConfig) -> impl Future<Output = Result<Session>> {
+    std::future::ready(Err(RemoteError::Unsupported {
+        what: "connecting to an app",
+    }))
 }
 
 /// The async client: one connection, the latest tree, and the child process when it was
@@ -298,7 +306,7 @@ impl RemoteApp {
     }
 
     /// Says hello over `connection`. A connection whose reader needs a runtime, such as a
-    /// [`FramedConnection`], comes from [`RemoteApp::connect`] instead.
+    /// [`FramedConnection`](crate::FramedConnection), comes from [`RemoteApp::connect`] instead.
     pub fn with_connection(connection: Arc<dyn Connection>, config: RemoteConfig) -> Result<Self> {
         Self::on_runtime(own_runtime()?, connection, config)
     }

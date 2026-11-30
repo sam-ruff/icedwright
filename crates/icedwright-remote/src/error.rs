@@ -73,6 +73,15 @@ pub enum RemoteError {
     /// The call cannot be made here.
     #[error("{0}")]
     Refused(String),
+    /// The call needs a transport this platform does not have yet.
+    #[error(
+        "{what} needs the endpoint's Unix socket transport; the Windows named-pipe transport \
+         is planned for a milestone after \"Remote and MCP\""
+    )]
+    Unsupported {
+        /// What was attempted, such as `connecting to an app`.
+        what: &'static str,
+    },
     /// Anything else.
     #[error(transparent)]
     Other(Box<dyn std::error::Error + Send + Sync>),
