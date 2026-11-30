@@ -124,16 +124,61 @@ pub(crate) fn spawn(mut command: Command, config: &RemoteConfig) -> Result<Launc
             kill(&mut child);
             Err(not_listening(&stderr))
         }
-        Err(mpsc::RecvTimeoutError::Disconnected) => match child.try_wait()? {
-            Some(status) => Err(RemoteError::AppExited {
-                status,
-                stderr_tail: tail(&stderr),
-            }),
-            None => {
-                kill(&mut child);
-                Err(not_listening(&stderr))
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            Err(stderr_closed(child, waited, &stderr, || {
+                not_listening(&stderr)
+            }))
+        }
+    }
+}
+
+/// An app that may still be on its way out.
+pub(crate) trait Exiting {
+    /// Waits up to `limit` for it to exit and gives its status, or kills it and gives
+    /// `None` when it is still running then.
+    fn exit_within(self, limit: Duration) -> std::io::Result<Option<ExitStatus>>;
+}
+
+impl Exiting for Child {
+    fn exit_within(mut self, limit: Duration) -> std::io::Result<Option<ExitStatus>> {
+        let pid = self.id();
+        let (done, exited) = mpsc::channel();
+        let waiter = thread::Builder::new()
+            .name("icedwright-remote-wait".to_owned())
+            .spawn(move || {
+                let _ = done.send(self.wait());
+            })?;
+        match exited.recv_timeout(limit) {
+            Ok(status) => Ok(Some(status?)),
+            Err(_) => {
+                let pid = rustix::process::Pid::from_raw(i32::try_from(pid).unwrap_or(i32::MAX));
+                if let Some(pid) = pid {
+                    let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+                }
+                let _ = waiter.join();
+                Ok(None)
             }
+        }
+    }
+}
+
+/// What a launch reports once the app closed its stderr without saying it listens. An app
+/// closes stderr as it exits, before its exit status can be read, so the exit is waited
+/// for, up to the launch timeout again, rather than checked once, which would call a dying
+/// app one that never listened.
+fn stderr_closed(
+    app: impl Exiting,
+    launch_timeout: Duration,
+    stderr: &Tail,
+    not_listening: impl FnOnce() -> RemoteError,
+) -> RemoteError {
+    match app.exit_within(launch_timeout) {
+        Ok(Some(status)) => RemoteError::AppExited {
+            status,
+            stderr_tail: tail(stderr),
         },
+        Ok(None) => not_listening(),
+        Err(error) => RemoteError::Io(error),
     }
 }
 
@@ -164,28 +209,14 @@ pub(crate) fn kill(child: &mut Child) {
 }
 
 /// Waits for the app to exit, for at most `limit` with nothing happening, then kills it.
-pub(crate) fn wait_exit(mut launched: Launched, limit: Duration) -> Result<ExitStatus> {
-    let pid = launched.child.id();
-    let (done, exited) = mpsc::channel();
-    let waiter = thread::Builder::new()
-        .name("icedwright-remote-wait".to_owned())
-        .spawn(move || {
-            let _ = done.send(launched.child.wait());
-        })?;
-    match exited.recv_timeout(limit) {
-        Ok(status) => Ok(status?),
-        Err(_) => {
-            let pid = rustix::process::Pid::from_raw(i32::try_from(pid).unwrap_or(i32::MAX));
-            if let Some(pid) = pid {
-                let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
-            }
-            let _ = waiter.join();
-            Err(RemoteError::NoProgress {
-                idle: limit,
-                generation: icedwright_protocol::Generation(0),
-            })
-        }
-    }
+pub(crate) fn wait_exit(launched: Launched, limit: Duration) -> Result<ExitStatus> {
+    launched
+        .child
+        .exit_within(limit)?
+        .ok_or(RemoteError::NoProgress {
+            idle: limit,
+            generation: icedwright_protocol::Generation(0),
+        })
 }
 
 #[cfg(test)]
@@ -226,6 +257,91 @@ mod tests {
         let kept = lines.lock().map(|l| l.len()).unwrap_or(0);
         assert_eq!(kept, TAIL_LINES);
         assert!(tail(&lines).ends_with("listening on /s"));
+    }
+
+    /// An app that closed its stderr and exits with code 3 only once waited on, as a dying
+    /// app does between closing its pipes and being reaped.
+    struct StillExiting;
+
+    impl Exiting for StillExiting {
+        fn exit_within(self, limit: Duration) -> std::io::Result<Option<ExitStatus>> {
+            use std::os::unix::process::ExitStatusExt as _;
+            Ok((!limit.is_zero()).then(|| ExitStatus::from_raw(3 << 8)))
+        }
+    }
+
+    fn not_listening() -> RemoteError {
+        RemoteError::NotListening {
+            socket: PathBuf::from("/s"),
+            waited: Duration::from_secs(30),
+            stderr_tail: String::new(),
+        }
+    }
+
+    fn tail_of(text: &str) -> Tail {
+        Arc::new(Mutex::new(text.lines().map(str::to_owned).collect()))
+    }
+
+    #[test]
+    fn an_app_that_dies_at_boot_is_reported_as_exited_even_before_it_is_reaped() {
+        let error = stderr_closed(
+            StillExiting,
+            Duration::from_secs(30),
+            &tail_of("thread 'main' panicked: no display"),
+            not_listening,
+        );
+        let RemoteError::AppExited {
+            status,
+            stderr_tail,
+        } = error
+        else {
+            panic!("expected AppExited, got {error:?}");
+        };
+        assert_eq!(status.code(), Some(3));
+        assert_eq!(stderr_tail, "thread 'main' panicked: no display");
+    }
+
+    #[test]
+    fn a_real_app_that_exits_at_boot_is_reported_as_exited() -> std::io::Result<()> {
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", "echo 'no display' >&2; exit 3"])
+            .stderr(Stdio::piped());
+        let mut child = command.spawn()?;
+        let lines: Tail = Arc::default();
+        if let Some(pipe) = child.stderr.take() {
+            read_stderr(pipe, &lines, |_| {});
+        }
+        let error = stderr_closed(child, Duration::from_secs(30), &lines, not_listening);
+        assert!(
+            matches!(&error, RemoteError::AppExited { status, stderr_tail }
+                if status.code() == Some(3) && stderr_tail == "no display"),
+            "{error:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_app_that_closes_stderr_and_keeps_running_never_listened_and_is_killed()
+    -> std::io::Result<()> {
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", "exec 2>&-; exec cat"])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn()?;
+        // Held open so `cat` never sees the end of its input.
+        let _stdin = child.stdin.take();
+        let lines: Tail = Arc::default();
+        if let Some(pipe) = child.stderr.take() {
+            read_stderr(pipe, &lines, |_| {});
+        }
+        let error = stderr_closed(child, Duration::from_millis(50), &lines, not_listening);
+        assert!(
+            matches!(error, RemoteError::NotListening { .. }),
+            "{error:?}"
+        );
+        Ok(())
     }
 
     #[test]
