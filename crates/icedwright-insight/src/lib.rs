@@ -20,6 +20,7 @@ pub mod frame;
 pub mod locate;
 pub mod marks;
 pub mod out_dir;
+pub mod parallel;
 pub mod runner;
 pub mod step;
 pub mod trace;

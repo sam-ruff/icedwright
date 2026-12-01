@@ -228,30 +228,11 @@ impl Frames {
 
 /// Decodes `pngs` in order, on as many threads as the machine has cores.
 fn decode_all(pngs: &[Png], scale: f32) -> Result<Vec<FrameImage>, StudioError> {
-    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
-    let chunk = pngs.len().div_ceil(threads).max(1);
-    let decode = |pngs: &[Png]| {
-        pngs.iter()
-            .map(|png| FrameImage::decode_png(png.as_bytes(), scale))
-            .collect::<Result<Vec<_>, StudioError>>()
-    };
-    if pngs.len() <= chunk {
-        return decode(pngs);
-    }
-    std::thread::scope(|scope| {
-        let workers: Vec<_> = pngs
-            .chunks(chunk)
-            .map(|part| scope.spawn(move || decode(part)))
-            .collect();
-        let mut frames = Vec::with_capacity(pngs.len());
-        for worker in workers {
-            let part = worker
-                .join()
-                .map_err(|_| StudioError::Trace("decoding a frame panicked".to_owned()))??;
-            frames.extend(part);
-        }
-        Ok(frames)
-    })
+    icedwright_insight::parallel::map(
+        pngs,
+        |png| FrameImage::decode_png(png.as_bytes(), scale),
+        || StudioError::Trace("decoding a frame panicked".to_owned()),
+    )
 }
 
 /// Traces written before every step kept a frame after left it out when nothing was redrawn.

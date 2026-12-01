@@ -1,6 +1,7 @@
 //! [`Harness`]: one iced program running headlessly on the test thread.
 
 mod handle;
+mod renderers;
 mod surface;
 #[cfg(test)]
 mod tests;
@@ -791,7 +792,9 @@ impl<P: TestProgram> Drop for Harness<P> {
         }
         self.finish_trace();
         self.finish_headed();
-        self.surfaces.clear();
+        for (_, surface) in std::mem::take(&mut self.surfaces) {
+            self.keep_renderer(surface);
+        }
         // A blocking job left running would go on writing files or sending on channels
         // while the next test in this process runs.
         if let Err(error) = self.drain_blocking() {

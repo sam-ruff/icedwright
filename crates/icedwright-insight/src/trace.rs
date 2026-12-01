@@ -10,6 +10,7 @@ use icedwright_types::VirtualDuration;
 
 use crate::error::InsightError;
 use crate::failure::FailureSummary;
+use crate::parallel;
 use crate::step::{Source, StepInfo, carry_unchanged_frames, lines_of};
 
 /// A step's frames before and after, when the trace kept them.
@@ -30,26 +31,39 @@ pub struct TraceInfo {
     pub attachments: Vec<(String, Vec<u8>)>,
 }
 
-/// Parses each tree blob once, however many steps share it.
-#[derive(Default)]
+/// Trees by hash, so a tree shared by many steps is parsed once.
 struct Trees(BTreeMap<BlobHash, Arc<SemanticTree>>);
 
 impl Trees {
-    fn get(
-        &mut self,
-        reader: &TraceReader,
-        blob: &BlobRef<Yaml>,
-    ) -> Result<Arc<SemanticTree>, InsightError> {
-        if let Some(tree) = self.0.get(&blob.hash) {
-            return Ok(Arc::clone(tree));
+    /// Reads each distinct tree `reader`'s steps name once and parses them all, spread over
+    /// the machine's cores.
+    fn read(reader: &TraceReader) -> Result<Self, InsightError> {
+        let mut texts: BTreeMap<BlobHash, String> = BTreeMap::new();
+        for step in reader.steps() {
+            for blob in [&step.tree_before, &step.tree_after] {
+                if let std::collections::btree_map::Entry::Vacant(slot) = texts.entry(blob.hash) {
+                    slot.insert(reader.tree(blob)?);
+                }
+            }
         }
-        let text = reader.tree(blob)?;
-        let tree = Arc::new(
-            yaml::read(&text)
-                .map_err(|e| InsightError::Trace(format!("a tree does not parse: {e}")))?,
-        );
-        self.0.insert(blob.hash, Arc::clone(&tree));
-        Ok(tree)
+        let (hashes, texts): (Vec<BlobHash>, Vec<String>) = texts.into_iter().unzip();
+        let trees = parallel::map(
+            &texts,
+            |text| {
+                yaml::read(text)
+                    .map(Arc::new)
+                    .map_err(|e| InsightError::Trace(format!("a tree does not parse: {e}")))
+            },
+            || InsightError::Trace("parsing a tree panicked".to_owned()),
+        )?;
+        Ok(Self(hashes.into_iter().zip(trees).collect()))
+    }
+
+    fn get(&self, blob: &BlobRef<Yaml>) -> Result<Arc<SemanticTree>, InsightError> {
+        self.0
+            .get(&blob.hash)
+            .cloned()
+            .ok_or_else(|| InsightError::Trace(format!("no tree {}", blob.member())))
     }
 }
 
@@ -63,12 +77,12 @@ impl TraceInfo {
 
     /// Parses every tree `reader` holds and finds each step's source.
     pub fn from_reader(reader: &TraceReader) -> Result<Self, InsightError> {
-        let mut trees = Trees::default();
+        let trees = Trees::read(reader)?;
         let mut sources: BTreeMap<String, Option<Arc<[String]>>> = BTreeMap::new();
-        let mut steps = Vec::with_capacity(reader.steps().len());
+        let mut parts = Vec::with_capacity(reader.steps().len());
         for step in reader.steps() {
-            let tree_before = trees.get(reader, &step.tree_before)?;
-            let tree_after = trees.get(reader, &step.tree_after)?;
+            let tree_before = trees.get(&step.tree_before)?;
+            let tree_after = trees.get(&step.tree_after)?;
             let file = step.location.file.clone();
             if !sources.contains_key(&file) {
                 let text = reader.source(&file)?;
@@ -78,12 +92,20 @@ impl TraceInfo {
                 lines,
                 line: step.location.line,
             });
-            steps.push(StepInfo::new(
-                step.clone(),
-                (tree_before, tree_after),
-                source,
-            ));
+            parts.push((step, (tree_before, tree_after), source));
         }
+        // Each step diffs its two trees and resolves its target, which outweighs the parsing.
+        let steps = parallel::map(
+            &parts,
+            |(step, trees, source)| {
+                Ok(StepInfo::new(
+                    (*step).clone(),
+                    trees.clone(),
+                    source.clone(),
+                ))
+            },
+            || InsightError::Trace("reading a step panicked".to_owned()),
+        )?;
         let attachments = reader
             .attachments()
             .into_iter()

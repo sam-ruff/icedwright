@@ -549,7 +549,9 @@ impl<P: TestProgram> Harness<P> {
                     self.input.entry(id).or_default().push(Event::Window(event));
                 }
                 Effect::Broadcast(id, event) => {
-                    self.surfaces.remove(&id);
+                    if let Some(surface) = self.surfaces.remove(&id) {
+                        self.keep_renderer(surface);
+                    }
                     self.input.remove(&id);
                     self.subscriptions
                         .broadcast(subscription::Event::Interaction {
@@ -564,6 +566,15 @@ impl<P: TestProgram> Harness<P> {
         self.dirty = true;
     }
 
+    /// Hands a closed window's renderer on to the next window this thread opens.
+    pub(crate) fn keep_renderer(&self, surface: Surface<P>) {
+        super::renderers::keep(
+            surface.renderer,
+            self.settings.default_font,
+            self.settings.default_text_size,
+        );
+    }
+
     /// Opens a window: a renderer of its own, `Opened`, then focus.
     pub(crate) fn open_window(&mut self, id: window::Id, settings: window::Settings) -> Result {
         let size = self
@@ -573,13 +584,16 @@ impl<P: TestProgram> Harness<P> {
         let font = self.settings.default_font;
         let text_size = self.settings.default_text_size;
         let tokio = self.tokio.as_ref().ok_or(HarnessError::Exited)?;
-        let renderer = tokio
-            .block_on(<P::Renderer as Headless>::new(
-                font,
-                text_size,
-                Some("tiny-skia"),
-            ))
-            .ok_or(HarnessError::Renderer)?;
+        let renderer = match super::renderers::take::<P::Renderer>(font, text_size) {
+            Some(renderer) => renderer,
+            None => tokio
+                .block_on(<P::Renderer as Headless>::new(
+                    font,
+                    text_size,
+                    Some("tiny-skia"),
+                ))
+                .ok_or(HarnessError::Renderer)?,
+        };
         let effects = self.set.open(id, settings, size, self.system_scale);
         let theme = <P::Theme as Base>::default(self.system_theme);
         self.surfaces.insert(id, Surface::new(renderer, theme));
