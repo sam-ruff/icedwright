@@ -1,3 +1,14 @@
+## [0.0.6](https://github.com/sam-ruff/icedwright/compare/v0.0.5...v0.0.6) (2026-12-01)
+
+### Features
+
+* **semantics:** let an app narrow a component's role on the same control ([f705e94](https://github.com/sam-ruff/icedwright/commit/f705e94c93c8ae638f19a00543db5d9ce9835f36))
+
+### Bug Fixes
+
+* **snapshot:** hide the caret of a component that declares iced's caret clock ([d264751](https://github.com/sam-ruff/icedwright/commit/d264751dba65a4d6ede06e9d65b0441645059dee))
+* **xtask:** give the determinism run's overloaded pass a hang bound that fits its load ([dfc0d5a](https://github.com/sam-ruff/icedwright/commit/dfc0d5a9e15223cbf671771d2dcd2aeeec6ef202))
+
 ## [0.0.5](https://github.com/sam-ruff/icedwright/compare/v0.0.4...v0.0.5) (2026-11-30)
 
 ### Features

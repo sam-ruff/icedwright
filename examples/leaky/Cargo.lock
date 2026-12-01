@@ -1112,7 +1112,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "iced_core",
  "iced_futures",
@@ -1140,7 +1140,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-check"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "iced_core",
  "icedwright-locator",
@@ -1153,7 +1153,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-locator"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "icedwright-probe",
  "icedwright-semantics",
@@ -1165,7 +1165,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-macros"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "icedwright-locator",
  "icedwright-types",
@@ -1205,7 +1205,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-semantics"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "iced_core",
  "iced_runtime",
@@ -1218,7 +1218,7 @@ dependencies = [
 
 [[package]]
 name = "icedwright-trace"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "blake3",
  "icedwright-types",
