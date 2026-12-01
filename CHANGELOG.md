@@ -1,3 +1,13 @@
+## [0.0.8](https://github.com/sam-ruff/icedwright/compare/v0.0.7...v0.0.8) (2026-12-01)
+
+### Features
+
+* **remote:** set_value walks a focusable slider with the keyboard ([04f702a](https://github.com/sam-ruff/icedwright/commit/04f702a567d33051ef320b7dfabdf98396683248))
+
+### Bug Fixes
+
+* **probe:** answer a tree with the generation its collection read ([0ffe7da](https://github.com/sam-ruff/icedwright/commit/0ffe7da8654835d67ce3bced73cae25412479244))
+
 ## [0.0.7](https://github.com/sam-ruff/icedwright/compare/v0.0.6...v0.0.7) (2026-12-01)
 
 ### Features
