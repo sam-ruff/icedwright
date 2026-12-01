@@ -2,6 +2,6 @@
 source: examples/notes/tests/looks.rs
 description: "test-id=\"reader\""
 ---
-- document "Reader":
-  - text: Dig the beds.
-  - text: Seed catalogue
+- document "Reader" [prop:click-clock="probe"]:
+  - text [prop:click-clock="probe"]: Dig the beds.
+  - text [prop:click-clock="probe"]: Seed catalogue

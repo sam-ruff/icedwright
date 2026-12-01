@@ -394,8 +394,8 @@ fn filmstrip(bytes: Vec<u8>, expected: &Recorded, range: Range<usize>) -> icedwr
         let neighbour = |other: Option<&f32>| other.map_or(1.0, |p| (p - place).abs());
         let gap =
             neighbour(places.get(index.wrapping_sub(1))).min(neighbour(places.get(index + 1)));
-        let spacing = common::tick_x(track, gap) - common::tick_x(track, 0.0);
-        let centre = common::tick_x(track, place).clamp(0.5, track.width - 0.5);
+        let spacing = common::tick_x(track, &places, gap) - common::tick_x(track, &places, 0.0);
+        let centre = common::tick_x(track, &places, place).clamp(0.5, track.width - 0.5);
         click_tick(&mut ui, centre, spacing, track)?;
         check_frames(&ui, expected, index, "filmstrip");
         expect(

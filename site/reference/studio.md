@@ -5,7 +5,7 @@ description: "icedwright-studio as a library: its state, services, models, step 
 
 # Studio
 
-`icedwright-studio` is an iced 0.14 app built from iced-cube 0.0.23 components, with a library target so its own tests drive it with icedwright. `program(services, start, appearance)` builds it; `Studio` is the state and `Message` its messages. The [Debugging a failure](../guides/debugging-a-failure.md) guide describes using it; this page lists what the library exposes.
+`icedwright-studio` is an iced 0.14 app built from iced-cube 0.0.24 components, with a library target so its own tests drive it with icedwright. `program(services, start, appearance)` builds it; `Studio` is the state and `Message` its messages. The [Debugging a failure](../guides/debugging-a-failure.md) guide describes using it; this page lists what the library exposes.
 
 Studio starts in a `StartMode` (`Empty`, `Trace`, `Attach`, `Headed`, `Review` or `Coverage`), in an `Appearance` (`Light` or `Dark`, read by `parse` from `ICEDWRIGHT_STUDIO_THEME` and flipped by `toggled`), and switches between the `Mode`s `Trace`, `Headed`, `Inspector`, `Recorder`, `Review` and `Coverage`, each with a `label` and a `purpose`. `Studio::new` takes the services, the start mode and the appearance; `title`, `theme`, `mode`, `appearance`, `shows_shortcuts` and `notice` read its state, where a `Notice` is the status bar's note about what just happened. `subscription` delivers key presses no widget took and the slow-motion clock.
 

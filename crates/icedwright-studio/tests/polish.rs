@@ -35,9 +35,10 @@ fn detail_tabs_that_do_not_fit_wait_in_a_menu() -> icedwright::Result {
         icedwright_studio::viewer::NarrowPane::Details,
     )))?;
     expect(ui.get_by_role(role::Tab).name("Attachments")).to_have_count(0)?;
-    ui.get_by_role(role::ToggleButton)
-        .name("More tabs")
-        .click()?;
+    let more = get_by_role(role::Button).name("More tabs");
+    expect(ui.locate(more.clone())).not().to_be_expanded()?;
+    ui.locate(more.clone()).click()?;
+    expect(ui.locate(more)).to_be_expanded()?;
     ui.get_by_role(role::MenuItem).name("Attachments").click()?;
     expect(ui.get_by_role(role::Tab).name("Attachments")).to_be_selected()?;
     expect(ui.get_by_role(role::TabPanel).name("Attachments")).to_be_visible()?;

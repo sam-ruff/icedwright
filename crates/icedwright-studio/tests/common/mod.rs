@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
-use iced_cube::data::timeline::PLAYHEAD_RADIUS;
 use icedwright::EnvOverrides;
 use icedwright::prelude::*;
 use icedwright::units::{Logical, Point, Rect, Size};
@@ -532,10 +531,14 @@ pub const DESKTOP: Size = Size::new(1280.0, 800.0);
 pub const NARROW: Size = Size::new(420.0, 860.0);
 
 /// How far across the "Timeline" slider the tick at `place`, 0 to 1 along the track, sits.
-/// iced-cube reports the slider a playhead radius wider than the track at each end.
-pub fn tick_x(slider: Rect, place: f32) -> f32 {
-    let track = (slider.width - 2.0 * PLAYHEAD_RADIUS).max(0.0);
-    PLAYHEAD_RADIUS + track * place
+/// iced-cube reports the slider from the first tick in `places` to the last.
+pub fn tick_x(slider: Rect, places: &[f32], place: f32) -> f32 {
+    let first = places.first().copied().unwrap_or_default();
+    let span = places.last().copied().unwrap_or_default() - first;
+    if span <= 0.0 {
+        return slider.width / 2.0;
+    }
+    slider.width * (place - first) / span
 }
 
 /// Selects step `index` by clicking its tick on the timeline, at its place by virtual time,
@@ -556,7 +559,10 @@ pub fn click_step(
         .node()
         .map(|node| node.bounds)
         .ok_or_else(|| icedwright::Error::other(std::io::Error::other("no timeline")))?;
-    let at = Point::new(tick_x(slider, place), slider.height / 2.0);
+    let at = Point::new(
+        tick_x(slider, &places, place).clamp(0.5, (slider.width - 0.5).max(0.5)),
+        slider.height / 2.0,
+    );
     ui.get_by_role(role::Slider)
         .name("Timeline")
         .click_with(Click::new().position(Logical(at)))?;

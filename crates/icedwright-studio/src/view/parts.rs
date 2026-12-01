@@ -134,7 +134,7 @@ pub fn icon_action<'a>(
     keys: Option<&'static str>,
     message: Option<Message>,
 ) -> Element<'a, Message> {
-    icon_control(label, glyph, keys, message, None)
+    icon_control(label, glyph, keys, message, IconKind::Action)
 }
 
 /// [`icon_action`] as a toggle button, drawn pressed while `pressed`.
@@ -145,7 +145,24 @@ pub fn icon_toggle<'a>(
     message: Option<Message>,
     pressed: bool,
 ) -> Element<'a, Message> {
-    icon_control(label, glyph, keys, message, Some(pressed))
+    icon_control(label, glyph, keys, message, IconKind::Toggle(pressed))
+}
+
+/// [`icon_action`] as the trigger of a menu, drawn held down while the menu is `open`.
+pub fn icon_menu<'a>(
+    label: &'a str,
+    glyph: Glyph,
+    message: Option<Message>,
+    open: bool,
+) -> Element<'a, Message> {
+    icon_control(label, glyph, None, message, IconKind::Menu(open))
+}
+
+#[derive(Debug, Clone, Copy)]
+enum IconKind {
+    Action,
+    Toggle(bool),
+    Menu(bool),
 }
 
 fn icon_control<'a>(
@@ -153,22 +170,27 @@ fn icon_control<'a>(
     glyph: Glyph,
     keys: Option<&'static str>,
     message: Option<Message>,
-    toggle: Option<bool>,
+    kind: IconKind,
 ) -> Element<'a, Message> {
     let disabled = message.is_none();
     let control = icon_button(glyph)
         .size(button::Size::Sm)
-        .pressed(toggle.unwrap_or(false))
         .tooltip(None)
         .on_press_maybe(message);
-    let shown: Element<'a, Message> = match toggle {
-        Some(pressed) => semantic(control)
+    let shown: Element<'a, Message> = match kind {
+        IconKind::Toggle(pressed) => semantic(control.pressed(pressed))
             .role(role::ToggleButton)
             .name(label)
             .disabled(disabled)
             .pressed(pressed)
             .into(),
-        None => semantic(control)
+        IconKind::Menu(open) => semantic(control.expanded(open))
+            .role(role::Button)
+            .name(label)
+            .disabled(disabled)
+            .expanded(open)
+            .into(),
+        IconKind::Action => semantic(control)
             .role(role::Button)
             .name(label)
             .disabled(disabled)

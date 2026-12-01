@@ -28,27 +28,17 @@ fn the_controls_are_reachable_and_show_their_focus() -> icedwright::Result {
 }
 // --8<-- [end:assert]
 
-/// iced-cube 0.0.23's sidebar takes keyboard focus from a press inside it, not from Tab, so
-/// Tab alone never reaches its links.
+/// iced-cube's sidebar puts each link in the Tab order, so the whole window is reachable.
 // milestone: Audits and exploration
 #[test]
-fn the_sidebar_links_are_out_of_the_tab_order() -> icedwright::Result {
+fn the_sidebar_links_are_in_the_tab_order() -> icedwright::Result {
     let mut h = common::harness()?;
     common::show(&mut h, "Controls")?;
     let report = Audit::wcag22_aa()
         .only(&[Rule::KeyboardReachable])
         .run(&mut h)?;
-    let found: Vec<String> = findings_of(&report, Rule::KeyboardReachable)
-        .iter()
-        .map(|finding| finding.node.to_string())
-        .collect();
-    let links = cube::Section::ALL.map(|section| {
-        format!(
-            "window \"Cube\" / #sections / list / group \"Workspace\" / link \"{}\"",
-            section.label()
-        )
-    });
-    assert_eq!(found, links, "{report}");
+    let found = findings_of(&report, Rule::KeyboardReachable);
+    assert!(found.is_empty(), "{report}");
     Ok(())
 }
 

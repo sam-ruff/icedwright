@@ -27,11 +27,10 @@ fn a_tab_click_reaches_the_typed_log_and_activates_it() -> icedwright::Result {
         let _ = state.update(*event);
     });
     assert_eq!(m.state().active(), Some(10));
-    // The strip reports each label twice in one place; the later copy is the one on top.
     m.get_by_role(role::TabList)
         .name("Documents")
-        .get_by_text("Budget")
-        .last()
+        .get_by_role(role::Tab)
+        .name("Budget")
         .click()?;
     m.expect_messages()
         .to_contain(document_tabs::Event::Activate(11))?;

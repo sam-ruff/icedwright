@@ -423,7 +423,8 @@ fn hovering_the_timeline_previews_the_step_under_the_pointer() -> icedwright::Re
         .node()
         .map(|n| n.bounds)
         .ok_or_else(|| missing("the timeline"))?;
-    let x = common::tick_x(track, place_of(&ui, 0));
+    let places = StepTimes::of(ui.state().trace().steps(), false).places();
+    let x = common::tick_x(track, &places, place_of(&ui, 0));
     ui.get_by_role(role::Slider)
         .name("Timeline")
         .hover_with(Hover::new().position(Logical(Point::new(x.max(0.5), track.height / 2.0))))?;

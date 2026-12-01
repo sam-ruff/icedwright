@@ -23,7 +23,7 @@ fn a_lazy_row_is_busy_while_its_children_are_held() -> icedwright::Result {
     expect(h.get_by_text("Loading...")).to_be_visible()?;
     insta::assert_snapshot!(common::yaml(h.locate(tree_item("Projects")))?, @r#"
     - treeitem "Projects" [expanded] [selected=false] [busy] [level=1] [position=1] [set-size=4]:
-      - button "Collapse Projects" [focused=false] [focusable]:
+      - button "Collapse Projects" [disabled=false] [focused=false] [focusable]:
         - text: v
       - text [hidden]
       - text: Projects
@@ -107,12 +107,12 @@ fn dragging_a_row_onto_another_moves_it_there() -> icedwright::Result {
         - text [hidden]
         - text: Changelog
       - treeitem "Projects" [expanded=false] [selected=false] [busy=false] [level=1] [position=2] [set-size=4]:
-        - button "Expand Projects" [focused=false] [focusable]:
+        - button "Expand Projects" [disabled=false] [focused=false] [focusable]:
           - text: ">"
         - text [hidden]
         - text: Projects
       - treeitem "Notes" [expanded=false] [selected=false] [busy=false] [level=1] [position=3] [set-size=4]:
-        - button "Expand Notes" [focused=false] [focusable]:
+        - button "Expand Notes" [disabled=false] [focused=false] [focusable]:
           - text: ">"
         - text [hidden]
         - text: Notes

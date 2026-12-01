@@ -716,10 +716,9 @@ impl<'a> Steps<'a> {
                 .into()
             }))
             .spacing(space::XXS);
-            let trigger = parts::icon_toggle(
+            let trigger = parts::icon_menu(
                 "More tabs",
                 lucide!(ChevronDown),
-                None,
                 Some(on(ViewerMessage::MoreTabs(!open))),
                 open,
             );
