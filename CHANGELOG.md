@@ -1,3 +1,9 @@
+## [0.0.9](https://github.com/sam-ruff/icedwright/compare/v0.0.8...v0.0.9) (2026-12-01)
+
+### Performance Improvements
+
+* reuse renderers between harnesses on a thread, and parse trace trees and build steps across cores ([5ac073f](https://github.com/sam-ruff/icedwright/commit/5ac073fbe1dc2e75fa1ad73c447e8bec54c2e0cf))
+
 ## [0.0.8](https://github.com/sam-ruff/icedwright/compare/v0.0.7...v0.0.8) (2026-12-01)
 
 ### Features
