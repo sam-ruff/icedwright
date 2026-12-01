@@ -277,6 +277,10 @@ page = "reference/studio.md"
 path = "icedwright_insight::trace"
 page = "reference/studio.md"
 
+[[exclude]]
+module = "icedwright_insight::parallel"
+reason = "a helper studio shares for decoding a trace across cores, with nothing for a test author to call"
+
 # icedwright-studio
 
 [[module]]
