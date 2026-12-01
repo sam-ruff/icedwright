@@ -1528,9 +1528,9 @@ dependencies = [
 
 [[package]]
 name = "iced-cube"
-version = "0.0.24"
+version = "0.0.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a239c4f9f09442bdaaa7ebdf8c77fbb50af941463aa39dbf25fadf80af53c6a0"
+checksum = "39b33b82aa48e6f3c1a3dc2c38306f21004a811998e5858748842fa884c7606e"
 dependencies = [
  "iced",
  "icedwright-probe",

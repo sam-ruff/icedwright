@@ -21,7 +21,7 @@ remote = ["icedwright-probe/remote", "iced-cube/icedwright"]
 
 [dependencies]
 iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland"] }
-iced-cube = { version = "0.0.24", default-features = false, features = ["selectable-text"] }
+iced-cube = { version = "0.0.25", default-features = false, features = ["selectable-text"] }
 icedwright-probe.workspace = true
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -33,7 +33,7 @@ tokio = { version = "1.54.1", features = ["time", "fs", "process"] }
 workspace = true
 
 [dev-dependencies]
-iced-cube = { version = "0.0.24", default-features = false, features = ["icedwright"] }
+iced-cube = { version = "0.0.25", default-features = false, features = ["icedwright"] }
 icedwright.workspace = true
 icedwright-semantics.workspace = true
 insta = "1.49.0"

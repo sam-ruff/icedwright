@@ -18,7 +18,7 @@ path = "src/main.rs"
 [dependencies]
 futures = "0.3.34"
 iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland", "advanced", "image-without-codecs", "crisp"] }
-iced-cube = { version = "0.0.24", default-features = false, features = ["full", "tokio"] }
+iced-cube = { version = "0.0.25", default-features = false, features = ["full", "tokio"] }
 icedwright.workspace = true
 icedwright-insight.workspace = true
 icedwright-locator.workspace = true
@@ -50,7 +50,7 @@ examples-motion = { path = "../../examples/motion" }
 examples-todo = { path = "../../examples/todo" }
 examples-widget-zoo = { path = "../../examples/widget-zoo" }
 examples-windows = { path = "../../examples/windows" }
-iced-cube = { version = "0.0.24", default-features = false, features = ["icedwright"] }
+iced-cube = { version = "0.0.25", default-features = false, features = ["icedwright"] }
 icedwright-insight = { workspace = true, features = ["fixture"] }
 icedwright-probe = { workspace = true, features = ["semantics"] }
 insta = "1.49.0"
