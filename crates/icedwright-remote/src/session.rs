@@ -11,6 +11,7 @@ use iced_core::mouse::Button;
 use icedwright_check::actionability::{self, ActionKind, ActionRequest, Frames, LayerCursors};
 use icedwright_check::input::{Gesture, gesture_events};
 use icedwright_check::scroll::{ScrollAlign, ScrollStep, scroll_into_view};
+use icedwright_check::slider::{self, KeyWalk, Range, Walk};
 use icedwright_check::{ActionReport, CheckError, ClickCount};
 use icedwright_locator::{Locator, Scope, TextMatch, get_by_role_dyn};
 use icedwright_protocol::{
@@ -21,7 +22,7 @@ use icedwright_protocol::{
     WireStatus, WireTaskId, accepts,
 };
 use icedwright_semantics::{Node, NodePath, SemanticTree, infer};
-use icedwright_types::input::Chord;
+use icedwright_types::input::{Chord, Keystroke, NamedKey};
 use icedwright_types::role::Capabilities;
 use icedwright_types::{Checked, Frame, Logical, ModifierSet, Physical, Point, Rect, Role, Size};
 use serde_json::json;
@@ -76,7 +77,8 @@ pub enum RemoteAction {
     SelectOption(TextMatch),
     /// Expand (`true`) or collapse (`false`); nothing is sent when it already is.
     Expand(bool),
-    /// Click a slider's track at the point for this value.
+    /// Move a slider to this value: click its track at the point the value maps to evenly,
+    /// then, when it is focusable, walk it the rest of the way with the arrow keys.
     SetValue(f64),
     /// Drag the target onto another node.
     DragTo(Locator),
@@ -416,7 +418,11 @@ impl Session {
         };
         let mut request = ActionRequest::new(action.kind());
         if let RemoteAction::SetValue(value) = action {
-            request = request.at(Logical(track_offset(node, *value).map_err(fatal)?));
+            let range = admitted_range(node, *value).map_err(fatal)?;
+            if slider::reads(range.now, *value) {
+                return Ok(Plan::Done(ActionReport::default()));
+            }
+            request = request.at(Logical(track_offset(node.bounds, &range, *value)));
         }
         let ready = actionability::check(frames, &node.path, &request).map_err(|error| {
             if matches!(error, actionability::NotActionable::NotStable { .. }) {
@@ -589,6 +595,89 @@ impl Session {
     /// Takes `action` on `target` once it is actionable, retrying on new trees until the
     /// per-call timeout. A guarded input the probe calls stale is planned again.
     pub async fn act(&mut self, target: &Target, action: &RemoteAction) -> Result<ActionReport> {
+        match action {
+            RemoteAction::SetValue(value) => self.set_value(target, *value).await,
+            _ => self.act_once(target, action).await,
+        }
+    }
+
+    /// Moves a slider to `value`. Its track is clicked at the point the value maps to evenly,
+    /// which also gives a focusable slider the keys. When the steps are placed unevenly the
+    /// click lands on another step, so a focusable slider is then walked with the arrows,
+    /// read back after each press. Keys that cannot reach the value end with the track
+    /// clicked again and a warning in the report.
+    async fn set_value(&mut self, target: &Target, value: f64) -> Result<ActionReport> {
+        let click = RemoteAction::SetValue(value);
+        let mut report = self.act_once(target, &click).await?;
+        self.refresh().await?;
+        let Some((window, start)) = self.focusable_range(target) else {
+            return Ok(report);
+        };
+        let mut walk = KeyWalk::new(&start, value);
+        let mut now = start.now;
+        loop {
+            let key = match walk.next(now) {
+                Walk::Reached => return Ok(report),
+                Walk::Stuck => break,
+                Walk::Press(key) => key,
+            };
+            let pressed = self.keys(window, key_press(key)).await?;
+            let taken = self.config.os_keyboard || pressed.statuses.contains(&Status::Captured);
+            report.statuses.extend(pressed.statuses);
+            let Some(read) = self.read_after_press(target, now, taken).await? else {
+                break;
+            };
+            now = read;
+        }
+        report.warnings.push(format!(
+            "the keyboard stopped at {now} on the way to {value}, so the track was clicked \
+             at the value's point"
+        ));
+        let clicked = self.act_once(target, &click).await?;
+        report.statuses.extend(clicked.statuses);
+        report.point = clicked.point.or(report.point);
+        Ok(report)
+    }
+
+    /// The window and range of `target` in the latest tree, when it takes keyboard focus and
+    /// is not edited as text, since the arrows in a spin button move its caret.
+    fn focusable_range(&self, target: &Target) -> Option<(WindowOrdinal, Range)> {
+        let tree = self.view.tree.as_ref()?;
+        let node = Self::resolve(tree, target, self.view.generation).ok()?;
+        node.focusable_ordinal?;
+        if node.role.capabilities().contains(Capabilities::EDITABLE) {
+            return None;
+        }
+        Some((window_of(node), Range::of(node)?))
+    }
+
+    /// What `target` reads after a key press that read `before`. A press the app took, or one
+    /// sent through the OS keyboard, which arrives after the reply, is waited on until the
+    /// value moves or the per-call timeout passes. `None` when the target is gone or reports
+    /// no range.
+    async fn read_after_press(
+        &mut self,
+        target: &Target,
+        before: f64,
+        taken: bool,
+    ) -> Result<Option<f64>> {
+        self.refresh().await?;
+        let deadline = Instant::now() + self.config.timeout;
+        loop {
+            let Some((_, range)) = self.focusable_range(target) else {
+                return Ok(None);
+            };
+            if !taken || !slider::reads(range.now, before) {
+                return Ok(Some(range.now));
+            }
+            if !self.wait_change(deadline).await? {
+                return Ok(Some(range.now));
+            }
+        }
+    }
+
+    /// Plans and sends `action` once the target is actionable.
+    async fn act_once(&mut self, target: &Target, action: &RemoteAction) -> Result<ActionReport> {
         let deadline = Instant::now() + self.config.timeout;
         self.refresh().await?;
         let mut stale = 0_u32;
@@ -850,29 +939,37 @@ fn scroll_wheels(node: &Node) -> Vec<(ScrollStep, Vec<WireEvent>)> {
         .collect()
 }
 
-/// The offset inside a slider's bounds for `value`, from its reported range.
-fn track_offset(node: &Node, value: f64) -> std::result::Result<Point, RemoteError> {
-    let Some(icedwright_semantics::Value::Number {
-        min: Some(min),
-        max: Some(max),
-        ..
-    }) = node.value.as_ref()
-    else {
+/// The range `node` reports, when `value` lies inside it and on its step.
+fn admitted_range(node: &Node, value: f64) -> std::result::Result<Range, RemoteError> {
+    let Some(range) = Range::of(node) else {
         return Err(RemoteError::Refused(format!(
             "{} reports no range, so set_value cannot find the point for {value}",
             node.path
         )));
     };
-    if max <= min || !(*min..=*max).contains(&value) {
+    if range.max <= range.min || !range.admits(value) {
+        let step = range
+            .step
+            .map(|step| format!(" in steps of {step}"))
+            .unwrap_or_default();
         return Err(RemoteError::Refused(format!(
-            "{value} is outside {}'s range {min} to {max}",
-            node.path
+            "{value} is outside {}'s range {} to {}{step}",
+            node.path, range.min, range.max
         )));
     }
-    let fraction = ((value - min) / (max - min)) as f32;
+    Ok(range)
+}
+
+/// The offset inside a slider's bounds for `value`, mapped evenly along the range.
+fn track_offset(bounds: Rect, range: &Range, value: f64) -> Point {
     // Half a pixel in from either end, so the point stays inside the bounds.
-    let x = (node.bounds.width * fraction).clamp(0.5, (node.bounds.width - 0.5).max(0.5));
-    Ok(Point::new(x, node.bounds.height / 2.0))
+    let x = (bounds.width * range.fraction(value)).clamp(0.5, (bounds.width - 0.5).max(0.5));
+    Point::new(x, bounds.height / 2.0)
+}
+
+/// The arrow, Home or End press a key walk asks for.
+fn key_press(key: NamedKey) -> Gesture {
+    Gesture::Chord(Chord::new(ModifierSet::NONE, Keystroke::Named(key)))
 }
 
 #[cfg(test)]

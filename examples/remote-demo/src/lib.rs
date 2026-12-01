@@ -1,18 +1,21 @@
 //! The app the remote driver's display tests launch: two windows, a labelled input, a list,
-//! an iced-cube dropdown, a shortcut through iced-cube's `keys::subscription()`, and a `load`
-//! task gated on a Unix socket.
+//! an iced-cube dropdown, an iced-cube timeline whose steps sit unevenly by time, a shortcut
+//! through iced-cube's `keys::subscription()`, and a `load` task gated on a Unix socket.
 
 pub mod gate;
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use iced::keyboard::{Key, Modifiers};
 use iced::widget::{button, column, row, text, text_input};
 use iced::{Center, Element, Fill, Font, Size, Subscription, Task, Theme, window};
 use iced_cube::keys;
 use iced_cube::overlay::dropdown_menu;
+use iced_cube::theme::Tone;
+use iced_cube::timeline;
 use icedwright_probe::{Messages, TaskName, TestId, role, semantic};
 
 pub use gate::{Gate, Load};
@@ -25,6 +28,10 @@ pub const DETAILS_TITLE: &str = "Remote demo details";
 
 /// The item the shortcut adds.
 pub const SHORTCUT_ITEM: &str = "Shortcut";
+
+/// When each step on the "Moments" timeline happened, in milliseconds. The timeline places
+/// its steps by these, so they sit unevenly along the track.
+pub const MOMENT_TIMES_MS: [u64; 6] = [0, 40, 100, 550, 600, 1000];
 
 /// Test ids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, TestId)]
@@ -91,6 +98,8 @@ pub enum Message {
     Loaded(String),
     /// A key press no widget captured.
     Key(keys::Event),
+    /// A step was picked on the "Moments" timeline.
+    Moment(usize),
 }
 
 /// The app's state.
@@ -102,6 +111,7 @@ pub struct Demo {
     sort: SortOrder,
     sort_menu: dropdown_menu::State<SortOrder>,
     loading: bool,
+    moment: usize,
 }
 
 impl fmt::Debug for Demo {
@@ -112,6 +122,7 @@ impl fmt::Debug for Demo {
             .field("items", &self.items)
             .field("sort", &self.sort)
             .field("loading", &self.loading)
+            .field("moment", &self.moment)
             .finish_non_exhaustive()
     }
 }
@@ -138,6 +149,7 @@ impl Demo {
                 dropdown_menu::item(SortOrder::Newest, SortOrder::Newest.to_string()),
             ]),
             loading: false,
+            moment: 0,
         };
         let open = Task::batch([open_main, open_details]).map(Message::WindowOpened);
         (demo, open)
@@ -159,6 +171,12 @@ impl Demo {
     #[must_use]
     pub fn loading(&self) -> bool {
         self.loading
+    }
+
+    /// The step picked on the "Moments" timeline.
+    #[must_use]
+    pub fn moment(&self) -> usize {
+        self.moment
     }
 
     /// Which window `id` is.
@@ -216,6 +234,7 @@ impl Demo {
                     self.items.push(SHORTCUT_ITEM.to_owned());
                 }
             }
+            Message::Moment(step) => self.moment = step,
         }
         Task::none()
     }
@@ -311,7 +330,13 @@ impl Demo {
             );
         }
 
-        column![entry, list, controls]
+        // Reports itself as the slider "Moments" whose value is the picked step's index.
+        let moments = timeline(MOMENT_TIMES_MS.iter().map(|_| Tone::Neutral), self.moment)
+            .times(MOMENT_TIMES_MS.map(Duration::from_millis))
+            .label("Moments")
+            .on_select(Message::Moment);
+
+        column![entry, list, controls, text("Moments"), moments]
             .spacing(12)
             .padding(16)
             .into()
@@ -436,6 +461,25 @@ mod tests {
         let mut demo = demo();
         let _ = demo.update(Message::Key(key("k", Modifiers::CTRL)));
         assert_eq!(demo.items(), [SHORTCUT_ITEM]);
+    }
+
+    #[test]
+    fn a_picked_moment_is_kept() {
+        let mut demo = demo();
+        assert_eq!(demo.moment(), 0);
+        let _ = demo.update(Message::Moment(3));
+        assert_eq!(demo.moment(), 3);
+    }
+
+    #[test]
+    fn the_moments_are_not_evenly_spaced() {
+        let last = MOMENT_TIMES_MS[MOMENT_TIMES_MS.len() - 1];
+        let even = last / (MOMENT_TIMES_MS.len() as u64 - 1);
+        assert!(
+            MOMENT_TIMES_MS
+                .windows(2)
+                .any(|pair| (pair[1] - pair[0]).abs_diff(even) > even / 2)
+        );
     }
 
     #[test]

@@ -15,6 +15,8 @@ use serde_json::Value;
 use super::*;
 use crate::connection::{MockConnection, RawReply};
 
+mod slider;
+
 /// What a long poll does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Poll {

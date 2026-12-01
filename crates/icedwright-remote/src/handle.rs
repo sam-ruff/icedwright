@@ -177,7 +177,9 @@ impl<'c, R: RoleKind> RemoteHandle<'c, R> {
         self.act(RemoteAction::Expand(false))
     }
 
-    /// Clicks its track at the point for `value`, from the range it reports.
+    /// Clicks its track at the point `value` maps to evenly along the range it reports, then
+    /// walks a focusable slider the rest of the way with the arrow keys, so it lands on the
+    /// value however its steps are placed.
     pub fn set_value(&mut self, value: f64) -> Result<ActionReport>
     where
         R: RangeValue,

@@ -118,6 +118,50 @@ fn the_shortcut_hears_keys_sent_through_the_window_on_either_display_server() ->
 
 #[test]
 #[ignore = "display: starts examples/remote-demo under a display server"]
+fn set_value_lands_on_a_step_the_timeline_places_unevenly() -> Result {
+    let data = tempdir()?;
+    let mut app = launch(&data)?;
+    // 3 maps evenly to 0.6 of the track, where step 4 sits, so the click alone would miss.
+    for value in [3.0, 1.0, 5.0, 2.0] {
+        let report = app
+            .get_by_role(role::Slider)
+            .name("Moments")
+            .set_value(value)?;
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        expect(app.get_by_role(role::Slider).name("Moments")).to_have_value(value)?;
+    }
+    let _ = app.close()?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "display: starts examples/remote-demo under a display server"]
+fn set_value_waits_for_keys_sent_through_the_os_keyboard() -> Result {
+    let data = tempdir()?;
+    let mut command = Command::new(demo());
+    command.env("XDG_DATA_HOME", &data);
+    let launched = RemoteApp::launch(command, RemoteConfig::default().os_keyboard(true));
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        let refused = launched.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(refused.contains("RemoteDesktop portal"), "{refused}");
+        return Ok(());
+    }
+    let mut app = launched?;
+    // The OS delivers the keys after each reply, so every press is waited on.
+    for value in [3.0, 1.0] {
+        let report = app
+            .get_by_role(role::Slider)
+            .name("Moments")
+            .set_value(value)?;
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        expect(app.get_by_role(role::Slider).name("Moments")).to_have_value(value)?;
+    }
+    let _ = app.close()?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "display: starts examples/remote-demo under a display server"]
 fn loading_through_the_real_window() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let gate_path = dir.join("gate");

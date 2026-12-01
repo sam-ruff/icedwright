@@ -78,6 +78,21 @@ fn a_test_returning_the_harness_error_uses_one_question_mark() -> icedwright::Re
 }
 
 #[test]
+fn set_value_lands_on_an_unevenly_placed_step_through_the_harness() -> Result {
+    let mut app = connect()?;
+    // 3 maps evenly to 0.6 of the track, where step 4 sits, so the click alone would miss.
+    for value in [3.0, 1.0, 2.0] {
+        let report = app
+            .get_by_role(role::Slider)
+            .name("Moments")
+            .set_value(value)?;
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        expect(app.get_by_role(role::Slider).name("Moments")).to_have_value(value)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn the_second_window_renders_through_the_harness() -> Result {
     let mut app = connect()?;
     let frame = app.render(WindowOrdinal(1))?;
