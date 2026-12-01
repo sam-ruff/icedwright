@@ -22,3 +22,13 @@ retries = 0
 default-filter = "not binary(compile_fail)"
 fail-fast = false
 test-threads = 1
+
+# `cargo xtask determinism`'s busy run: twice as many test threads as cores with every core
+# also kept busy, so each test gets about a third of a core. The heaviest tests (twenty
+# harnesses each rendering a frame) take over four minutes there, so the hang bound is three
+# times the default's. The bound catches hangs; it never decides a result.
+[profile.determinism]
+retries = 0
+default-filter = "not binary(compile_fail)"
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 15 }

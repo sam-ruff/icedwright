@@ -293,6 +293,8 @@ impl Suite for NextestSuite {
             .args([
                 "nextest",
                 "run",
+                "--profile",
+                "determinism",
                 "--workspace",
                 "--all-features",
                 "--no-fail-fast",
