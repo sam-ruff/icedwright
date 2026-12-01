@@ -1,3 +1,10 @@
+## [0.0.7](https://github.com/sam-ruff/icedwright/compare/v0.0.6...v0.0.7) (2026-12-01)
+
+### Features
+
+* **actions:** set_value walks a focusable slider with the keyboard ([09b838d](https://github.com/sam-ruff/icedwright/commit/09b838d817c3a127c34eff737cbf05d500d0baba))
+* **probe:** report a slider's step beside its range ([f45b1a9](https://github.com/sam-ruff/icedwright/commit/f45b1a9c34ea4e1182231c3cd70da612ec7623b2))
+
 ## [0.0.6](https://github.com/sam-ruff/icedwright/compare/v0.0.5...v0.0.6) (2026-12-01)
 
 ### Features
