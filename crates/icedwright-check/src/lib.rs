@@ -7,6 +7,7 @@
 //!   click counting from changing an outcome.
 //! - [`input`]: gestures, keyboard layouts and the iced events a person would produce.
 //! - [`scroll`]: the offsets that bring a node into view.
+//! - [`slider`]: a node's numeric range, and the keys that walk a focusable slider to a value.
 //! - [`assertion`]: every built-in matcher as a value, evaluated over a tree, and custom node
 //!   matchers.
 //! - [`expectations`]: the pure parts of message, task, clipboard, window and state
@@ -29,6 +30,7 @@ pub mod input;
 pub mod report;
 pub mod retry;
 pub mod scroll;
+pub mod slider;
 pub mod snapshot;
 pub mod template;
 #[cfg(test)]

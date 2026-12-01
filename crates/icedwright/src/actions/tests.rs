@@ -1,5 +1,5 @@
-//! Unit tests for the actions' own decisions: option defaults, option matching, ranges and
-//! slider points, byte ranges, the pointer hold, click separation through the harness, and
+//! Unit tests for the actions' own decisions: option defaults, option matching, slider
+//! points, byte ranges, the pointer hold, click separation through the harness, and
 //! the error text.
 
 use std::num::NonZeroU16;
@@ -8,6 +8,7 @@ use std::ops::Bound;
 use iced::widget::{button, column, text, text_input};
 use iced::{Element, Theme};
 use icedwright_check::ClickCount;
+use icedwright_check::slider::Range;
 use icedwright_locator::Scope as _;
 use icedwright_probe::semantic;
 use icedwright_semantics::{NodePath, TreeBuilder};
@@ -16,7 +17,7 @@ use icedwright_types::{Logical, Point, Rect, Size, role};
 use super::devices::Devices;
 use super::error::{ActionError, ActionFailure};
 use super::options::{Click, Drag, Hover, OptionMatch, Type};
-use super::pointer::{Range, char_span, slider_points};
+use super::pointer::{char_span, slider_points};
 use crate::harness::Harness;
 use crate::{Error, TestProgram};
 
@@ -73,24 +74,6 @@ fn an_option_is_picked_by_name_text_index_or_value() {
     assert!(!OptionMatch::index(2).picks(1, None, "", None));
     assert!(OptionMatch::value("b").picks(0, Some("Banana"), "Banana", Some("b")));
     assert!(!OptionMatch::value("b").picks(0, Some("Banana"), "Banana", None));
-}
-
-#[test]
-fn a_range_admits_values_inside_it_and_on_its_step() {
-    let range = Range {
-        now: 0.0,
-        min: 0.0,
-        max: 10.0,
-        step: Some(0.5),
-    };
-    assert!(range.admits(0.0) && range.admits(10.0) && range.admits(2.5));
-    assert!(!range.admits(2.6), "off the step");
-    assert!(!range.admits(10.5) && !range.admits(-1.0) && !range.admits(f64::NAN));
-    let free = Range {
-        step: None,
-        ..range
-    };
-    assert!(free.admits(2.6));
 }
 
 #[test]

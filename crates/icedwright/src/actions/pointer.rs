@@ -12,6 +12,7 @@ use iced_core::{Event, mouse, window};
 use icedwright_check::actionability::{ActionKind, Cover, NotActionable, obscured_by};
 use icedwright_check::clicks::{RecordedPress, multi_click_allowed, place_press};
 use icedwright_check::input::{Gesture, gesture_events};
+use icedwright_check::slider::{self, KeyWalk, Range, Walk};
 use icedwright_check::{ActionReport, ClickCount};
 use icedwright_protocol::WindowId;
 use icedwright_semantics::{Kind, Node, NodePath, OperationKind, SemanticTree, Value};
@@ -25,7 +26,6 @@ use super::engine::{
 use super::error::{ActionError, ActionFailure};
 use super::ops::{FocusOrdinal, SelectAllOrdinal};
 use super::options::{Click, Drag, Hover, OptionMatch, Type};
-use super::slider::{self, KeyWalk, Walk};
 use crate::error::Result;
 use crate::harness::{Harness, TestProgram, delayed_tooltip_under};
 
@@ -782,55 +782,6 @@ pub(crate) fn select_option<P: TestProgram>(
     report.point = chosen.point;
     report.cursor_left |= chosen.cursor_left;
     Ok(report)
-}
-
-/// A numeric range as the node reports it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Range {
-    pub(crate) now: f64,
-    pub(crate) min: f64,
-    pub(crate) max: f64,
-    pub(crate) step: Option<f64>,
-}
-
-impl Range {
-    fn of(node: &Node) -> Option<Self> {
-        let Some(Value::Number {
-            now,
-            min: Some(min),
-            max: Some(max),
-            step,
-        }) = node.value
-        else {
-            return None;
-        };
-        Some(Self {
-            now,
-            min,
-            max,
-            step,
-        })
-    }
-
-    /// Whether `value` lies inside the range and on its step.
-    pub(crate) fn admits(&self, value: f64) -> bool {
-        if !value.is_finite() || value < self.min || value > self.max {
-            return false;
-        }
-        let Some(step) = self.step.filter(|s| *s > 0.0) else {
-            return true;
-        };
-        let steps = (value - self.min) / step;
-        (steps - steps.round()).abs() < 1e-9
-    }
-
-    fn fraction(&self, value: f64) -> f32 {
-        let span = self.max - self.min;
-        if span <= 0.0 {
-            return 0.0;
-        }
-        ((value - self.min) / span).clamp(0.0, 1.0) as f32
-    }
 }
 
 /// Where a slider's handle is, relative to its top-left, and the window point for `value`.

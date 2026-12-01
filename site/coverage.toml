@@ -148,6 +148,10 @@ path = "icedwright_check::scroll"
 page = "guides/clicking-and-typing.md"
 
 [[module]]
+path = "icedwright_check::slider"
+page = "guides/clicking-and-typing.md"
+
+[[module]]
 path = "icedwright_check::assertion"
 page = "reference/expect.md"
 

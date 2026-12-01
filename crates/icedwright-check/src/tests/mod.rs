@@ -9,6 +9,7 @@ mod input;
 mod report;
 mod retry;
 mod scroll;
+mod slider;
 
 use icedwright_protocol::{
     RawAnnotation, RawCall, RawNode, RawTree, RawWindow, RawWindowInfo, WindowId,
