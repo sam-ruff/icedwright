@@ -20,7 +20,7 @@ use icedwright_types::{Point, Rect, ScaleFactor, Size};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::collect::Recording;
+use super::collect::{Generations, Recording};
 use super::keys::KeyHub;
 use super::tasks::{TaskEvent, TaskHub};
 use crate::wire::to_iced;
@@ -152,7 +152,7 @@ pub struct ProbeState {
     pid: u32,
     tasks: Arc<TaskHub>,
     exit_on_bye: bool,
-    generation: Generation,
+    generations: Arc<Generations>,
     frames: Arc<AtomicU64>,
     clients: BTreeSet<ClientId>,
     windows: BTreeMap<WindowOrdinal, WindowEntry>,
@@ -188,7 +188,7 @@ impl ProbeState {
             pid,
             tasks,
             exit_on_bye,
-            generation: Generation(0),
+            generations: Arc::default(),
             frames: Arc::default(),
             clients: BTreeSet::new(),
             windows: BTreeMap::new(),
@@ -242,7 +242,7 @@ impl ProbeState {
             Ok(count) => {
                 let reply = Delivered {
                     window: ordinal,
-                    generation: self.generation,
+                    generation: self.generation(),
                     // The OS delivers them later, through the shell, so no status is known.
                     statuses: vec![WireStatus::Ignored; count],
                     cursors: Vec::new(),
@@ -290,7 +290,7 @@ impl ProbeState {
             return Vec::new();
         };
         vec![Effect::Notify(Notification::Observed {
-            generation: self.generation,
+            generation: self.generation(),
             window: ordinal,
             event: wire,
             status,
@@ -351,7 +351,12 @@ impl ProbeState {
     /// The current generation.
     #[must_use]
     pub fn generation(&self) -> Generation {
-        self.generation
+        self.generations.current()
+    }
+
+    /// The generation, shared with the tree collections the probe starts.
+    pub(crate) fn generations(&self) -> Arc<Generations> {
+        Arc::clone(&self.generations)
     }
 
     /// Redraws seen so far.
@@ -488,15 +493,14 @@ impl ProbeState {
     }
 
     fn bump(&mut self) -> Vec<Effect> {
-        self.generation = Generation(self.generation.0 + 1);
+        let generation = self.generations.raise();
         let mut effects = Vec::new();
         if !self.clients.is_empty() {
             effects.push(Effect::Notify(Notification::Generation {
-                generation: self.generation,
+                generation,
                 frame: self.frame(),
             }));
         }
-        let generation = self.generation;
         let (ready, parked): (Vec<_>, Vec<_>) = std::mem::take(&mut self.parked)
             .into_iter()
             .partition(|(_, _, after)| generation > *after);
@@ -536,7 +540,7 @@ impl ProbeState {
             feed.events.retain(|(seq, _)| *seq > through);
         }
         let mut effects = self.bump();
-        let generation = self.generation;
+        let generation = self.generation();
         for input in std::mem::take(&mut self.inputs) {
             let mut input = input;
             if input.window == window {
@@ -563,9 +567,15 @@ impl ProbeState {
         effects
     }
 
-    /// A collection finished.
+    /// A collection finished. Its tree is answered with the generation the collection read,
+    /// which is older than the current one when the app handled messages after it ran; a
+    /// client waiting for the next generation then gets a fresh tree at once.
     pub fn collected(&mut self, recording: Recording) -> Vec<Effect> {
         self.collecting = false;
+        let read = self
+            .generations
+            .take_read()
+            .unwrap_or_else(|| self.generation());
         let (mut tree, ids) = recording;
         let ordinals: BTreeMap<WindowId, WindowOrdinal> = ids
             .into_iter()
@@ -586,7 +596,7 @@ impl ProbeState {
         tree.windows.sort_by_key(|raw| raw.id);
 
         let reply = SnapshotReply::Tree {
-            generation: self.generation,
+            generation: read,
             frame: self.frame(),
             tree: tree.clone(),
         };
@@ -792,7 +802,7 @@ impl ProbeState {
         if input.events.is_empty() {
             let reply = Delivered {
                 window: input.window,
-                generation: self.generation,
+                generation: self.generation(),
                 statuses: Vec::new(),
                 cursors: Vec::new(),
             };
@@ -969,7 +979,7 @@ pub fn dispatch(
             vec![reply_with(client, id, &welcome)]
         }
         AnyRequest::Snapshot(snapshot) => match snapshot.after {
-            Some(after) if state.generation <= after => {
+            Some(after) if state.generation() <= after => {
                 state.parked.push((client, id, after));
                 Vec::new()
             }
@@ -1028,7 +1038,7 @@ pub fn dispatch(
             let unchanged = input
                 .guard
                 .as_ref()
-                .is_none_or(|guard| guard.generation == state.generation);
+                .is_none_or(|guard| guard.generation == state.generation());
             if unchanged {
                 return state.queue(client, id, input);
             }
@@ -1482,6 +1492,60 @@ mod tests {
             tree.windows[0].info.as_ref().map(|i| i.size),
             Some(Size::new(100.0, 100.0))
         );
+    }
+
+    fn tree_generation(effects: &[Effect]) -> Option<Generation> {
+        effects.iter().find_map(|e| match e {
+            Effect::Reply { result: Ok(v), .. } => {
+                match serde_json::from_value::<SnapshotReply>(v.clone()).ok()? {
+                    SnapshotReply::Tree { generation, .. } => Some(generation),
+                    SnapshotReply::Unchanged => None,
+                }
+            }
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn a_tree_read_before_an_app_message_is_answered_with_the_generation_it_shows() {
+        use iced_core::widget::Operation;
+
+        use super::super::collect::Collect;
+
+        let mut state = state();
+        hello(&mut state, 1);
+        let (a, _) = two_windows(&mut state);
+        let _ = state.app_message();
+        let shown = state.generation();
+        let asked = call(&mut state, 1, 1, Snapshot::default());
+        assert!(matches!(asked[..], [Effect::Collect]));
+        // The shell runs the collection on the views it has, then handles the app's message
+        // that was already queued, and only then hands the recording back.
+        let collect = Collect::new(Arc::default(), state.generations());
+        let _ = collect.finish();
+        let _ = state.app_message();
+        let replies = state.collected(recording(a, rect(0.0, 0.0, 5.0, 5.0)));
+        assert_eq!(tree_generation(&replies), Some(shown));
+        // Waiting for the generation after the one shown is answered with a fresh tree.
+        let poll = Snapshot {
+            after: Some(shown),
+            wait: None,
+        };
+        assert!(matches!(
+            call(&mut state, 1, 2, poll)[..],
+            [Effect::Collect]
+        ));
+    }
+
+    #[test]
+    fn a_tree_with_no_noted_read_is_answered_with_the_current_generation() {
+        let mut state = state();
+        hello(&mut state, 1);
+        let (a, _) = two_windows(&mut state);
+        let _ = state.app_message();
+        let _ = call(&mut state, 1, 1, Snapshot::default());
+        let replies = state.collected(recording(a, rect(0.0, 0.0, 5.0, 5.0)));
+        assert_eq!(tree_generation(&replies), Some(state.generation()));
     }
 
     #[test]

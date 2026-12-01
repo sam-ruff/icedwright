@@ -19,7 +19,7 @@ use icedwright_types::Size;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::collect::{Collect, Recording, Slot, take};
+use super::collect::{Collect, Generations, Recording, Slot, take};
 use super::dispatch::{ClientId, Effect, ProbeState, dispatch};
 use super::endpoint::{Inbound, Outbox, spawn_acceptor};
 use super::policy::{Decision, ENV, Startup, decide};
@@ -528,10 +528,14 @@ fn notification_frame(notification: &Notification) -> Option<WireFrame> {
     serde_json::to_vec(notification).ok().map(WireFrame::json)
 }
 
-fn collect_task<T: Send + 'static>(wrap: fn(ProbeMessage) -> T) -> Task<T> {
+fn collect_task<T: Send + 'static>(
+    wrap: fn(ProbeMessage) -> T,
+    generations: Arc<Generations>,
+) -> Task<T> {
     let slot: Slot = Arc::default();
     let read = Arc::clone(&slot);
-    task::widget(Collect::new(slot)).map(move |()| wrap(ProbeMessage::Collected(take(&read))))
+    task::widget(Collect::new(slot, generations))
+        .map(move |()| wrap(ProbeMessage::Collected(take(&read))))
 }
 
 /// Sends replies and notifications, and turns the other effects into tasks whose probe
@@ -564,7 +568,7 @@ fn carry_out<T: Send + 'static>(
                 core.outboxes
                     .retain(|_, outbox| outbox.send(vec![frame.clone()]));
             }
-            Effect::Collect => tasks.push(collect_task(wrap)),
+            Effect::Collect => tasks.push(collect_task(wrap, core.probe.generations())),
             Effect::Screenshot { client, id, window } => tasks.push(
                 iced_program::runtime::window::screenshot(window)
                     .collect()
